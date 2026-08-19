@@ -220,7 +220,7 @@ const DocumentSectionPanel: React.FC<DocumentSectionPanelProps> = ({
 
       {/* Section Content */}
       {isOpen && (
-        <div style={{ padding: '16px' }}>
+        <div className="section-panel-body">
           {children}
         </div>
       )}
