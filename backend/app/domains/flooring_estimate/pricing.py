@@ -2,8 +2,8 @@
 Flooring estimate prices and the rules that aren't prices (waste, pattern
 labor, box coverage).
 
-Initial defaults, 2026-11. Where the bathroom catalog already prices the
-same work, the same figure is used so the two estimates agree:
+Where the bathroom catalog already prices the same work, the same figure is
+used so the two estimates agree:
   LVT/SPC material 5.00/SF, ceramic 4.45 and porcelain 8.25/SF, tile floor
   labor 11.00/SF, floor tile removal 3.25/SF, self-leveling 5.30/SF,
   subfloor repair 9.45/SF, toilet and vanity detach & reset, MDF base
@@ -14,9 +14,27 @@ Added 2026-11-12 from Xactimate line items, marked up by XACTIMATE_MARKUP
 written as xact(<Xactimate price>) with the line's code beside it. Toilet,
 vanity and toe kick detach & reset moved onto Xactimate the same way on
 2026-11-13, in the bathroom catalog too.
-The rest are mid-range DMV placeholders that have not been researched yet.
-Check them with the update-unit-prices skill before relying on them; a
-company can also set its own on the unit prices screen.
+A company can set its own prices on the unit prices screen.
+
+History
+First researched update: worked out 2026-11-12, taken in 2026-12-22 for the
+flooring-only figures still at their placeholders then (the ones already on
+an Xactimate line stay there). They were re-set to the research, up or down,
+instead of raised 1-5%.
+  Sources: no public Northern Virginia Xactimate list exists, so figures
+  are anchored to published Xactimate estimates (Baltimore MDBA8X Jun/Sep
+  2024, Camden NJ Sep 2021, Houston Aug 2026, Boise 2024-25), brought
+  forward by Verisk labor growth (~4-5%/yr); Homewyse at ZIP 22030 (May
+  2026); Floor & Decor and Home Depot listings and Fairfax County dumpster
+  quotes (Nov 2026).
+  Trend: materials ~+2%/yr (Verisk Q3 2026), with Section 301 duties on
+  China/Vietnam LVP and EU tile since 2026-07-24; labor ~+4%/yr, and DC
+  had the fastest reconstruction-cost rise of any state.
+  Shared with bathroom: left as they are, still equal. The research put
+  several elsewhere; look at them with the next bathroom update: LVP
+  material ~4.00, porcelain ~5.35 with setting materials, tile removal
+  ~4.00, self-leveling ~4.25, subfloor ~6.75, MDF base ~7.50,
+  10-yard dumpster ~550 (Fairfax quotes $400-875).
 
 Prices include material and labor unless the table says otherwise
 (price_catalog.py says which side each one is). Material sales tax and
@@ -137,9 +155,9 @@ PAD_WASTE_PCT = 5
 # Floor material, per SF (carpet per SY), before waste
 FLOORING_MATERIAL = {
     "lvp": 5.00,                  # = bathroom TILE_MATERIAL_RATES.lvt_spc
-    "laminate": 3.25,
-    "engineered_hardwood": 7.25,
-    "solid_hardwood": 7.75,
+    "laminate": 2.75,             # retail medians 2.39-2.99 (HD, F&D)
+    "engineered_hardwood": 6.50,  # F&D median 5.99, upper quartile 6.99
+    "solid_hardwood": 6.50,       # prefinished oak: F&D 5.74-6.49, HD median 5.99
     "ceramic_tile": 4.45,         # = bathroom ceramic
     "porcelain_tile": 8.25,       # = bathroom porcelain
     "sheet_vinyl": 2.25,
@@ -149,27 +167,27 @@ FLOORING_MATERIAL = {
 # Install labor, per SF (carpet per SY), straight lay
 FLOORING_INSTALL_LABOR = {
     "lvp": 2.65,
-    "laminate": 2.45,
+    "laminate": 3.00,             # DMV 3.22-6.84 (Homewyse 22030), HomeGuide 3-8
     "engineered_hardwood": 4.15,
     "solid_hardwood": 5.25,
     "ceramic_tile": 11.00,        # = bathroom TILE_LABOR_RATES.floor_per_sf
-    "porcelain_tile": 11.00,
-    "sheet_vinyl": 2.10,
-    "carpet": 8.10,               # per SY ($0.90/SF), pad laid in the same visit
+    "porcelain_tile": 12.00,      # porcelain runs $1-3/SF over ceramic
+    "sheet_vinyl": 1.50,          # Angi ~1-2
+    "carpet": 9.00,               # per SY ($1.00/SF), pad laid in the same visit; HomeGuide 4.50-13.50
 }
 
 # Carpet pad, material per SY (laid with the carpet)
 PAD_PRICES = {
-    "rebond_7_16": 5.85,
+    "rebond_7_16": 5.85,          # 8 lb; DMV 4.50-7.65 (Potomac Floors 2026)
 }
 
 # Tear-out and haul to the truck, labor per SF
 REMOVAL_RATES = {
-    "carpet": 0.75,               # carpet and pad
-    "lvp": 0.95,
-    "laminate": 0.95,
-    "engineered_hardwood": 2.10,
-    "solid_hardwood": 2.40,
+    "carpet": 1.00,               # carpet and pad, dry; Homewyse 0.86-1.87
+    "lvp": 1.55,                  # Xactimate Baltimore 1.44 (2024), brought forward
+    "laminate": 1.60,             # Xactimate Houston 1.61 (2026)
+    "engineered_hardwood": 3.10,  # Xactimate Baltimore "remove wood floor" 2.88 (2024), brought forward
+    "solid_hardwood": 3.10,
     "ceramic_tile": 3.25,         # = bathroom DEMO_RATES.floor_tile_per_sf
     "porcelain_tile": 3.25,
     "sheet_vinyl": 1.45,
@@ -177,30 +195,30 @@ REMOVAL_RATES = {
 
 # Getting the subfloor ready, per SF
 PREP_RATES = {
-    "floor_scrape_per_sf": 0.85,          # adhesive / residue scrape
+    "floor_scrape_per_sf": 0.95,          # adhesive / residue scrape; Xactimate Houston 0.91 (2026)
     "self_leveling_per_sf": 5.30,         # = bathroom SUBSTRATE_RATES.self_leveling_per_sf
     "subfloor_repair_per_sf": 9.45,       # = bathroom SUBSTRATE_RATES.subfloor_repair_per_sf
     "underlayment_per_sf": 0.75,          # foam / cork roll under a floating floor
     "moisture_barrier_per_sf": 0.45,      # 6 mil poly over a slab
-    "cement_board_per_sf": 3.85,          # backer board under tile on a wood subfloor
+    "cement_board_per_sf": 4.50,          # 1/4" backer board under tile on a wood subfloor; 2.70-8.50 (Xactimate, One and Done 2026)
 }
 
 # Base trim, per LF
 TRIM_RATES = {
-    "baseboard_detach_reset_per_lf": 2.35,
+    "baseboard_detach_reset_per_lf": 4.00,  # Xactimate Houston D&R 5 1/4" MDF 4.22 (2026)
     "baseboard_remove_per_lf": 0.80,
     "baseboard_mdf_per_lf": 5.45,         # = bathroom BASEBOARD_PRICES.mdf
     "baseboard_paint_per_lf": xact(2.13),     # PNT B2: left on the wall, two coats
     # Xactimate's & lines for base shoe and quarter round (FNC SHOE / QR / QRH)
     # each take 0.24/LF to remove; the rest is the new piece put in
     "shoe_molding_remove_per_lf": xact(0.24),  # FNC QR: its removal (2.36 less M 1.02 and I 1.10)
-    "shoe_molding_per_lf": 3.75,          # install and paint
+    "shoe_molding_per_lf": 3.40,          # install and paint; Xactimate Baltimore 1.96 + paint 1.21 (2024), brought forward
     # Paint grade, painted with the baseboard (owner's pick, 2026-11-13)
     # (= bathroom QUARTER_ROUND_PRICES.mdf + PAINT_RATES.quarter_round_per_lf)
     "quarter_round_per_lf": xact(1.02 + 1.10 + 1.17),          # FNC QR M + I, PNT SHOE seal & paint
     # Hardwood, stained and finished to match a sanded floor
     "quarter_round_stained_per_lf": xact(1.94 + 1.18 + 1.86),  # FNC QRH M + I, PNT SHOES stain & finish
-    "tack_strip_per_lf": 0.60,
+    "tack_strip_per_lf": 0.75,            # Xactimate 0.55 (2021) to 0.82 (2023)
     "toe_kick_reskin_per_lf": xact(12.14),    # CAB PLYTK: new 1/4" prefinished skin over the old toe kick
 }
 
@@ -213,7 +231,7 @@ DETACH_RESET_RATES = {
     "pedestal_sink": xact(462.02),        # PLM PSNKRS: disconnect, lift, reset and reconnect
     "utility_sink": xact(483.02),         # PLM LTUBRS: laundry tub / mop sink, supply, drain and faucet
     "toe_kick_per_lf": xact(9.54),        # CAB TKRS
-    "appliance": 85,                      # one the sketch has no kind for
+    "appliance": 65,                      # one the sketch has no kind for: pulled out and reset
     "refrigerator": xact(61.53),          # APP RFRS
     "range": xact(46.17),                 # APP RGRS: electric, pull out, unplug, reset
     "range_gas": xact(261.16),            # APP RGGRS: gas, shut off, disconnect, reconnect, leak check
@@ -221,8 +239,8 @@ DETACH_RESET_RATES = {
     "washer": xact(59.87),                # APP WSHRS
     "dryer": xact(46.17),                 # APP DRYRS: electric
     "dryer_gas": xact(224.48),            # APP DRYGRS
-    "door": 48,
-    "door_undercut": 38,
+    "door": 32,                           # slab only: Xactimate 19-24 (2021), brought forward
+    "door_undercut": 50,                  # cut down the slab: Xactimate NJ 41.60 (2021), brought forward
 }
 
 # Floor registers (heat / AC) set in the floor
@@ -337,26 +355,26 @@ REFINISH_RATES = {
 
 # Where one floor meets another
 TRANSITION_RATES = {
-    "transition_strip": 45.00,            # T-mold / reducer / carpet edge, one doorway
-    "exterior_threshold": 68.00,
+    "transition_strip": 32.00,            # T-mold / reducer / carpet edge, one doorway; Xactimate T-mold 3 LF 23.73 (2021), brought forward
+    "exterior_threshold": 85.00,          # Xactimate 65-69 (2021), brought forward
 }
 
 # Stairs, per step
 STAIR_RATES = {
-    "carpet_per_step": 52.00,
-    "tread_riser_per_step": 145.00,       # hard-surface tread, riser and nose
+    "carpet_per_step": 45.00,             # Xactimate built up 28-35 (2021); DMV retail 35-50 with markup
+    "tread_riser_per_step": 160.00,       # hard-surface tread, riser and nose; Xactimate oak R&R 136 (2021)
 }
 
 CONTENTS_RATES = {
-    "average_room": 64.50,                # move out then reset
+    "average_room": 85.00,                # move out then reset; Xactimate 70 (NJ 2021) to 75 (Boise 2025)
 }
 
 # The whole job
 GENERAL_RATES = {
-    "haul_debris_load": 185.00,           # pickup truck load, dump fee included
+    "haul_debris_load": 210.00,           # pickup truck load, dump fee included; Xactimate 152-267; Fairfax tipping fees up in FY2027
     "dumpster_10yard": 420.00,            # = bathroom DEMO_RATES.dumpster_10yard
     "floor_protection_per_sf": 0.55,      # = bathroom HIDDEN_COSTS.floor_protection_per_sf
-    "final_clean_per_sf": 0.28,
+    "final_clean_per_sf": 0.34,           # Xactimate 0.24-0.33 (2021-2025)
 }
 
 
