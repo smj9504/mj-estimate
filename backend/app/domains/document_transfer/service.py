@@ -192,13 +192,13 @@ class DocumentTransferService:
 
     def _copy(self, transfer: DocumentTransfer, owner_id: str) -> Optional[Dict[str, Any]]:
         """The recipient's copy: a new number, draft, and for an invoice no
-        payments. It keeps the original's company."""
+        payments. It keeps the original's company and dates."""
         from app.domains.estimate.service import EstimateService
         from app.domains.invoice.service import InvoiceService
 
         service_class = EstimateService if transfer.document_type == 'estimate' else InvoiceService
         service = service_class(database_factory.get_database())
-        return service.duplicate(str(transfer.source_id), owner_id=owner_id)
+        return service.duplicate(str(transfer.source_id), owner_id=owner_id, keep_dates=True)
 
     # Lists
 

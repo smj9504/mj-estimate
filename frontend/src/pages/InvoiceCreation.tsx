@@ -64,6 +64,7 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
 import AddressAutocomplete from '../components/common/AddressAutocomplete';
+import DuplicateDocumentButton from '../components/common/DuplicateDocumentButton';
 import DraggableTable from '../components/common/DraggableTable';
 import dayjs from 'dayjs';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -4286,6 +4287,7 @@ const InvoiceCreation: React.FC = () => {
             >
               Download PDF
             </Button>
+            {id && <DuplicateDocumentButton type="invoice" id={id} disabled={isSaving} />}
             <Divider type="vertical" />
             <Button
               icon={<FolderOpenOutlined />}
@@ -5035,4 +5037,11 @@ const InvoiceCreation: React.FC = () => {
   );
 };
 
-export default InvoiceCreation;
+// Each invoice gets its own editor: going from one to another (its duplicate)
+// without a fresh start would leave the first one's payments on the second
+const InvoiceCreationPage: React.FC = () => {
+  const { id } = useParams<{ id: string }>();
+  return <InvoiceCreation key={id ?? 'new'} />;
+};
+
+export default InvoiceCreationPage;

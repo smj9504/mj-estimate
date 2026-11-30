@@ -1396,75 +1396,11 @@ def duplicate_invoice(
     database = get_database()
     service = InvoiceService(database)
 
-    # Duplicate invoice
     duplicated = service.duplicate(invoice_id, owner_id=str(current_staff.id))
     if not duplicated:
-        raise HTTPException(status_code=404, detail="Invoice not found or failed to duplicate")
-    
-    # Convert to response format
-    return InvoiceResponse(
-        id=duplicated['id'],
-        invoice_number=duplicated.get('invoice_number', ''),
-        date=duplicated.get('date', duplicated.get('created_at', '')),
-        due_date=duplicated.get('due_date', ''),
-        status=duplicated.get('status', 'draft'),
-        company_name=duplicated.get('company_name', ''),
-        company_address=duplicated.get('company_address'),
-        company_city=duplicated.get('company_city'),
-        company_state=duplicated.get('company_state'),
-        company_zipcode=duplicated.get('company_zip'),
-        company_phone=duplicated.get('company_phone'),
-        company_email=duplicated.get('company_email'),
-        company_logo=duplicated.get('company_logo'),
-        client_id=duplicated.get('client_id'),
-        client_name=duplicated.get('client_name', ''),
-        client_address=duplicated.get('client_address'),
-        client_city=duplicated.get('client_city'),
-        client_state=duplicated.get('client_state'),
-        client_zipcode=duplicated.get('client_zip'),
-        client_phone=duplicated.get('client_phone'),
-        client_email=duplicated.get('client_email'),
-        show_insurance=duplicated.get('show_insurance', False),
-        insurance_company=duplicated.get('insurance_company'),
-        insurance_policy_number=duplicated.get('insurance_policy_number'),
-        insurance_claim_number=duplicated.get('insurance_claim_number'),
-        insurance_deductible=duplicated.get('insurance_deductible'),
-        subtotal=duplicated.get('subtotal', 0),
-        tax_rate=duplicated.get('tax_rate', 0),
-        tax_amount=duplicated.get('tax_amount', 0),
-        discount=duplicated.get('discount', 0),
-                total=duplicated.get('total', 0),
-        paid_amount=duplicated.get('paid_amount', 0),
-        payment_terms=duplicated.get('payment_terms'),
-        notes=duplicated.get('notes'),
-        is_lump_sum_document=duplicated.get('is_lump_sum_document', False),
-        lump_sum_document_amount=duplicated.get('lump_sum_document_amount'),
-        created_at=duplicated.get('created_at', ''),
-        updated_at=duplicated.get('updated_at', ''),
-        items=[
-            InvoiceItemResponse(
-                id=item.get('id'),
-                invoice_id=item.get('invoice_id'),
-                name=item.get('description', ''),  # Map description to name for compatibility
-                description=item.get('description'),
-                quantity=item.get('quantity', 0),
-                unit=item.get('unit', ''),
-                rate=item.get('rate', 0),
-                amount=item.get('amount', 0),
-                taxable=item.get('taxable', True),
-                primary_group=item.get('primary_group'),
-                secondary_group=item.get('secondary_group'),
-                sort_order=item.get('sort_order'),
-                order_index=item.get('order_index'),
-                images=item.get('images', []),
-                created_at=item.get('created_at'),
-                updated_at=item.get('updated_at')
-            )
-            for item in duplicated.get('items', [])
-        ]
-    )
+        raise HTTPException(status_code=404, detail="Invoice not found")
 
-
+    return get_invoice(str(duplicated['id']), service=service, _staff=current_staff)
 
 
 # Payment management endpoints

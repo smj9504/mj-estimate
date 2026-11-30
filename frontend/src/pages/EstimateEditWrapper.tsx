@@ -19,6 +19,8 @@ const EstimateEditWrapper: React.FC = () => {
 
       try {
         setLoading(true);
+        // Never leave another estimate open under this one's id
+        setEstimate(null);
         const estimateData = await estimateService.getEstimate(id);
         setEstimate(estimateData);
       } catch (error) {

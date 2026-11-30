@@ -3,12 +3,12 @@ Invoice domain service with comprehensive business logic and validation.
 """
 
 import logging
-from copy import deepcopy
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
 
 from app.common.base_service import TransactionalService
+from app.common.utils.document_copy import column_values, dates_from_today, first_free_number
 from app.common.utils.money import line_amount
 from app.core.database_factory import get_database
 from app.core.interfaces import DatabaseProvider
@@ -247,60 +247,67 @@ class InvoiceService(TransactionalService[Dict[str, Any], str]):
         
         return self.execute_in_transaction(_update_operation, invoice_id, validated_data)
     
-    def duplicate(self, invoice_id: str, owner_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    def duplicate(
+        self,
+        invoice_id: str,
+        owner_id: Optional[str] = None,
+        keep_dates: bool = False,
+    ) -> Optional[Dict[str, Any]]:
         """
-        Duplicate an existing invoice, including its items.
+        Copy a saved invoice and its items into a new draft, without the
+        original's payments, receipt or revisions.
 
         Args:
             invoice_id: ID of the invoice to duplicate
             owner_id: Who owns the copy (defaults to the original's owner)
+            keep_dates: Keep the original's dates; otherwise the copy is dated
+                today, with as long to pay as the original had
 
         Returns:
             Newly created invoice dictionary with items, or None if the
             source invoice does not exist
         """
+        from app.domains.invoice.models import Invoice, InvoiceItem
+
         try:
-            original = self.get_with_items(invoice_id)
-            if not original:
-                return None
+            with self.database.get_session() as session:
+                original = session.query(Invoice).filter(Invoice.id == invoice_id).first()
+                if not original:
+                    return None
 
-            invoice_data = deepcopy(original)
+                company_id = str(original.company_id) if original.company_id else None
+                number = self.generate_invoice_number(company_id)['invoice_number']
 
-            # Remove identity/system fields so a new record is created
-            for field in ['id', 'created_at', 'updated_at', 'invoice_number']:
-                invoice_data.pop(field, None)
+                values = column_values(original)
+                values.update(
+                    invoice_number=first_free_number(session, Invoice.invoice_number, number),
+                    status='draft',
+                    version=1,
+                    is_latest=True,
+                    revised_date=None,
+                    payments=[],
+                    balance_due=original.total_amount,
+                    has_receipt=False,
+                    receipt_number=None,
+                    receipt_generated_at=None,
+                )
+                if not keep_dates:
+                    values['invoice_date'], values['due_date'] = dates_from_today(
+                        original.invoice_date, original.due_date
+                    )
+                if owner_id:
+                    values['owner_id'] = owner_id
 
-            # Remove derived fields injected by get_with_items() that are not
-            # columns on the Invoice model (they come from a company join)
-            for field in [
-                'company_name', 'company_address', 'company_city',
-                'company_state', 'company_zip', 'company_phone',
-                'company_email', 'company_logo',
-            ]:
-                invoice_data.pop(field, None)
+                copy = Invoice(**values)
+                copy.items = [
+                    InvoiceItem(**column_values(item, leave_out=['invoice_id']))
+                    for item in sorted(original.items, key=lambda item: item.order_index or 0)
+                ]
+                session.add(copy)
+                session.flush()
+                copy_id = str(copy.id)
 
-            # Reset document-specific state for the copy
-            # (create_with_items() recalculates totals and balance_due)
-            invoice_data['invoice_number'] = self._generate_invoice_number()
-            invoice_data['status'] = 'draft'
-            invoice_data['payments'] = []
-            invoice_data['has_receipt'] = False
-            invoice_data['receipt_number'] = None
-            invoice_data['receipt_generated_at'] = None
-            # A new invoice, not a revision of the old one
-            invoice_data['version'] = 1
-            invoice_data['revised_date'] = None
-            if owner_id:
-                invoice_data['owner_id'] = owner_id
-
-            # Strip item identity fields; create_with_items() maps items via
-            # an explicit field whitelist, so extra keys are harmless, but
-            # dropping them avoids any accidental reuse of the old item IDs
-            for item in invoice_data.get('items', []):
-                for field in ['id', 'invoice_id', 'created_at', 'updated_at']:
-                    item.pop(field, None)
-
-            return self.create_with_items(invoice_data)
+            return self.get_with_items(copy_id)
         except Exception as e:
             logger.error(f"Error duplicating invoice {invoice_id}: {e}")
             raise

@@ -285,14 +285,23 @@ const DocumentList: React.FC = () => {
         return await documentService.duplicateDocument(id);
       }
     },
-    onSuccess: () => {
-      message.success('Document has been duplicated');
+    onSuccess: (copy) => {
       queryClient.invalidateQueries({
         queryKey: ['documents', type]
       });
+      // An invoice's or estimate's copy opens, ready to edit
+      if (type === 'invoice') {
+        message.success(`Duplicated as ${copy.invoice_number}`);
+        navigate(`/invoices/${copy.id}/edit`);
+      } else if (type === 'estimate' || type === 'insurance_estimate') {
+        message.success(`Duplicated as ${copy.estimate_number}`);
+        navigate(`/edit/estimate/${copy.id}`);
+      } else {
+        message.success('Document has been duplicated');
+      }
     },
-    onError: () => {
-      message.error('An error occurred during duplication');
+    onError: (error: any) => {
+      message.error(error.response?.data?.detail || 'An error occurred during duplication');
     },
   });
 

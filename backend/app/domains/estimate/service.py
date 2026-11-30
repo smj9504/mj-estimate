@@ -4,7 +4,6 @@ Estimate domain service with comprehensive business logic and validation.
 
 import json
 import logging
-from copy import deepcopy
 from datetime import date, datetime
 from decimal import Decimal
 from typing import Any, Dict, List, Optional
@@ -12,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import func, select, text
 
 from app.common.base_service import TransactionalService
+from app.common.utils.document_copy import column_values, dates_from_today, first_free_number
 from app.common.utils.money import line_amount
 from app.core.database_factory import get_database
 from app.core.interfaces import DatabaseProvider
@@ -199,53 +199,60 @@ class EstimateService(TransactionalService[Dict[str, Any], str]):
             logger.error(f"Error getting insurance estimates: {e}")
             raise
     
-    def duplicate(self, estimate_id: str, owner_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+    def duplicate(
+        self,
+        estimate_id: str,
+        owner_id: Optional[str] = None,
+        keep_dates: bool = False,
+    ) -> Optional[Dict[str, Any]]:
         """
-        Duplicate an existing estimate, including its items.
+        Copy a saved estimate and its items into a new draft.
 
         Args:
             estimate_id: ID of the estimate to duplicate
             owner_id: Who owns the copy (defaults to the original's owner)
+            keep_dates: Keep the original's dates; otherwise the copy is dated
+                today, valid for as long as the original was
 
         Returns:
             Newly created estimate dictionary with items, or None if the
             source estimate does not exist
         """
+        from app.domains.estimate.models import Estimate, EstimateItem
+
         try:
-            original = self.get_with_items(estimate_id)
-            if not original:
-                return None
+            with self.database.get_session() as session:
+                original = session.query(Estimate).filter(Estimate.id == estimate_id).first()
+                if not original:
+                    return None
 
-            estimate_data = deepcopy(original)
+                company_id = str(original.company_id) if original.company_id else None
+                number = self.generate_estimate_number(company_id, original.estimate_type)['estimate_number']
 
-            # Remove identity/system fields so a new record is created
-            for field in ['id', 'created_at', 'updated_at', 'estimate_number']:
-                estimate_data.pop(field, None)
+                values = column_values(original)
+                values.update(
+                    estimate_number=first_free_number(session, Estimate.estimate_number, number),
+                    status='draft',
+                    version=1,
+                    is_latest=True,
+                )
+                if not keep_dates:
+                    values['estimate_date'], values['valid_until'] = dates_from_today(
+                        original.estimate_date, original.valid_until
+                    )
+                if owner_id:
+                    values['owner_id'] = owner_id
 
-            # Remove derived fields injected by get_with_items() that are not
-            # columns on the Estimate model (they come from a company join)
-            for field in [
-                'company_name', 'company_address', 'company_city',
-                'company_state', 'company_zip', 'company_phone',
-                'company_email', 'company_logo',
-            ]:
-                estimate_data.pop(field, None)
+                copy = Estimate(**values)
+                copy.items = [
+                    EstimateItem(**column_values(item, leave_out=['estimate_id']))
+                    for item in sorted(original.items, key=lambda item: item.order_index or 0)
+                ]
+                session.add(copy)
+                session.flush()
+                copy_id = str(copy.id)
 
-            # Reset document-specific state for the copy
-            # (create_with_items() recalculates totals)
-            estimate_data['estimate_number'] = self._generate_estimate_number()
-            estimate_data['status'] = 'draft'
-            if owner_id:
-                estimate_data['owner_id'] = owner_id
-
-            # Strip item identity fields; create_with_items() maps items via
-            # an explicit field whitelist, so extra keys are harmless, but
-            # dropping them avoids any accidental reuse of the old item IDs
-            for item in estimate_data.get('items', []):
-                for field in ['id', 'estimate_id', 'created_at', 'updated_at']:
-                    item.pop(field, None)
-
-            return self.create_with_items(estimate_data)
+            return self.get_with_items(copy_id)
         except Exception as e:
             logger.error(f"Error duplicating estimate {estimate_id}: {e}")
             raise

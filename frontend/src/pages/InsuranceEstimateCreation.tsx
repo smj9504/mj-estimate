@@ -36,6 +36,7 @@ import { companyService } from '../services/companyService';
 import { fileService } from '../services/fileService';
 import { insuranceExtractionService } from '../services/insuranceExtractionService';
 import AddressAutocomplete from '../components/common/AddressAutocomplete';
+import DuplicateDocumentButton from '../components/common/DuplicateDocumentButton';
 import GroupableLineItemsWithSidebar from '../components/estimate/GroupableLineItemsWithSidebar';
 import RichTextEditor from '../components/editor/RichTextEditor';
 import {
@@ -1246,7 +1247,7 @@ const InsuranceEstimateCreation: React.FC<InsuranceEstimateCreationProps> = ({ i
             </Title>
           </Col>
           <Col>
-            <Space>
+            <Space wrap>
               <Button
                 icon={<SaveOutlined />}
                 onClick={handleSave}
@@ -1263,6 +1264,13 @@ const InsuranceEstimateCreation: React.FC<InsuranceEstimateCreationProps> = ({ i
               >
                 Preview PDF
               </Button>
+              {id && (
+                <DuplicateDocumentButton
+                  type="estimate"
+                  id={id}
+                  disabled={isSaving || isPreviewing || isDeleting || isDataLoading}
+                />
+              )}
               {isEditMode && (
                 <Button
                   icon={<DeleteOutlined />}

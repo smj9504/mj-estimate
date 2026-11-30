@@ -30,6 +30,7 @@ import {
   HolderOutlined,
 } from '@ant-design/icons';
 import AddressAutocomplete from '../components/common/AddressAutocomplete';
+import DuplicateDocumentButton from '../components/common/DuplicateDocumentButton';
 import DocumentSectionPanel, { SortableSectionItem } from '../components/common/DocumentSectionPanel';
 import SectionItemsTable from '../components/estimate/SectionItemsTable';
 import MultiSelectActionBar from '../components/common/MultiSelectActionBar';
@@ -2269,6 +2270,13 @@ const EstimateCreation: React.FC<EstimateCreationProps> = ({ initialEstimate }) 
             >
               Preview PDF
             </Button>
+            {id && (
+              <DuplicateDocumentButton
+                type="estimate"
+                id={id}
+                disabled={isSaving || isPreviewing || isDataLoading}
+              />
+            )}
             <Divider type="vertical" />
             <Space size={8}>
               <span>PDF Template</span>

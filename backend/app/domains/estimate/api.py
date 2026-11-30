@@ -808,80 +808,11 @@ def duplicate_estimate(
     database = get_database()
     service = EstimateService(database)
 
-    # Duplicate estimate
     duplicated = service.duplicate(estimate_id, owner_id=str(current_staff.id))
     if not duplicated:
-        raise HTTPException(status_code=404, detail="Estimate not found or failed to duplicate")
-    
-    # Parse room_data if it's a string
-    if duplicated.get('room_data') and isinstance(duplicated['room_data'], str):
-        try:
-            duplicated['room_data'] = json.loads(duplicated['room_data'])
-        except json.JSONDecodeError:
-            pass
-    
-    # Convert to response format
-    return EstimateResponse(
-        id=duplicated['id'],
-        estimate_number=duplicated.get('estimate_number', ''),
-        estimate_type=duplicated.get('estimate_type', 'standard'),
-        company_id=duplicated.get('company_id'),
-        client_name=duplicated.get('client_name', ''),
-        client_address=duplicated.get('client_address'),
-        client_city=duplicated.get('client_city'),
-        client_state=duplicated.get('client_state'),
-        client_zipcode=duplicated.get('client_zipcode'),
-        client_phone=duplicated.get('client_phone'),
-        client_email=duplicated.get('client_email'),
-        estimate_date=duplicated.get('estimate_date'),
-        valid_until=duplicated.get('valid_until'),
-        status=duplicated.get('status', 'draft'),
-        subtotal=duplicated.get('subtotal', 0),
-        tax_rate=duplicated.get('tax_rate', 0),
-        tax_amount=duplicated.get('tax_amount', 0),
-        discount_amount=duplicated.get('discount_amount', 0),
-        total_amount=duplicated.get('total_amount', 0),
-        claim_number=duplicated.get('claim_number'),
-        policy_number=duplicated.get('policy_number'),
-        deductible=duplicated.get('deductible'),
-        depreciation_amount=duplicated.get('depreciation_amount', 0),
-        acv_amount=duplicated.get('acv_amount', 0),
-        rcv_amount=duplicated.get('rcv_amount', 0),
-        notes=duplicated.get('notes'),
-        terms=duplicated.get('terms'),
-        room_data=duplicated.get('room_data'),
-        created_at=duplicated.get('created_at'),
-        updated_at=duplicated.get('updated_at'),
-        items=[
-            EstimateItemResponse(
-                id=item.get('id'),
-                estimate_id=item.get('estimate_id'),
-                room=item.get('room'),
-                name=item.get('name'),
-                description=item.get('description', ''),
-                quantity=item.get('quantity', 0),
-                unit=item.get('unit', ''),
-                rate=item.get('rate', 0),
-                amount=item.get('amount', 0),
-                taxable=item.get('taxable', True),
-                tax_rate=item.get('tax_rate', 0),
-                tax_amount=item.get('tax_amount', 0),
-                category=item.get('category'),
-                primary_group=item.get('primary_group'),
-                secondary_group=item.get('secondary_group'),
-                sort_order=item.get('sort_order', 0),
-                note=item.get('note'),
-                depreciation_rate=item.get('depreciation_rate', 0),
-                depreciation_amount=item.get('depreciation_amount', 0),
-                acv_amount=item.get('acv_amount', 0),
-                rcv_amount=item.get('rcv_amount', 0),
-                order_index=item.get('order_index'),
-                created_at=item.get('created_at'),
-                updated_at=item.get('updated_at')
-            )
-            for item in duplicated.get('items', [])
-        ]
-    )
+        raise HTTPException(status_code=404, detail="Estimate not found")
+
+    return get_estimate(str(duplicated['id']), db=db, _staff=current_staff)
 
 
 def _group_items_into_sections(items: List[Dict[str, Any]], sections_data: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
