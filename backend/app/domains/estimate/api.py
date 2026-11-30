@@ -35,7 +35,7 @@ from app.domains.estimate.schemas import (
     EstimateResponse,
     EstimateUpdate,
 )
-from app.domains.estimate.service import EstimateService
+from app.domains.estimate.service import EstimateService, stored_adjustments
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -56,32 +56,6 @@ def require_estimate_access(
 def visible_estimates(db, current_staff):
     """SQL condition for the estimates this person's companies may see (None: all)"""
     return document_condition(db, current_staff, Estimate.claim_id, Estimate.company_id)
-
-
-def _stored_adjustments(value) -> List[Dict[str, Any]]:
-    """An estimate's saved adjustments, in the order they apply.
-
-    Old rows may hold null, a JSON string, or an entry without a name; none of
-    those may stop the estimate from opening."""
-    if isinstance(value, str):
-        try:
-            value = json.loads(value)
-        except json.JSONDecodeError:
-            return []
-    if not isinstance(value, list):
-        return []
-    adjustments = []
-    for index, adj in enumerate(value):
-        if not isinstance(adj, dict):
-            continue
-        adjustments.append({
-            **adj,
-            'name': adj.get('name') or '',
-            'percentage': adj.get('percentage') or 0,
-            'type': adj.get('type') or 'add',
-            'order': adj.get('order') or index + 1,
-        })
-    return sorted(adjustments, key=lambda adj: adj['order'])
 
 
 @router.get("/generate-number", response_model=EstimateNumberResponse)
@@ -309,7 +283,7 @@ def get_estimate(estimate_id: str, db=Depends(get_db), _staff=Depends(require_es
         status=estimate.get('status', 'draft'),
         subtotal=estimate.get('subtotal', 0),
         # The edit page reloads these; left out, a re-save drops them from the total
-        adjustments=_stored_adjustments(estimate.get('adjustments')),
+        adjustments=stored_adjustments(estimate.get('adjustments')),
         op_percent=estimate.get('op_percent') or 0,
         op_amount=estimate.get('op_amount') or 0,
         tax_method=estimate.get('tax_method') or 'percentage',
@@ -1008,7 +982,7 @@ def generate_estimate_pdf(estimate_id: str, db=Depends(get_db), _staff=Depends(r
         "lump_sum_document_amount": estimate.get('lump_sum_document_amount', 0),
         "subtotal": estimate.get('subtotal', 0),
         # The PDF works its totals out again from these, as the preview does
-        "adjustments": _stored_adjustments(estimate.get('adjustments')),
+        "adjustments": stored_adjustments(estimate.get('adjustments')),
         "op_percent": estimate.get('op_percent', 0),
         "op_amount": estimate.get('op_amount', 0),
         "tax_method": estimate.get('tax_method') or 'percentage',

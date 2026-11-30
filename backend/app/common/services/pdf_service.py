@@ -1162,7 +1162,15 @@ print(os.path.getsize(output_path))
                 line_amount(item.get('quantity', 0), item.get('rate', 0))
                 for item in items
                 if item.get('taxable', True)  # Default to taxable
+                and item.get('primary_group') not in lump_sum_titles
             ))
+            # A lump-sum section is taxed on its own amount, not its items',
+            # as the saved total is
+            taxable_amount += sum(
+                float(s.get('subtotal', 0) or 0)
+                for s in sections
+                if s.get('title') in lump_sum_titles and s.get('taxable', True) is not False
+            )
             
             if taxable_amount > 0 and items_subtotal > 0:
                 taxable_ratio = taxable_amount / items_subtotal

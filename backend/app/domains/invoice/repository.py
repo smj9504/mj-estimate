@@ -157,6 +157,17 @@ class InvoiceRepositoryMixin:
 
         return result
 
+    def _fill_totals(self, invoice_data: Dict[str, Any]) -> None:
+        """Work out the totals only when the caller came without them.
+
+        InvoiceService has already counted O&P, the adjustments and which
+        items are taxable; this simpler sum would overwrite that with a
+        different total."""
+        if invoice_data.get('total_amount') is None:
+            totals = self.calculate_totals(invoice_data)
+            totals.pop('adjustments', None)  # Keep the ones that were passed in
+            invoice_data.update(totals)
+
 
 class InvoiceSQLAlchemyRepository(SQLAlchemyRepository, InvoiceRepositoryMixin):
     """SQLAlchemy-based invoice repository for SQLite/PostgreSQL"""
@@ -453,25 +464,12 @@ class InvoiceSQLAlchemyRepository(SQLAlchemyRepository, InvoiceRepositoryMixin):
     def create_with_items(self, invoice_data: Dict[str, Any]) -> Dict[str, Any]:
         """Create invoice with items in a transaction"""
         try:
-            # Preserve adjustments before calculate_totals overwrites them.
-            # adjustments is a JSON model field and must not be removed.
-            preserved_adjustments = invoice_data.get('adjustments')
-
-            # Calculate totals
-            totals = self.calculate_totals(invoice_data)
-            # Remove non-model fields from totals before updating invoice_data
-            totals.pop('items_subtotal', None)
-            totals.pop('adjustments', None)  # Strip from totals only (not a model field here)
-            totals.pop('op_amount', None)
-            invoice_data.update(totals)
+            self._fill_totals(invoice_data)
 
             # Remove non-model fields from invoice_data that may have been added by service layer
             invoice_data.pop('items_subtotal', None)
             invoice_data.pop('op_amount', None)
             # Do NOT pop 'adjustments' here — it is a valid JSON column on the Invoice model.
-            # Restore the adjustments that were passed in (they take precedence over recalculated ones).
-            if preserved_adjustments is not None:
-                invoice_data['adjustments'] = preserved_adjustments
 
             # Extract items
             items_data = invoice_data.pop('items', [])
@@ -820,25 +818,12 @@ class InvoiceSupabaseRepository(SupabaseRepository, InvoiceRepositoryMixin):
     def create_with_items(self, invoice_data: Dict[str, Any]) -> Dict[str, Any]:
         """Create invoice with items (Supabase doesn't support transactions, so we handle errors)"""
         try:
-            # Preserve adjustments before calculate_totals overwrites them.
-            # adjustments is a JSON model field and must not be removed.
-            preserved_adjustments = invoice_data.get('adjustments')
-
-            # Calculate totals
-            totals = self.calculate_totals(invoice_data)
-            # Remove non-model fields from totals before updating invoice_data
-            totals.pop('items_subtotal', None)
-            totals.pop('adjustments', None)  # Strip from totals only (not a model field here)
-            totals.pop('op_amount', None)
-            invoice_data.update(totals)
+            self._fill_totals(invoice_data)
 
             # Remove non-model fields from invoice_data that may have been added by service layer
             invoice_data.pop('items_subtotal', None)
             invoice_data.pop('op_amount', None)
             # Do NOT pop 'adjustments' here — it is a valid JSON column on the Invoice model.
-            # Restore the adjustments that were passed in (they take precedence over recalculated ones).
-            if preserved_adjustments is not None:
-                invoice_data['adjustments'] = preserved_adjustments
 
             # Extract items
             items_data = invoice_data.pop('items', [])

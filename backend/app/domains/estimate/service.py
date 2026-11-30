@@ -21,6 +21,32 @@ from app.domains.estimate.repository import get_estimate_repository
 logger = logging.getLogger(__name__)
 
 
+def stored_adjustments(value) -> List[Dict[str, Any]]:
+    """An estimate's saved adjustments, in the order they apply.
+
+    Old rows may hold null, a JSON string, or an entry without a name; none of
+    those may stop the estimate from opening."""
+    if isinstance(value, str):
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError:
+            return []
+    if not isinstance(value, list):
+        return []
+    adjustments = []
+    for index, adj in enumerate(value):
+        if not isinstance(adj, dict):
+            continue
+        adjustments.append({
+            **adj,
+            'name': adj.get('name') or '',
+            'percentage': adj.get('percentage') or 0,
+            'type': adj.get('type') or 'add',
+            'order': adj.get('order') or index + 1,
+        })
+    return sorted(adjustments, key=lambda adj: adj['order'])
+
+
 class EstimateService(TransactionalService[Dict[str, Any], str]):
     """
     Service for estimate-related business operations.
@@ -411,7 +437,8 @@ class EstimateService(TransactionalService[Dict[str, Any], str]):
             for item in estimate_items:
                 invoice_item = {
                     'name': item.get('name'),
-                    'description': item.get('description'),
+                    # An estimate item may have only a name; an invoice item needs this
+                    'description': item.get('description') or item.get('name') or 'Item',
                     'note': item.get('note'),  # Explicitly include note field
                     'quantity': item.get('quantity', 1),
                     'unit': item.get('unit', 'ea'),
@@ -462,11 +489,17 @@ class EstimateService(TransactionalService[Dict[str, Any], str]):
                 'client_email': estimate.get('client_email'),
                 'invoice_date': today.isoformat(),
                 'due_date': due_date.isoformat(),
-                'subtotal': estimate.get('subtotal'),
+                # InvoiceService works the total out from these, so all that
+                # the estimate's total is made of must come along
+                'adjustments': [
+                    {key: adj[key] for key in ('name', 'percentage', 'type', 'order')}
+                    for adj in stored_adjustments(estimate.get('adjustments'))
+                ],
+                'op_percent': estimate.get('op_percent'),
+                'tax_method': estimate.get('tax_method'),
                 'tax_rate': estimate.get('tax_rate'),
                 'tax_amount': estimate.get('tax_amount'),
                 'discount_amount': estimate.get('discount_amount'),
-                'total_amount': estimate.get('total_amount'),
                 'items': invoice_items,
                 'sections_data': invoice_sections_data,
                 # Document-level lump sum must carry over too, otherwise a
