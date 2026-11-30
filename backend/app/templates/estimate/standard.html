@@ -749,13 +749,16 @@
                     {% for item in payment_schedule %}
                     <div style="display: flex; justify-content: space-between; align-items: baseline; padding: 6px 4px; {% if not loop.last %}border-bottom: 1px solid #F3F4F6;{% endif %}">
                         <div style="flex: 1;">
-                            <span style="font-size: 13px; color: #111827; font-weight: 500;">{{ item.label or 'Payment ' ~ loop.index }}</span>
+                            <span style="font-size: 13px; color: #111827; font-weight: 500;">{% if item.is_deposit %}{{ (item.label or 'Deposit')|e }} Due{% else %}{{ item.label or 'Payment ' ~ loop.index }}{% endif %}</span>
                             {% if item.due_label %}
                             <span style="font-size: 11px; color: #6B7280; margin-left: 6px;">{{ item.due_label }}</span>
                             {% endif %}
                         </div>
                         <div style="text-align: right; font-size: 13px; font-weight: 500; color: #111827; white-space: nowrap;">
-                            {% if item.type == 'percentage' %}
+                            {% if item.is_deposit and schedule_deposit %}
+                                {{ format_amount(schedule_deposit.amount) }}
+                                {% if schedule_deposit.percent %}<span style="font-size: 11px; color: #6B7280; font-weight: 400;">({{ schedule_deposit.percent|format_quantity }}%)</span>{% endif %}
+                            {% elif item.type == 'percentage' %}
                                 {{ format_amount(total * item.value / 100) }}
                                 <span style="font-size: 11px; color: #6B7280; font-weight: 400;">({{ item.value }}%)</span>
                             {% else %}
@@ -764,10 +767,23 @@
                         </div>
                     </div>
                     {% endfor %}
+                    {% if schedule_deposit and schedule_deposit.remaining > 0 %}
+                    <div style="display: flex; justify-content: space-between; align-items: baseline; padding: 6px 4px; border-top: 1px solid #F3F4F6;">
+                        <div style="flex: 1;">
+                            <span style="font-size: 13px; color: #111827; font-weight: 500;">Remaining Balance</span>
+                            {% if schedule_deposit.remaining_due %}
+                            <span style="font-size: 11px; color: #6B7280; margin-left: 6px;">{{ schedule_deposit.remaining_due|e }}</span>
+                            {% endif %}
+                        </div>
+                        <div style="text-align: right; font-size: 13px; font-weight: 500; color: #111827; white-space: nowrap;">{{ format_amount(schedule_deposit.remaining) }}</div>
+                    </div>
+                    {% endif %}
                 </div>
             </div>
         </div>
         {% endif %}
+
+{% include 'shared/document_summary.html' %}
 
         <!-- Terms & Conditions -->
         {% if terms %}

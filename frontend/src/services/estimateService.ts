@@ -1,4 +1,5 @@
 import { AxiosError } from 'axios';
+import type { SummaryBlock } from '../utils/documentSummary';
 import { apiClient } from '../api/config';
 
 /**
@@ -86,6 +87,7 @@ interface BackendEstimateResponse {
   is_lump_sum_document?: boolean;
   lump_sum_document_amount?: number;
   payment_schedule?: PaymentScheduleItem[];
+  summary_blocks?: SummaryBlock[];  // Printed below the totals; []: no summary
 }
 
 /**
@@ -162,8 +164,11 @@ export interface PaymentScheduleItem {
   label: string;        // e.g. 'Deposit', 'Upon Start', 'Upon Completion'
   type: 'percentage' | 'fixed';  // percentage of total or fixed dollar amount
   value: number;        // percentage (0-100) or fixed dollar amount
-  due_label?: string;   // e.g. 'Due upon signing', 'Net 30'
+  due_label?: string | null;   // e.g. 'Due upon signing', 'Net 30'
   sort_order: number;
+  // The deposit prints as "Deposit Due", then what the schedule leaves as "Remaining Balance"
+  is_deposit?: boolean;
+  balance_due_label?: string | null;  // When the remaining balance is due
 }
 
 export interface EstimateCreate {
@@ -204,6 +209,7 @@ export interface EstimateCreate {
   tax_rate?: number;
   tax_amount?: number;
   payment_schedule?: PaymentScheduleItem[];
+  summary_blocks?: SummaryBlock[];  // Printed below the totals; []: no summary
 }
 
 export interface EstimateResponse {
@@ -280,6 +286,7 @@ export interface EstimateResponse {
 
   // Payment schedule
   payment_schedule?: PaymentScheduleItem[];
+  summary_blocks?: SummaryBlock[];  // Printed below the totals; []: no summary
 }
 
 class EstimateService {
@@ -467,6 +474,7 @@ class EstimateService {
       lump_sum_document_amount: estimate.is_lump_sum_document ? (estimate.lump_sum_document_amount ?? 0) : undefined,
       // Payment schedule
       payment_schedule: estimate.payment_schedule || undefined,
+      summary_blocks: estimate.summary_blocks,
     };
   }
 
@@ -533,6 +541,7 @@ class EstimateService {
       lump_sum_document_amount: backendData.lump_sum_document_amount,
       // Payment schedule
       payment_schedule: backendData.payment_schedule,
+      summary_blocks: backendData.summary_blocks,
     };
   }
 
@@ -728,6 +737,7 @@ class EstimateService {
       notes: estimate.notes,
       terms: estimate.terms,
       payment_schedule: estimate.payment_schedule,
+      summary_blocks: estimate.summary_blocks,
       template_type: templateType, // Add template type selection
       include_signature: includeSignature
     };
@@ -848,6 +858,7 @@ class EstimateService {
       notes: estimate.notes,
       terms: estimate.terms,
       payment_schedule: estimate.payment_schedule,
+      summary_blocks: estimate.summary_blocks,
       template_type: templateType, // Add template type selection
       include_signature: includeSignature
     };

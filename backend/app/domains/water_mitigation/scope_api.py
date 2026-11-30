@@ -1286,6 +1286,8 @@ def download_invoice_pdf_with_document(
             invoice.get('total_amount', 0) or 0
         ),
         "payments": invoice.get('payments', []),
+        "deposit": invoice.get('deposit'),
+        "summary_blocks": invoice.get('summary_blocks'),
         "balance_due": float(
             invoice.get(
                 'balance_due',

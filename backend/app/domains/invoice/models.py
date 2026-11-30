@@ -74,6 +74,14 @@ class Invoice(Base, BaseModel):
     show_payment_dates = Column(Boolean, default=True)
     balance_due = Column(DECIMAL(15, 2), default=0)
 
+    # A deposit still to be paid: {type, value, due_label, balance_due_label}, or
+    # None. Never changes the total; see app/common/utils/deposit.py
+    deposit = Column(JSON)
+
+    # The summary printed below the totals (a list of blocks), or None/[]. Never
+    # changes the total; see app/common/utils/document_summary.py
+    summary_blocks = Column(JSON)
+
     # Receipt tracking
     has_receipt = Column(Boolean, default=False)  # Indicates if receipt has been generated
     receipt_number = Column(String(50))  # Optional separate receipt number

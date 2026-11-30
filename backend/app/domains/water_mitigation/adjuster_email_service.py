@@ -1811,6 +1811,8 @@ class AdjusterEmailService:
                 "tax_amount": float(invoice.get('tax_amount', 0) or 0),
                 "total": float(invoice.get('total_amount', 0) or 0),
                 "payments": invoice.get('payments', []),
+                "deposit": invoice.get('deposit'),
+                "summary_blocks": invoice.get('summary_blocks'),
                 "balance_due": float(invoice.get('balance_due',
                                      invoice.get('total_amount', 0)) or 0),
                 "notes": invoice.get('notes', ''),

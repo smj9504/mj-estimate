@@ -334,6 +334,7 @@ def get_estimate(estimate_id: str, db=Depends(get_db), _staff=Depends(require_es
         is_lump_sum_document=estimate.get('is_lump_sum_document', False),
         lump_sum_document_amount=estimate.get('lump_sum_document_amount'),
         payment_schedule=estimate.get('payment_schedule'),
+        summary_blocks=estimate.get('summary_blocks'),
         created_at=estimate.get('created_at'),
         updated_at=estimate.get('updated_at'),
         items=[
@@ -457,6 +458,7 @@ def create_estimate(
             [p.dict() if hasattr(p, 'dict') else p for p in estimate_data.payment_schedule]
             if estimate_data.payment_schedule else None
         ),
+        'summary_blocks': [b.dict() for b in estimate_data.summary_blocks or []],
         'is_lump_sum_document': estimate_data.is_lump_sum_document or False,
         'lump_sum_document_amount': estimate_data.lump_sum_document_amount if estimate_data.is_lump_sum_document else None,
         'adjustments': (
@@ -544,6 +546,7 @@ def create_estimate(
         is_lump_sum_document=created_estimate.get('is_lump_sum_document', False),
         lump_sum_document_amount=created_estimate.get('lump_sum_document_amount'),
         payment_schedule=created_estimate.get('payment_schedule'),
+        summary_blocks=created_estimate.get('summary_blocks'),
         created_at=created_estimate.get('created_at'),
         updated_at=created_estimate.get('updated_at'),
         items=[
@@ -687,6 +690,7 @@ def update_estimate(
         is_lump_sum_document=updated_estimate.get('is_lump_sum_document', False),
         lump_sum_document_amount=updated_estimate.get('lump_sum_document_amount'),
         payment_schedule=updated_estimate.get('payment_schedule'),
+        summary_blocks=updated_estimate.get('summary_blocks'),
         created_at=updated_estimate.get('created_at'),
         updated_at=updated_estimate.get('updated_at'),
         items=[
@@ -1013,6 +1017,7 @@ def generate_estimate_pdf(estimate_id: str, db=Depends(get_db), _staff=Depends(r
         "discount_amount": estimate.get('discount_amount', 0),
         "total": estimate.get('total_amount', 0),
         "payment_schedule": estimate.get('payment_schedule'),
+        "summary_blocks": estimate.get('summary_blocks'),
         "claim_number": estimate.get('claim_number'),
         "policy_number": estimate.get('policy_number'),
         "insurance_company": estimate.get('insurance_company'),

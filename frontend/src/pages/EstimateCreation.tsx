@@ -30,7 +30,11 @@ import {
   HolderOutlined,
 } from '@ant-design/icons';
 import AddressAutocomplete from '../components/common/AddressAutocomplete';
+import DepositFields from '../components/common/DepositFields';
+import SummaryEditor from '../components/common/SummaryEditor';
 import DuplicateDocumentButton from '../components/common/DuplicateDocumentButton';
+import { DEPOSIT_NAMES, DepositTerms, NEW_DEPOSIT, depositAmount, isDepositName, joinSchedule, shareOfTotal, splitSchedule } from '../utils/deposit';
+import { SummaryBlock, summaryFromSaved, summaryToSave } from '../utils/documentSummary';
 import DocumentSectionPanel, { SortableSectionItem } from '../components/common/DocumentSectionPanel';
 import SectionItemsTable from '../components/estimate/SectionItemsTable';
 import MultiSelectActionBar from '../components/common/MultiSelectActionBar';
@@ -215,6 +219,10 @@ const EstimateCreation: React.FC<EstimateCreationProps> = ({ initialEstimate }) 
 
   // Payment schedule state
   const [paymentSchedule, setPaymentSchedule] = useState<PaymentScheduleItem[]>([]);
+  // The schedule's deposit, kept apart here from its other payments; null without one
+  const [deposit, setDeposit] = useState<DepositTerms | null>(null);
+  // The summary printed below the totals; null without one
+  const [summaryBlocks, setSummaryBlocks] = useState<SummaryBlock[] | null>(null);
 
   // Document-level lump sum: hides qty/unit/rate/amount for all items and
   // replaces the calculated grand total with a single manually-entered amount.
@@ -337,11 +345,10 @@ const EstimateCreation: React.FC<EstimateCreationProps> = ({ initialEstimate }) 
       }
 
       // Set payment schedule if available
-      if (estimate.payment_schedule && estimate.payment_schedule.length > 0) {
-        setPaymentSchedule(estimate.payment_schedule);
-      } else {
-        setPaymentSchedule([]);
-      }
+      const schedule = splitSchedule(estimate.payment_schedule);
+      setSummaryBlocks(summaryFromSaved(estimate.summary_blocks));
+      setDeposit(schedule.deposit);
+      setPaymentSchedule(schedule.rest);
 
       // Set document-level lump sum mode
       setIsLumpSumDocument(estimate.is_lump_sum_document || false);
@@ -1357,6 +1364,27 @@ const EstimateCreation: React.FC<EstimateCreationProps> = ({ initialEstimate }) 
       .trim();
   };
 
+  // One typed in as a plain "Deposit" or "Down Payment" becomes the deposit
+  // when it's turned on, so it isn't asked for twice
+  const plainDeposit = paymentSchedule.find(item => isDepositName(item.label));
+
+  const startDeposit = (): DepositTerms => plainDeposit
+    ? {
+        ...NEW_DEPOSIT,
+        label: DEPOSIT_NAMES.find(name => name.toLowerCase() === plainDeposit.label.trim().toLowerCase()) || NEW_DEPOSIT.label,
+        type: plainDeposit.type,
+        value: plainDeposit.value,
+        due_label: plainDeposit.due_label,
+      }
+    : { ...NEW_DEPOSIT };
+
+  const handleDepositChange = (next: DepositTerms | null) => {
+    if (!deposit && next && plainDeposit) {
+      setPaymentSchedule(prev => prev.filter(item => item !== plainDeposit));
+    }
+    setDeposit(next);
+  };
+
   // Create estimate data object
   const createEstimateData = (values: any): EstimateResponse => {
     const allItems = convertSectionsToItems();
@@ -1385,7 +1413,8 @@ const EstimateCreation: React.FC<EstimateCreationProps> = ({ initialEstimate }) 
       tax_amount: grandTotal.taxAmount,
       total_amount: grandTotal.total,
       notes: cleanNotesFromOPInfo(values.notes),
-      payment_schedule: paymentSchedule,
+      payment_schedule: joinSchedule(deposit, paymentSchedule),
+      summary_blocks: summaryToSave(summaryBlocks),
     };
   };
 
@@ -1462,7 +1491,8 @@ const EstimateCreation: React.FC<EstimateCreationProps> = ({ initialEstimate }) 
       company_phone: selectedCompany?.phone || '',
       company_email: selectedCompany?.email || '',
       company_logo: selectedCompany?.logo || '',
-      payment_schedule: paymentSchedule,
+      payment_schedule: joinSchedule(deposit, paymentSchedule),
+      summary_blocks: summaryToSave(summaryBlocks),
     };
 
     return previewData;
@@ -2074,6 +2104,18 @@ const EstimateCreation: React.FC<EstimateCreationProps> = ({ initialEstimate }) 
                   </Tooltip>
                 </div>
                 <Space direction="vertical" style={{ width: '100%' }}>
+                  <div style={{ padding: '12px', border: '1px solid #f0f0f0', borderRadius: '4px' }}>
+                    <DepositFields
+                      document="estimate"
+                      deposit={deposit}
+                      onChange={handleDepositChange}
+                      startWith={startDeposit}
+                      total={calculateGrandTotal.total}
+                      otherPayments={paymentSchedule.reduce(
+                        (sum, item) => sum + shareOfTotal(item, calculateGrandTotal.total), 0
+                      )}
+                    />
+                  </div>
                   {paymentSchedule.map((item, index) => {
                     const computedAmount = item.type === 'percentage'
                       ? (calculateGrandTotal.total * item.value / 100)
@@ -2153,7 +2195,7 @@ const EstimateCreation: React.FC<EstimateCreationProps> = ({ initialEstimate }) 
                       return sum + (item.type === 'percentage'
                         ? calculateGrandTotal.total * item.value / 100
                         : item.value);
-                    }, 0);
+                    }, depositAmount(deposit, calculateGrandTotal.total));
                     const diff = calculateGrandTotal.total - scheduleTotal;
                     return (
                       <div style={{ padding: '8px 12px', background: '#fafafa', borderRadius: 4 }}>
@@ -2249,6 +2291,16 @@ const EstimateCreation: React.FC<EstimateCreationProps> = ({ initialEstimate }) 
             </Card>
           </Col>
         </Row>
+
+        <SummaryEditor
+          document="estimate"
+          blocks={summaryBlocks}
+          onChange={setSummaryBlocks}
+          sections={sections.map(section => ({
+            title: section.title,
+            amount: calculateSectionSubtotal(section.items, section),
+          }))}
+        />
 
         {/* Action Buttons */}
         <Card>

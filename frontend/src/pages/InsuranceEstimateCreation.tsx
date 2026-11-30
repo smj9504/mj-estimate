@@ -31,12 +31,17 @@ import {
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate, useParams } from 'react-router-dom';
-import { estimateService, EstimateLineItem, EstimateResponse } from '../services/estimateService';
+import { estimateService, EstimateLineItem, EstimateResponse, PaymentScheduleItem } from '../services/estimateService';
 import { companyService } from '../services/companyService';
 import { fileService } from '../services/fileService';
 import { insuranceExtractionService } from '../services/insuranceExtractionService';
 import AddressAutocomplete from '../components/common/AddressAutocomplete';
+import DepositFields from '../components/common/DepositFields';
+import SummaryEditor from '../components/common/SummaryEditor';
 import DuplicateDocumentButton from '../components/common/DuplicateDocumentButton';
+import { DepositTerms, joinSchedule, shareOfTotal, splitSchedule } from '../utils/deposit';
+import { SummaryBlock, summaryFromSaved, summaryToSave } from '../utils/documentSummary';
+import { roundCurrency } from '../utils/money';
 import GroupableLineItemsWithSidebar from '../components/estimate/GroupableLineItemsWithSidebar';
 import RichTextEditor from '../components/editor/RichTextEditor';
 import {
@@ -81,6 +86,11 @@ const InsuranceEstimateCreation: React.FC<InsuranceEstimateCreationProps> = ({ i
   const [companies, setCompanies] = useState<Company[]>([]);
   const [selectedCompany, setSelectedCompany] = useState<Company | null>(null);
   const [items, setItems] = useState<EstimateLineItem[]>([]);
+  // The payment schedule: its deposit (null without one), and any other payments, kept as they are
+  const [deposit, setDeposit] = useState<DepositTerms | null>(null);
+  const [otherPayments, setOtherPayments] = useState<PaymentScheduleItem[]>([]);
+  // The summary printed below the totals; null without one
+  const [summaryBlocks, setSummaryBlocks] = useState<SummaryBlock[] | null>(null);
   const [showInsurance, setShowInsurance] = useState(true); // Default to true for insurance estimates
   const [activeTab, setActiveTab] = useState('basic');
   const [insurancePdfFile, setInsurancePdfFile] = useState<File | null>(null);
@@ -213,6 +223,10 @@ const InsuranceEstimateCreation: React.FC<InsuranceEstimateCreationProps> = ({ i
           form.setFieldsValue(formValues);
 
           setItems(estimate.items || []);
+          const schedule = splitSchedule(estimate.payment_schedule);
+          setDeposit(schedule.deposit);
+          setOtherPayments(schedule.rest);
+          setSummaryBlocks(summaryFromSaved(estimate.summary_blocks));
           // Show insurance section if any insurance field has data OR if it's an insurance estimate
           setShowInsurance(
             estimate.estimate_type === 'insurance' ||
@@ -348,6 +362,8 @@ const InsuranceEstimateCreation: React.FC<InsuranceEstimateCreationProps> = ({ i
         estimate_date: completeValues.estimate_date ? completeValues.estimate_date.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'),
         items,
         ...totals,
+        payment_schedule: joinSchedule(deposit, otherPayments),
+        summary_blocks: summaryToSave(summaryBlocks),
         notes: completeValues.notes,
         terms: completeValues.terms,
         status: 'draft',
@@ -454,6 +470,8 @@ const InsuranceEstimateCreation: React.FC<InsuranceEstimateCreationProps> = ({ i
         estimate_date: completeValues.estimate_date ? completeValues.estimate_date.format('YYYY-MM-DD') : dayjs().format('YYYY-MM-DD'),
         items,
         ...totals,
+        payment_schedule: joinSchedule(deposit, otherPayments),
+        summary_blocks: summaryToSave(summaryBlocks),
         notes: completeValues.notes,
         terms: completeValues.terms,
         status: 'draft',
@@ -1093,6 +1111,15 @@ const InsuranceEstimateCreation: React.FC<InsuranceEstimateCreationProps> = ({ i
     </div>
   );
 
+  // Its groups, as the PDF makes sections of them
+  const sectionTotals = Object.entries(
+    items.reduce<Record<string, number>>((totalsByGroup, item) => {
+      const group = item.primary_group || 'Other';
+      totalsByGroup[group] = roundCurrency((totalsByGroup[group] || 0) + (item.total || 0));
+      return totalsByGroup;
+    }, {})
+  ).map(([title, amount]) => ({ title, amount }));
+
   // Review Tab Content - using Form.Item dependencies for safe value access
   const renderReviewTab = () => (
     <Row gutter={24}>
@@ -1139,6 +1166,12 @@ const InsuranceEstimateCreation: React.FC<InsuranceEstimateCreationProps> = ({ i
             />
           </Form.Item>
         </Card>
+        <SummaryEditor
+          document="estimate"
+          blocks={summaryBlocks}
+          onChange={setSummaryBlocks}
+          sections={sectionTotals}
+        />
       </Col>
       
       <Col xs={24} lg={10}>
@@ -1171,8 +1204,16 @@ const InsuranceEstimateCreation: React.FC<InsuranceEstimateCreationProps> = ({ i
               </>
             )}
           </div>
+          <Divider />
+          <DepositFields
+            document="estimate"
+            deposit={deposit}
+            onChange={setDeposit}
+            total={totals.rcv_total}
+            otherPayments={otherPayments.reduce((sum, item) => sum + shareOfTotal(item, totals.rcv_total), 0)}
+          />
         </Card>
-        
+
         <Card>
           <Space direction="vertical" style={{ width: '100%' }}>
             <Button

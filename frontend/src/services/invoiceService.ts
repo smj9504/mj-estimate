@@ -1,4 +1,6 @@
 import { apiClient } from '../api/config';
+import type { DepositTerms } from '../utils/deposit';
+import type { SummaryBlock } from '../utils/documentSummary';
 
 export interface LineItemImage {
   id: string;
@@ -123,6 +125,8 @@ export interface InvoiceData {
   payments?: PaymentRecord[];  // Payment records
   show_payment_dates?: boolean;
   balance_due?: number;
+  deposit?: DepositTerms | null;  // Still to be paid; null: the invoice doesn't ask for one
+  summary_blocks?: SummaryBlock[];  // Printed below the totals; []: no summary
   payment_terms?: string;
   notes?: string;
   op_percent?: number;  // O&P percentage (legacy, use adjustments instead)

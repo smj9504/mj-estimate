@@ -153,6 +153,14 @@
       background: #2e7d32;
     }
 
+    /* The note at the top: the line items' size, whatever sizes are saved in it */
+    .header-note {
+      font-size: 12px;
+      margin: 14px 0;
+    }
+    .header-note * {
+      font-size: inherit !important;
+    }
     .note {
       font-size: 12px;
       color: #555;
@@ -244,8 +252,14 @@
       font-size: 14px;
       font-weight: 700;
     }
+    .total-row.deposit-when {
+      background: none;
+      color: #666;
+      font-size: 11px;
+      padding: 4px 10px 6px;
+    }
     .total-label { color: #666; }
-    .total-value { color: #333; font-weight: 500; }
+    .total-value { color: #333; font-weight: 500; white-space: nowrap; }
     .grand-total .total-label,
     .grand-total .total-value {
       color: #fff;
@@ -333,7 +347,7 @@
   </div>
   <div class="meta-card">
     <div class="mc-label">Date Due</div>
-    <div class="mc-value">{% if revised_date %}Due upon receipt{% else %}{{ due_date|format_date }}{% endif %}</div>
+    <div class="mc-value">{% if balance_due_label %}{{ balance_due_label|e }}{% elif revised_date %}Due upon receipt{% else %}{{ due_date|format_date }}{% endif %}</div>
   </div>
 </div>
 
@@ -368,11 +382,14 @@
   {% endif %}
 </div>
 
-{% set due_when = 'upon receipt' if revised_date else 'by ' ~ (due_date|format_date) %}
+{% set due_when = (balance_due_label|due_in_sentence|e) if balance_due_label else 'upon receipt' if revised_date else 'by ' ~ (due_date|format_date) %}
 <div class="amount-banner {% if balance_due is defined and balance_due <= 0.01 %}paid{% endif %}">
   {% if balance_due is defined and balance_due <= 0.01 %}
   <span class="ab-label">Status</span>
   <span class="ab-value">&#10003; PAID IN FULL</span>
+  {% elif deposit_due %}
+  <span class="ab-label">{{ deposit_due.name|e }} Due{% if deposit_due.due_sentence %} {{ deposit_due.due_sentence|e }}{% endif %}</span>
+  <span class="ab-value">${{ deposit_due.amount|format_amount }}</span>
   {% elif total_paid is defined and total_paid > 0 %}
   <span class="ab-label">Balance Due {{ due_when }}</span>
   <span class="ab-value">${{ balance_due|format_amount }}</span>
@@ -383,7 +400,7 @@
 </div>
 
 {% if notes %}
-<p class="note">{{ notes }}</p>
+<div class="header-note">{{ notes }}</div>
 {% endif %}
 
 {# Macro for photo refs #}
@@ -583,18 +600,38 @@
         <span class="total-label">Total Paid</span>
         <span class="total-value">${{ total_paid|format_amount }}</span>
       </div>
+      {% if not deposit_due %}
       <div class="total-row grand-total balance-due">
         <span class="total-label">Balance Due</span>
         <span class="total-value">${{ (total - total_paid)|format_amount }}</span>
       </div>
-    {% else %}
+      {% endif %}
+    {% elif not deposit_due %}
       <div class="total-row grand-total balance-due">
         <span class="total-label">Amount Due</span>
         <span class="total-value">${{ total|format_amount }}</span>
       </div>
     {% endif %}
+    {% if deposit_due %}
+      <div class="total-row grand-total balance-due">
+        <span class="total-label">{{ deposit_due.name|e }} Due{% if deposit_due.percent %} ({{ deposit_due.percent|format_quantity }}%){% endif %}</span>
+        <span class="total-value">${{ deposit_due.amount|format_amount }}</span>
+      </div>
+      {% if deposit_due.due %}
+      <div class="total-row deposit-when">{{ deposit_due.due|e }}</div>
+      {% endif %}
+      {% if deposit_due.remaining > 0 %}
+      <div class="total-row">
+        <span class="total-label">Remaining Balance</span>
+        <span class="total-value">${{ deposit_due.remaining|format_amount }}</span>
+      </div>
+      <div class="total-row deposit-when">{% if deposit_due.remaining_due %}{{ deposit_due.remaining_due|e }}{% elif revised_date %}Upon receipt{% else %}{{ due_date|format_date }}{% endif %}</div>
+      {% endif %}
+    {% endif %}
   </div>
 </div>
+
+{% include 'shared/document_summary.html' %}
 
 {% if payment_terms %}
 <div class="payment-terms">{{ payment_terms | safe }}</div>

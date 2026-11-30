@@ -94,6 +94,10 @@ class Estimate(Base, BaseModel):
     # Payment schedule - stores payment milestones as JSON array
     # Each entry: {label, type: 'percentage'|'fixed', value, due_label, sort_order}
     payment_schedule = Column(JSON)
+
+    # The summary printed below the totals (a list of blocks), or None/[]. Never
+    # changes the total; see app/common/utils/document_summary.py
+    summary_blocks = Column(JSON)
     
     created_at = Column(DateTime(timezone=True), server_default=func.now())
     updated_at = Column(DateTime(timezone=True), server_default=func.now(), onupdate=func.now())

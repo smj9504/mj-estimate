@@ -64,7 +64,11 @@ import {
 import { CSS } from '@dnd-kit/utilities';
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers';
 import AddressAutocomplete from '../components/common/AddressAutocomplete';
+import DepositFields from '../components/common/DepositFields';
+import SummaryEditor from '../components/common/SummaryEditor';
 import DuplicateDocumentButton from '../components/common/DuplicateDocumentButton';
+import { DepositTerms, depositPaidLabel, depositStillDue, depositToSave, isDepositPayment } from '../utils/deposit';
+import { SummaryBlock, summaryFromSaved, summaryToSave } from '../utils/documentSummary';
 import DraggableTable from '../components/common/DraggableTable';
 import dayjs from 'dayjs';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -697,6 +701,10 @@ const InvoiceCreation: React.FC = () => {
   const [specificTaxAmount, setSpecificTaxAmount] = useState(0);
   const [discount, setDiscount] = useState(0);
   const [payments, setPayments] = useState<PaymentRecord[]>([]);
+  // A deposit still to be paid; null when the invoice doesn't ask for one
+  const [deposit, setDeposit] = useState<DepositTerms | null>(null);
+  // The summary printed below the totals; null without one
+  const [summaryBlocks, setSummaryBlocks] = useState<SummaryBlock[] | null>(null);
   const [showPaymentDates, setShowPaymentDates] = useState(true);
   const [paymentModalVisible, setPaymentModalVisible] = useState(false);
   const [paymentForm] = Form.useForm();
@@ -1452,6 +1460,9 @@ const InvoiceCreation: React.FC = () => {
       setPayments(processedPayments);
     }
 
+    setDeposit(data.deposit || null);
+    setSummaryBlocks(summaryFromSaved(data.summary_blocks));
+
     // Set payment display option
     if (data.show_payment_dates !== undefined) {
       setShowPaymentDates(data.show_payment_dates);
@@ -1987,6 +1998,9 @@ const InvoiceCreation: React.FC = () => {
         top_note: values.top_note || '',
         bottom_note: values.bottom_note || '',
         receipt_number: editingPayment?.receipt_number,  // Preserve existing receipt number
+        label: values.is_deposit
+          ? depositPaidLabel(deposit)
+          : isDepositPayment(editingPayment?.label) ? undefined : editingPayment?.label,
       };
 
       if (editingPaymentIndex !== null) {
@@ -2295,6 +2309,8 @@ const InvoiceCreation: React.FC = () => {
       }));
       invoiceData.show_payment_dates = showPaymentDates;
       invoiceData.balance_due = totals.balanceDue;
+      invoiceData.deposit = depositToSave(deposit);
+      invoiceData.summary_blocks = summaryToSave(summaryBlocks);
       invoiceData.payment_terms = values.payment_terms;
       invoiceData.notes = values.notes;
 
@@ -2433,6 +2449,8 @@ const InvoiceCreation: React.FC = () => {
         })),
         show_payment_dates: showPaymentDates,
         balance_due: totals.balanceDue,
+        deposit: depositToSave(deposit),
+        summary_blocks: summaryToSave(summaryBlocks),
         payment_terms: values.payment_terms,
         notes: values.notes,
       };
@@ -2593,7 +2611,8 @@ const InvoiceCreation: React.FC = () => {
               reference: p.reference,
               top_note: p.top_note,
               bottom_note: p.bottom_note,
-              receipt_number: p.receipt_number
+              receipt_number: p.receipt_number,
+              label: p.label
             }));
 
             console.log('Saving payments to invoice:', paymentsToSave);
@@ -3118,6 +3137,7 @@ const InvoiceCreation: React.FC = () => {
   ];
 
   const totals = useMemo(() => calculateTotals(), [calculateTotals]);
+  const depositDue = depositStillDue(deposit, totals.total, totals.totalPaid);
 
   // Set default receipt date to most recent payment date or today when receipt section is visible
   useEffect(() => {
@@ -4100,6 +4120,7 @@ const InvoiceCreation: React.FC = () => {
                         )}
                         <span style={{ fontWeight: 'bold' }}>${formatCurrency(payment.amount)}</span>
                         {payment.method && <span>({payment.method})</span>}
+                        {payment.label && <span>{payment.label}</span>}
                         {payment.receipt_number && (
                           <span style={{ color: '#52c41a', fontSize: '12px' }}>
                             <FileTextOutlined /> {payment.receipt_number}
@@ -4258,9 +4279,27 @@ const InvoiceCreation: React.FC = () => {
               </div>
               </>
               )}
+              <Divider />
+              <DepositFields
+                document="invoice"
+                deposit={deposit}
+                onChange={setDeposit}
+                total={totals.total}
+                totalPaid={totals.totalPaid}
+              />
             </Card>
           </Col>
         </Row>
+
+        <SummaryEditor
+          document="invoice"
+          blocks={summaryBlocks}
+          onChange={setSummaryBlocks}
+          sections={sections.map(section => ({
+            title: section.title,
+            amount: calculateSectionSubtotal(section.items, section),
+          }))}
+        />
 
         {/* Action Buttons */}
         <Card>
@@ -4609,16 +4648,19 @@ const InvoiceCreation: React.FC = () => {
                 reference: editingPayment.reference,
                 top_note: editingPayment.top_note || '',
                 bottom_note: editingPayment.bottom_note || '',
+                is_deposit: isDepositPayment(editingPayment.label),
               });
             } else {
               paymentForm.resetFields();
               paymentForm.setFieldsValue({
-                amount: undefined,
+                // The next payment is the deposit while one is due
+                amount: depositDue || undefined,
                 date: null,
                 method: '',
                 reference: '',
                 top_note: '',
                 bottom_note: '',
+                is_deposit: depositDue > 0,
               });
             }
           }
@@ -4635,8 +4677,14 @@ const InvoiceCreation: React.FC = () => {
             reference: '',
             top_note: '',
             bottom_note: '',
+            is_deposit: false,
           }}
         >
+          {(depositDue > 0 || isDepositPayment(editingPayment?.label)) && (
+            <Form.Item name="is_deposit" valuePropName="checked">
+              <Checkbox>Show it on the invoice as "{depositPaidLabel(deposit)}"</Checkbox>
+            </Form.Item>
+          )}
           <Row gutter={16}>
             <Col xs={24} sm={12}>
               <Form.Item

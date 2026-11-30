@@ -20,6 +20,8 @@ from app.common.services.document_resources import (
     DOCUMENT_LOCK, DiskPDFWriter, DocumentResourceError, document_job, release_memory,
     require_memory, MIB,
 )
+from app.common.utils.deposit import balance_due_label, due_in_sentence, invoice_deposit, schedule_deposit
+from app.common.utils.document_summary import summary_to_print
 from app.common.utils.money import line_amount, to_cents
 
 # ── Local disk cache for remote-storage photos used in report PDFs ──
@@ -251,6 +253,7 @@ class PDFService:
         self.env.filters['format_amount'] = self._format_amount
         self.env.filters['format_quantity'] = self._format_quantity
         self.env.filters['format_date'] = self._format_date
+        self.env.filters['due_in_sentence'] = due_in_sentence
         self.env.filters['markdown_to_html'] = self._markdown_to_html
 
     def _load_invoice_template(self, template_variant: Optional[str]):
@@ -1320,7 +1323,14 @@ print(os.path.getsize(output_path))
         else:
             balance_due = total - total_paid
         context['balance_due'] = balance_due
-        
+
+        # A deposit still to be paid: an invoice's own, or the one in an
+        # estimate's payment schedule (the Standard estimate PDF)
+        context['deposit_due'] = invoice_deposit(context.get('deposit'), context['total'], payments)
+        context['balance_due_label'] = balance_due_label(context.get('deposit'), context['total'])
+        context['schedule_deposit'] = schedule_deposit(context.get('payment_schedule'), context['total'])
+        context['printed_summary'] = summary_to_print(context.get('summary_blocks'))
+
         # Convert markdown in notes and payment_terms
         if context.get('notes'):
             context['notes'] = self._markdown_to_html(context['notes'])
@@ -1598,6 +1608,9 @@ print(os.path.getsize(output_path))
             context['tax_amount'] = 0
             context['discount_amount'] = 0
             context['total'] = lump_sum_amount
+
+        context['schedule_deposit'] = schedule_deposit(context.get('payment_schedule'), context['total'])
+        context['printed_summary'] = summary_to_print(context.get('summary_blocks'))
 
         # Preserve HTML in global notes fields
         if context.get('notes'):

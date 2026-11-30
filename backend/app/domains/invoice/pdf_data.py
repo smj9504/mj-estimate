@@ -151,6 +151,8 @@ def invoice_pdf_data(invoice: Dict[str, Any]) -> Dict[str, Any]:
         payments=invoice.get('payments') or [],
         show_payment_dates=invoice.get('show_payment_dates') is not False,
         balance_due=float(invoice.get('balance_due') or 0),
+        deposit=invoice.get('deposit'),
+        summary_blocks=invoice.get('summary_blocks'),
         payment_terms=invoice.get('payment_terms'),
         notes=invoice.get('notes'),
     ).dict()

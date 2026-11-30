@@ -6,10 +6,12 @@ from datetime import date, datetime
 
 # Models below have a field named `date`, which hides the type in their bodies
 CalendarDate = date
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, validator
+
+from app.common.utils.document_summary import SummaryBlock
 
 
 class LineItemImage(BaseModel):
@@ -118,6 +120,23 @@ class PaymentRecord(BaseModel):
         return v
 
 
+class DepositTerms(BaseModel):
+    """A deposit still to be paid. Never changes the total."""
+    label: str = Field('Deposit', max_length=40, description="'Deposit' or 'Down Payment'")
+    type: Literal['percentage', 'fixed'] = 'percentage'
+    value: float = Field(0, ge=0, description="Percentage of the total (0-100), or dollars")
+    due_label: Optional[str] = Field(None, max_length=100, description="When it's due, e.g. 'Upon signing'")
+    balance_due_label: Optional[str] = Field(
+        None, max_length=100, description="When the rest is due, in place of the due date"
+    )
+
+    @validator('value')
+    def validate_percentage(cls, v, values):
+        if values.get('type') == 'percentage' and v > 100:
+            raise ValueError('A deposit can be at most 100% of the total')
+        return v
+
+
 class InvoiceItemBase(BaseModel):
     name: str
     description: Optional[str] = ''  # Line item description (optional, defaults to empty)
@@ -220,6 +239,8 @@ class InvoiceBase(BaseModel):
     payments: Optional[List[PaymentRecord]] = Field(default_factory=list, description="List of payment records")
     show_payment_dates: Optional[bool] = Field(True, description="Whether to show payment dates on invoice")
     balance_due: Optional[float] = 0
+    deposit: Optional[DepositTerms] = None
+    summary_blocks: Optional[List[SummaryBlock]] = None
 
     # Receipt tracking
     has_receipt: Optional[bool] = Field(False, description="Whether receipt has been generated")
@@ -344,6 +365,8 @@ class InvoiceUpdate(BaseModel):
     payments: Optional[List[PaymentRecord]] = None
     show_payment_dates: Optional[bool] = None
     balance_due: Optional[float] = None
+    deposit: Optional[DepositTerms] = None
+    summary_blocks: Optional[List[SummaryBlock]] = None
 
     @validator('payments')
     def sort_payments_by_date(cls, v):
@@ -442,6 +465,8 @@ class InvoiceResponse(BaseModel):
     payments: Optional[List[PaymentRecord]] = Field(default_factory=list)
     show_payment_dates: Optional[bool] = True
     balance_due: Optional[float] = 0
+    deposit: Optional[DepositTerms] = None
+    summary_blocks: Optional[List[SummaryBlock]] = None
 
     # Receipt tracking
     has_receipt: Optional[bool] = False
@@ -499,6 +524,8 @@ class InvoicePDFRequest(BaseModel):
     payments: Optional[List[PaymentRecord]] = Field(default_factory=list)
     show_payment_dates: Optional[bool] = True
     balance_due: Optional[float] = 0
+    deposit: Optional[DepositTerms] = None
+    summary_blocks: Optional[List[SummaryBlock]] = None
 
     payment_terms: Optional[str] = None
     notes: Optional[str] = None

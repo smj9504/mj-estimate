@@ -1,0 +1,21 @@
+{# The optional summary on invoices and estimates; see app/common/utils/document_summary.py #}
+{% if printed_summary %}
+<div style="margin: 24px 0; font-size: 13px; line-height: 1.5; color: #111;">
+  {% for block in printed_summary %}
+  <div style="padding: 12px 0; page-break-inside: avoid; {% if not loop.first %}border-top: 1px solid #bbb;{% endif %}">
+    {% if block.title %}
+    <div style="font-size: 14px; font-weight: bold; margin-bottom: 4px; page-break-after: avoid;">{{ block.title|e }}</div>
+    {% endif %}
+    {% if block.text %}
+    <div style="white-space: pre-line;">{{ block.text|e }}</div>
+    {% endif %}
+    {% for row in block.rows %}
+    <div style="display: flex; justify-content: space-between; padding: 3px 0;{% if row.kind != 'line' %} border-top: 1px solid #ddd;{% endif %}{% if row.kind == 'total' %} font-weight: bold;{% endif %}">
+      <span style="flex: 1; padding-right: 16px;">{{ row.label|e }}</span>
+      <span style="white-space: nowrap;">{{ row.amount }}</span>
+    </div>
+    {% endfor %}
+  </div>
+  {% endfor %}
+</div>
+{% endif %}

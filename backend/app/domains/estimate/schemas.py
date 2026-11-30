@@ -8,6 +8,8 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field, validator
 
+from app.common.utils.document_summary import SummaryBlock
+
 # Import Adjustment from invoice schemas (shared)
 from app.domains.invoice.schemas import Adjustment
 
@@ -32,6 +34,10 @@ class PaymentScheduleItem(BaseModel):
     value: float = Field(..., description="Percentage (0-100) or fixed dollar amount")
     due_label: Optional[str] = Field(None, description="e.g. 'Due upon signing', 'Net 30'")
     sort_order: int = Field(0)
+    # The schedule's deposit: prints as "<label> Due", then what the schedule
+    # leaves as "Remaining Balance", due when balance_due_label says
+    is_deposit: bool = Field(False)
+    balance_due_label: Optional[str] = Field(None, description="e.g. 'Upon completion'")
 
     @validator('type')
     def validate_type(cls, v):
@@ -170,6 +176,7 @@ class EstimateBase(BaseModel):
 
     # Payment schedule
     payment_schedule: Optional[List[PaymentScheduleItem]] = None
+    summary_blocks: Optional[List[SummaryBlock]] = None
 
 
 class EstimateCreate(EstimateBase):
@@ -243,6 +250,7 @@ class EstimateUpdate(BaseModel):
 
     # Payment schedule
     payment_schedule: Optional[List[PaymentScheduleItem]] = None
+    summary_blocks: Optional[List[SummaryBlock]] = None
 
     # Items
     items: Optional[List[EstimateItemCreate]] = None
@@ -335,6 +343,7 @@ class EstimateResponse(BaseModel):
     lump_sum_document_amount: Optional[float] = None
 
     payment_schedule: Optional[List[PaymentScheduleItem]] = None
+    summary_blocks: Optional[List[SummaryBlock]] = None
 
     # Relationships
     items: List[EstimateItemResponse] = []
@@ -413,6 +422,7 @@ class EstimatePDFRequest(BaseModel):
 
     # Payment schedule
     payment_schedule: Optional[List[PaymentScheduleItem]] = None
+    summary_blocks: Optional[List[SummaryBlock]] = None
 
     # Template selection
     template_type: Optional[str] = "estimate"  # "estimate" or "invoice"

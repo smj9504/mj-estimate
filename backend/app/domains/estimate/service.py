@@ -11,6 +11,7 @@ from typing import Any, Dict, List, Optional
 from sqlalchemy import func, select, text
 
 from app.common.base_service import TransactionalService
+from app.common.utils.deposit import deposit_from_schedule
 from app.common.utils.document_copy import column_values, dates_from_today, first_free_number
 from app.common.utils.money import line_amount
 from app.core.database_factory import get_database
@@ -472,6 +473,8 @@ class EstimateService(TransactionalService[Dict[str, Any], str]):
                 # lump-sum estimate becomes a normal itemized invoice.
                 'is_lump_sum_document': estimate.get('is_lump_sum_document', False),
                 'lump_sum_document_amount': estimate.get('lump_sum_document_amount'),
+                'deposit': deposit_from_schedule(estimate.get('payment_schedule')),
+                'summary_blocks': estimate.get('summary_blocks'),
             }
             
             # Create invoice
