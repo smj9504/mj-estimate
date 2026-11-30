@@ -9,10 +9,11 @@
 import React, { useCallback, useState } from 'react';
 import { Button } from 'antd';
 import { AppstoreAddOutlined, RightOutlined } from '@ant-design/icons';
-import type { BEFixtureType, BEPoint, BESketchTool } from '../../../types/bathroomSketch';
+import type { BEFixture, BEFixtureType, BEPoint, BESketchTool } from '../../../types/bathroomSketch';
 import { BE_FIXTURE_DEFAULTS, NICHE_BOTTOM_IN, NICHE_HEIGHT_IN, SOFFIT_BOTTOM_IN } from '../../../types/bathroomSketch';
 import { cabinetKind } from '../fixtureRows';
-import { placeFor } from './utils/hangOnWall';
+import { behind, nearestFixture, placeFor } from './utils/hangOnWall';
+import { fitFixture, placeNew, wallPlan } from './utils/wallFit';
 import type { BESketchStateAPI } from './hooks/useBESketchState';
 import { FIXTURE_GLYPHS } from './beGlyphs';
 import BELayoutPicker from './BELayoutPicker';
@@ -88,14 +89,15 @@ const ZoneRows: React.FC<{ items: TakeoffItem[]; onSelect: (id: string) => void 
 );
 
 const BESketchSidebar: React.FC<BESketchSidebarProps> = ({ api, width = 300, sheet }) => {
-  const { data, selectedId, setSelectedId, setActiveTool, addFixture, updateFixture } = api;
+  const { data, selectedId, setSelectedId, setActiveTool, addFixture } = api;
   const ppf = data.settings.pixelsPerFoot;
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const toggle = (key: string) => setOpen((o) => ({ ...o, [key]: !o[key] }));
 
   const selection = findSelection(data, selectedId);
 
-  // New fixtures land in the middle of the bathroom, selected, ready to drag
+  // A new fixture goes on a wall of the bathroom (a ceiling light, in its
+  // middle), selected, ready to drag
   const handleAdd = useCallback((type: BEFixtureType) => {
     const room = data.rooms.find((r) => r.roomType === 'bathroom') ?? data.rooms[0];
     let pos: BEPoint = { x: 200, y: 200 };
@@ -105,7 +107,7 @@ const BESketchSidebar: React.FC<BESketchSidebarProps> = ({ api, width = 300, she
       pos = { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2 };
     }
     const cabinet = cabinetKind('medicine_cabinet');
-    const id = addFixture(type, pos, room?.id, undefined, {
+    const properties: BEFixture['properties'] = {
       bathtubSubType: type === 'bathtub' ? 'standard_alcove' : undefined,
       showerFloorType: type === 'shower' ? 'tile' : undefined,
       showerWallCount: type === 'shower' ? 3 : undefined,
@@ -119,19 +121,24 @@ const BESketchSidebar: React.FC<BESketchSidebarProps> = ({ api, width = 300, she
       nicheType: type === 'niche' ? 'tile' : undefined,
       nicheHeight: type === 'niche' ? NICHE_HEIGHT_IN : undefined,
       nicheBottom: type === 'niche' ? NICHE_BOTTOM_IN : undefined,
-    }, type === 'cabinet' ? cabinet.size : undefined);
+    };
+    const dimensions = type === 'cabinet' ? cabinet.size : BE_FIXTURE_DEFAULTS[type];
+    const draft: BEFixture = { id: '', type, position: pos, rotation: 0, dimensions, properties };
     // A medicine cabinet on the wall behind the vanity, a niche in the wall
-    // behind the shower or tub, a soffit over the tub or shower
-    if (type === 'cabinet' || type === 'soffit' || type === 'niche') {
-      const dimensions = type === 'cabinet' ? cabinet.size : BE_FIXTURE_DEFAULTS[type];
-      const draft = { id, type, position: pos, rotation: 0, dimensions, properties: {} };
-      const kind = type === 'cabinet' ? 'medicine_cabinet' : type;
-      const spot = placeFor(data.fixtures, draft, kind, draft.dimensions, ppf);
-      if (spot) updateFixture(id, spot);
-    }
+    // behind the shower or tub, a soffit over the tub or shower, a mirror
+    // behind the first vanity without one
+    const bare = data.fixtures.filter((f) => f.type === 'vanity'
+      && !data.fixtures.some((m) => m.type === 'mirror' && nearestFixture(data.fixtures, ['vanity'], m.position)?.id === f.id));
+    const spot = type === 'cabinet' || type === 'soffit' || type === 'niche'
+      ? placeFor(data.fixtures, draft, type === 'cabinet' ? 'medicine_cabinet' : type, dimensions, ppf)
+      : type === 'mirror' && bare.length ? behind(bare[0], dimensions.height, 0, ppf) : null;
+    const placed = spot
+      ? fitFixture(wallPlan(data), draft, { ...draft, ...spot }) ?? { ...draft, ...spot }
+      : placeNew(data, draft, room);
+    const id = addFixture(type, placed.position, room?.id, placed.wallId, properties, placed.dimensions, placed.rotation);
     setSelectedId(id);
     setActiveTool('select');
-  }, [addFixture, updateFixture, data.rooms, data.fixtures, ppf, setSelectedId, setActiveTool]);
+  }, [addFixture, data, ppf, setSelectedId, setActiveTool]);
 
   const markAction = (tool: BESketchTool) => (
     <>

@@ -58,6 +58,7 @@ import {
   DOOR_HEIGHT_IN, SHOWER_ROOM_WALLS, nichesIn, showerFrontOpening, wallNichesOf, wallOpeningsOf, wallStartOnLeft,
 } from './utils/wallFinish';
 import { MIN_PIECE_IN, joinableAt, outwardSign, wallRoom } from './utils/wallSplit';
+import { canFlip, fitFixture, isOnWall, wallPlan } from './utils/wallFit';
 import { FLOOR_BORDER_INSET_IN, floorBorderLF } from './utils/decoTile';
 import BEWallFinishEditor from './BEWallFinishEditor';
 
@@ -377,6 +378,18 @@ const FixtureInspector: React.FC<{ fixture: BEFixture; api: BESketchStateAPI }> 
   const p = fixture.properties;
   const setProps = (props: Partial<BEFixture['properties']>) => updateFixtureProperties(fixture.id, props);
   const isRecessedCan = fixture.type === 'light' && !!p.recessedParentId;
+  const plan = wallPlan(data);
+
+  // Sized, it keeps inside the walls: said when they leave less than was asked for
+  const resize = (dimensions: BEFixture['dimensions']) => {
+    const fitted = fitFixture(plan, fixture, { ...fixture, dimensions })?.dimensions;
+    const short = fitted && (['width', 'height'] as const).filter((side) => dimensions[side] - fitted[side] > 0.25);
+    if (fitted && short?.length) {
+      const left = short.map((side) => `${Math.round(fitted[side] * 100) / 100}" ${side === 'width' ? 'wide' : 'deep'}`);
+      message.info({ key: 'sketch-fit', content: `The walls leave room for ${left.join(' and ')} here` });
+    }
+    updateFixture(fixture.id, { dimensions });
+  };
 
   const size = (
     <Field label="Size">
@@ -386,7 +399,7 @@ const FixtureInspector: React.FC<{ fixture: BEFixture; api: BESketchStateAPI }> 
         value={fixture.dimensions.width}
         min={6}
         max={fixture.type === 'vanity' ? 192 : 120}
-        onChange={(v) => v && updateFixture(fixture.id, { dimensions: { ...fixture.dimensions, width: v } })}
+        onChange={(v) => v && resize({ ...fixture.dimensions, width: v })}
       />
       <span className="bes-times" aria-hidden="true">×</span>
       <Num
@@ -396,12 +409,35 @@ const FixtureInspector: React.FC<{ fixture: BEFixture; api: BESketchStateAPI }> 
         min={6}
         max={120}
         unit="in"
-        onChange={(v) => v && updateFixture(fixture.id, { dimensions: { ...fixture.dimensions, height: v } })}
+        onChange={(v) => v && resize({ ...fixture.dimensions, height: v })}
       />
     </Field>
   );
 
-  const rotation = (fixture.type !== 'light' || isWallLight(p.lightType)) && (
+  const turn = (deg: number) => {
+    if (!api.turnFixture(fixture.id, deg)) {
+      message.info({ key: 'sketch-fit', content: 'No room between the walls to turn it here' });
+    }
+  };
+
+  // On a wall, the wall turns it: it can only go to the wall's other side
+  // (a door, to swing the other way)
+  const rotation = isOnWall(plan, fixture) ? canFlip(plan, fixture) && (
+    <Field
+      label={fixture.type === 'door' ? 'Swing' : 'Side'}
+      hint={fixture.type === 'door' ? 'Swings to the other side of its wall.' : "To the wall's other side."}
+    >
+      <Tooltip title="Flip (R)">
+        <Button
+          size="small"
+          aria-label="Flip to the other side of the wall"
+          onClick={() => api.turnFixture(fixture.id, (fixture.rotation || 0) + 180)}
+        >
+          Flip
+        </Button>
+      </Tooltip>
+    </Field>
+  ) : (fixture.type !== 'light' || isWallLight(p.lightType)) && (
     <Field label="Rotation">
       <Num
         label="Rotation, degrees"
@@ -410,7 +446,7 @@ const FixtureInspector: React.FC<{ fixture: BEFixture; api: BESketchStateAPI }> 
         max={360}
         step={15}
         unit="°"
-        onChange={(v) => v != null && updateFixture(fixture.id, { rotation: v })}
+        onChange={(v) => v != null && turn(v)}
       />
       <Tooltip title="Turn 90° (R)">
         <Button
@@ -418,7 +454,7 @@ const FixtureInspector: React.FC<{ fixture: BEFixture; api: BESketchStateAPI }> 
           className="ui-icon-btn"
           icon={<RotateRightOutlined />}
           aria-label="Turn 90 degrees"
-          onClick={() => updateFixture(fixture.id, { rotation: ((fixture.rotation || 0) + 90) % 360 })}
+          onClick={() => turn((fixture.rotation || 0) + 90)}
         />
       </Tooltip>
     </Field>
@@ -449,7 +485,7 @@ const FixtureInspector: React.FC<{ fixture: BEFixture; api: BESketchStateAPI }> 
             onChange={(v: BathtubSubType) => {
               const sd = BATHTUB_SURROUND_DEFAULTS[v];
               const dims = TUB_SIZES[v];
-              if (dims) updateFixture(fixture.id, { dimensions: dims });
+              if (dims) resize(dims);
               setProps({
                 bathtubSubType: v,
                 hasSurround: sd.surroundWallCount > 0,
@@ -801,7 +837,7 @@ const FixtureInspector: React.FC<{ fixture: BEFixture; api: BESketchStateAPI }> 
             value={subType}
             onChange={(v: VanitySubType) => {
               const sd = VANITY_SUBTYPE_DEFAULTS[v];
-              updateFixture(fixture.id, { dimensions: { width: sd.width, height: sd.height } });
+              resize({ width: sd.width, height: sd.height });
               setProps({ vanitySubType: v, sinkCount: sd.sinkCount, hasBacksplash: sd.hasBacksplash });
             }}
             options={[

@@ -13,6 +13,7 @@ import React, {
   useCallback,
   useMemo,
 } from 'react';
+import { message } from 'antd';
 import { Stage, Layer, Rect, Line, Circle, Text, Group, Path, Transformer, Arrow, Shape } from 'react-konva';
 import type Konva from 'konva';
 import type {
@@ -36,6 +37,7 @@ import { showerFrontOpening, showerFrontTiled, showerGlassFrontSpans, showerNich
 import { MIN_PIECE_IN, outwardSign, wallAt, wallBreaks, wallNormal } from './utils/wallSplit';
 import { floorBorderOutline } from './utils/decoTile';
 import { snapToWalls } from './utils/wallSnap';
+import { fitFixture, fitKind, isOnWall, wallPlan, type FitBy } from './utils/wallFit';
 import {
   buildPlanLabels,
   dimensionAnchor,
@@ -860,6 +862,18 @@ const BESketchCanvas: React.FC<BESketchCanvasProps> = ({ api, width, height, sta
     [activeTool, polyRoom, addRoom],
   );
 
+  // ── Fixtures keep to the walls (utils/wallFit) ──
+  const plan = useMemo(() => wallPlan({ walls, rooms, settings }), [walls, rooms, settings]);
+
+  /** Where a fixture goes when it's moved or sized so, or as it was when it can't */
+  const fitTo = useCallback((fix: BEFixture, updates: Partial<BEFixture>, by: FitBy): BEFixture =>
+    fitFixture(plan, fix, { ...fix, ...updates }, by) ?? fix, [plan]);
+
+  const turn = useCallback((fix: BEFixture, rotation: number) => {
+    if (api.turnFixture(fix.id, rotation) || isOnWall(plan, fix)) return;
+    message.info({ key: 'sketch-fit', content: 'No room between the walls to turn it here' });
+  }, [api, plan]);
+
   // ── Keyboard shortcuts ──
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
@@ -883,7 +897,7 @@ const BESketchCanvas: React.FC<BESketchCanvasProps> = ({ api, width, height, sta
             const step = e.shiftKey ? 10 : 1;
             const dx = e.key === 'ArrowLeft' ? -step : e.key === 'ArrowRight' ? step : 0;
             const dy = e.key === 'ArrowUp' ? -step : e.key === 'ArrowDown' ? step : 0;
-            api.updateFixture(fix.id, { position: { x: fix.position.x + dx, y: fix.position.y + dy } });
+            api.updateFixture(fix.id, { position: { x: fix.position.x + dx, y: fix.position.y + dy } }, 'nudge');
           }
         }
       } else if (e.key === 'Delete' || e.key === 'Backspace') {
@@ -896,13 +910,13 @@ const BESketchCanvas: React.FC<BESketchCanvasProps> = ({ api, width, height, sta
           else if (insulationZones.find((z) => z.id === selectedId)) api.removeInsulationZone(selectedId);
         }
       } else if (e.key === 'r' || e.key === 'R') {
-        // Rotate selected fixture by 90°
+        // Rotate selected fixture by 90°; one on a wall flips to its other side
         if (selectedId) {
           const fix = fixtures.find((f) => f.id === selectedId);
           if (fix) {
             e.preventDefault();
             const step = e.shiftKey ? -90 : 90;
-            api.updateFixture(fix.id, { rotation: ((fix.rotation || 0) + step + 360) % 360 });
+            turn(fix, (fix.rotation || 0) + step);
           }
         }
       } else if (e.key === 'Escape') {
@@ -919,7 +933,7 @@ const BESketchCanvas: React.FC<BESketchCanvasProps> = ({ api, width, height, sta
     };
     window.addEventListener('keydown', handler);
     return () => window.removeEventListener('keydown', handler);
-  }, [api, selectedId, fixtures, walls, rooms, damageZones, drywallRepairZones, setSelectedId]);
+  }, [api, selectedId, fixtures, walls, rooms, damageZones, drywallRepairZones, setSelectedId, turn]);
 
   // ── Cursor ──
   const cursor = useMemo(() => {
@@ -2360,9 +2374,11 @@ const BESketchCanvas: React.FC<BESketchCanvasProps> = ({ api, width, height, sta
               isResizable={activeTool === 'select'}
               hideLabel={planLabels.labelledFixtureIds.has(fix.id)}
               onSelect={() => setSelectedId(fix.id)}
-              onDragEnd={(pos) => api.updateFixture(fix.id, { position: pos })}
-              onResize={(w, h) => api.updateFixture(fix.id, { dimensions: { width: w, height: h } })}
-              onRotate={(deg) => api.updateFixture(fix.id, { rotation: deg })}
+              fitTo={fitTo}
+              onWall={isOnWall(plan, fix)}
+              onPlace={({ position, dimensions, rotation, wallId }) =>
+                api.updateFixture(fix.id, { position, dimensions, rotation, wallId }, 'fitted')}
+              onRotate={(deg) => turn(fix, deg)}
               onPropsChange={(props) => api.updateFixtureProperties(fix.id, props)}
               glassPanelIn={takesTubGlassPanel(fix) ? tubGlassPanel?.widthIn : undefined}
               showerOpening={fix.type === 'shower' ? showerFrontOpening(fix, walls, fixtures, ppf)?.span : undefined}
@@ -2613,8 +2629,12 @@ interface FixtureNodeProps {
   /** Its name is on a label with its tile (the labels layer) */
   hideLabel?: boolean;
   onSelect: () => void;
-  onDragEnd: (pos: BEPoint) => void;
-  onResize: (widthInches: number, heightInches: number) => void;
+  /** Where it goes, kept to the walls, when it's moved or sized so */
+  fitTo: (fixture: BEFixture, updates: Partial<BEFixture>, by: FitBy) => BEFixture;
+  /** On a wall, which says which way it's turned */
+  onWall: boolean;
+  /** Dragged or sized, and kept to the walls already */
+  onPlace: (placed: BEFixture) => void;
   onRotate: (degrees: number) => void;
   /** A tub's or shower's faucet or drain dragged */
   onPropsChange: (props: Partial<BEFixture['properties']>) => void;
@@ -2639,8 +2659,9 @@ const FixtureNode: React.FC<FixtureNodeProps> = React.memo(({
   isResizable,
   hideLabel,
   onSelect,
-  onDragEnd,
-  onResize,
+  fitTo,
+  onWall,
+  onPlace,
   onRotate,
   onPropsChange,
   glassPanelIn,
@@ -2650,6 +2671,8 @@ const FixtureNode: React.FC<FixtureNodeProps> = React.memo(({
 }) => {
   const trTargetRef = useRef<Konva.Rect>(null);
   const trRef = useRef<Konva.Transformer>(null);
+  /** Where a drag has it, kept to the walls */
+  const draggedRef = useRef<BEFixture | null>(null);
 
   const wPx = (fix.dimensions.width / 12) * ppf;
   const hPx = (fix.dimensions.height / 12) * ppf;
@@ -2705,6 +2728,8 @@ const FixtureNode: React.FC<FixtureNodeProps> = React.memo(({
     || (fix.type === 'light' && isWallLight(fix.properties.lightType));
   const roundLight = fix.type === 'light' && !alongWall;
   const isSoffit = fix.type === 'soffit';
+  const isDoor = fix.type === 'door';
+  const kept = fitKind(fix) !== null;
 
   // Attach transformer to the standalone Rect; re-sync on dimension/rotation change
   useEffect(() => {
@@ -2734,10 +2759,22 @@ const FixtureNode: React.FC<FixtureNodeProps> = React.memo(({
       draggable={isDraggable}
       onClick={onSelect}
       onTap={onSelect}
-      onDragEnd={(e) => {
+      onDragStart={(e) => { if (e.target === e.currentTarget) draggedRef.current = null; }}
+      onDragMove={(e) => {
         // A faucet or drain dragged inside it isn't the fixture moving
         if (e.target !== e.currentTarget) return;
-        onDragEnd({ x: e.target.x(), y: e.target.y() });
+        // Along the walls as it goes, not past them
+        const placed = fitTo(fix, { position: { x: e.target.x(), y: e.target.y() } }, 'drag');
+        draggedRef.current = placed;
+        e.target.position(placed.position);
+        e.target.rotation(placed.rotation);
+      }}
+      onDragEnd={(e) => {
+        if (e.target !== e.currentTarget) return;
+        // Where it was last drawn: fitted afresh from there, it could go to another wall
+        const placed = draggedRef.current;
+        draggedRef.current = null;
+        if (placed) onPlace(placed);
       }}
     >
       {/* Hit area rect (a soffit's edge only, so what's under it can still be picked) */}
@@ -2845,13 +2882,13 @@ const FixtureNode: React.FC<FixtureNodeProps> = React.memo(({
         )
       )}
 
-      {/* Surround indicator for bathtub */}
+      {/* Surround indicator for bathtub (inside it, not past the walls it's against) */}
       {fix.type === 'bathtub' && fix.properties.hasSurround && (
         <Rect
-          x={-wPx / 2 - 6}
-          y={-hPx / 2 - 6}
-          width={wPx + 12}
-          height={hPx + 12}
+          x={-wPx / 2 + 3}
+          y={-hPx / 2 + 3}
+          width={wPx - 6}
+          height={hPx - 6}
           stroke="#999"
           strokeWidth={1.5}
           dash={[5, 3]}
@@ -2864,10 +2901,10 @@ const FixtureNode: React.FC<FixtureNodeProps> = React.memo(({
       {/* Shower tile wall indicator */}
       {fix.type === 'shower' && (fix.properties.showerWallCount ?? 3) > 0 && (
         <Rect
-          x={-wPx / 2 - 4}
-          y={-hPx / 2 - 4}
-          width={wPx + 8}
-          height={hPx + 8}
+          x={-wPx / 2 + 3}
+          y={-hPx / 2 + 3}
+          width={wPx - 6}
+          height={hPx - 6}
           stroke="#888"
           strokeWidth={1}
           dash={[3, 3]}
@@ -2971,7 +3008,6 @@ const FixtureNode: React.FC<FixtureNodeProps> = React.memo(({
           offsetY={hPx / 2}
           rotation={fix.rotation}
           fill="transparent"
-          stroke="transparent"
           listening={false}
           onTransformEnd={() => {
             const node = trTargetRef.current;
@@ -2984,35 +3020,43 @@ const FixtureNode: React.FC<FixtureNodeProps> = React.memo(({
             const snappedDeg = Math.round(rawDeg / 15) * 15;
             // Capture the new center position (Transformer may have shifted it)
             const newPos = { x: node.x(), y: node.y() };
-            // Reset transform state
+            // Back as it was: where it ends up is drawn from the sketch, and it may not change
             node.scaleX(1);
             node.scaleY(1);
-            // Apply rotation
-            if (Math.abs(snappedDeg - fix.rotation) > 0.5) {
-              onRotate(snappedDeg % 360);
-            }
-            // Update position to where Transformer left it
-            onDragEnd(newPos);
-            // Apply resize
-            const finalH = alongWall ? fix.dimensions.height : Math.max(roundLight ? 4 : 12, Math.min(isSoffit ? 240 : 120, newH));
+            node.position(fix.position);
+            node.rotation(fix.rotation);
+            trRef.current?.forceUpdate();
             if (Math.abs(scaleX - 1) > 0.01 || Math.abs(scaleY - 1) > 0.01) {
-              onResize(
-                Math.max(roundLight || alongWall ? 4 : 12, Math.min(isSoffit ? 240 : 120, newW)),
-                finalH,
-              );
+              // Kept inside the walls, a side may be at one off the inch
+              const exact = kept && !alongWall && !isDoor;
+              const w = exact ? (wPx * scaleX / ppf) * 12 : newW;
+              const h = exact ? (hPx * scaleY / ppf) * 12 : newH;
+              const width = Math.max(roundLight || alongWall ? 4 : 12, Math.min(isSoffit ? 240 : 120, w));
+              onPlace(fitTo(fix, {
+                position: newPos,
+                dimensions: {
+                  width,
+                  // A door is sized along its wall; with a slab, its swing is as deep as a leaf
+                  height: alongWall || (isDoor && fix.properties.noSlab) ? fix.dimensions.height
+                    : isDoor ? (fix.properties.doubleDoor ? width / 2 : width)
+                      : Math.max(roundLight ? 4 : 12, Math.min(isSoffit ? 240 : 120, h)),
+                },
+              }, 'handles'));
+            } else if (Math.abs(snappedDeg - fix.rotation) > 0.5) {
+              onRotate(snappedDeg % 360);
             }
           }}
         />
         <Transformer
           ref={trRef}
-          rotateEnabled={true}
+          rotateEnabled={!onWall}
           rotationSnaps={[0, 15, 30, 45, 60, 75, 90, 105, 120, 135, 150, 165, 180, 195, 210, 225, 240, 255, 270, 285, 300, 315, 330, 345]}
           rotateAnchorOffset={alongWall ? 25 : 15}
           keepRatio={fix.type === 'toilet' || roundLight}
           enabledAnchors={
             fix.type === 'toilet' || roundLight
               ? ['top-left', 'top-right', 'bottom-left', 'bottom-right']
-              : alongWall
+              : alongWall || isDoor
               ? ['middle-left', 'middle-right']
               : ['top-left', 'top-right', 'bottom-left', 'bottom-right', 'middle-left', 'middle-right', 'top-center', 'bottom-center']
           }
@@ -3022,7 +3066,30 @@ const FixtureNode: React.FC<FixtureNodeProps> = React.memo(({
             const maxPx = ppf * 20;
             if (newBox.width < minPx || newBox.height < minPx) return oldBox;
             if (newBox.width > maxPx || newBox.height > maxPx) return oldBox;
-            return newBox;
+            // Its sides stop at the walls as they're dragged (what's on a wall,
+            // at its wall's corners when let go)
+            const stage = trTargetRef.current?.getStage();
+            if (!kept || alongWall || isDoor || !stage || Math.abs(newBox.rotation - oldBox.rotation) > 1e-6) return newBox;
+            const scale = stage.scaleX();
+            const cos = Math.cos(newBox.rotation);
+            const sin = Math.sin(newBox.rotation);
+            const toIn = 12 / (ppf * scale);
+            const placed = fitTo(fix, {
+              position: {
+                x: (newBox.x + (newBox.width * cos - newBox.height * sin) / 2 - stage.x()) / scale,
+                y: (newBox.y + (newBox.width * sin + newBox.height * cos) / 2 - stage.y()) / scale,
+              },
+              dimensions: { width: newBox.width * toIn, height: newBox.height * toIn },
+            }, 'handles');
+            const width = placed.dimensions.width / toIn;
+            const height = placed.dimensions.height / toIn;
+            return {
+              ...newBox,
+              width,
+              height,
+              x: placed.position.x * scale + stage.x() - (width * cos - height * sin) / 2,
+              y: placed.position.y * scale + stage.y() - (width * sin + height * cos) / 2,
+            };
           }}
           borderStroke="#1890ff"
           borderStrokeWidth={1.5}

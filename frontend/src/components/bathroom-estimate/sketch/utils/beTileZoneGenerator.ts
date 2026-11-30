@@ -251,10 +251,10 @@ function generateBathtubSurroundZone(fix: BEFixture, ppf: number): BETileZone | 
 
   const areaSF = (perimeterInches * surroundHeight) / 144;
 
-  // Visual boundary (slightly larger than fixture), then rotate to match fixture
+  // Visual boundary: its own outline, so against a wall it isn't drawn past it
   const wPx = (tubWidth / 12) * ppf;
   const hPx = (tubDepth / 12) * ppf;
-  const expand = 8;
+  const expand = 0;
   const cx = fix.position.x;
   const cy = fix.position.y;
   const chamfered = isChamferedTub(fix);
@@ -623,7 +623,8 @@ function generateShowerWallZone(fix: BEFixture, ppf: number, frontSF = 0): BETil
 
   const wPx = (showerWidth / 12) * ppf;
   const hPx = (showerDepth / 12) * ppf;
-  const expand = 5;
+  // Its own outline, not past the walls it's against
+  const expand = 0;
   const cx = fix.position.x;
   const cy = fix.position.y;
 
@@ -844,12 +845,13 @@ function generateVanityBacksplashZone(fix: BEFixture, ppf: number): BETileZone |
 
   const wPx = (vanityWidth / 12) * ppf;
   const hPx = (fix.dimensions.height / 12) * ppf;
-  const bH = (backsplashHeight / 12) * ppf;
+  // Along the counter's back, on this side of the wall
+  const bH = Math.min(hPx, (backsplashHeight / 12) * ppf);
   const rawBoundary: BEPoint[] = [
-    { x: fix.position.x - wPx / 2, y: fix.position.y - hPx / 2 - bH },
-    { x: fix.position.x + wPx / 2, y: fix.position.y - hPx / 2 - bH },
-    { x: fix.position.x + wPx / 2, y: fix.position.y - hPx / 2 },
     { x: fix.position.x - wPx / 2, y: fix.position.y - hPx / 2 },
+    { x: fix.position.x + wPx / 2, y: fix.position.y - hPx / 2 },
+    { x: fix.position.x + wPx / 2, y: fix.position.y - hPx / 2 + bH },
+    { x: fix.position.x - wPx / 2, y: fix.position.y - hPx / 2 + bH },
   ];
   const boundary = rotateBoundary(rawBoundary, fix.position, fix.rotation);
 

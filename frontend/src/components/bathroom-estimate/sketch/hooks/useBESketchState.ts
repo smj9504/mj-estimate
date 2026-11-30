@@ -39,6 +39,7 @@ import { roomWallAreaSF } from '../utils/beGeometry';
 import { wallStripAreaSF } from '../utils/wallFinish';
 import { joinWalls, offsetWall, splitWall, splitWallTwice } from '../utils/wallSplit';
 import { removeRoomWithWalls } from '../utils/roomDelete';
+import { fitFixture, wallPlan, type FitBy } from '../utils/wallFit';
 
 let _idCounter = 0;
 function generateId(prefix: string): string {
@@ -547,14 +548,34 @@ export function useBESketchState(initialData?: BESketchData) {
     [mutate],
   );
 
+  /**
+   * Moved, sized or turned, a fixture keeps to the walls (utils/wallFit); `by`
+   * says how it was done, 'fitted' that it's been kept to them already.
+   */
   const updateFixture = useCallback(
-    (id: string, updates: Partial<BEFixture>) => {
+    (id: string, updates: Partial<BEFixture>, by?: FitBy | 'fitted') => {
       mutate((d) => ({
         ...d,
-        fixtures: d.fixtures.map((f) => (f.id === id ? { ...f, ...updates } : f)),
+        fixtures: d.fixtures.map((f) => {
+          if (f.id !== id) return f;
+          const after = { ...f, ...updates };
+          return by === 'fitted' ? after : fitFixture(wallPlan(d), f, after, by) ?? f;
+        }),
       }));
     },
     [mutate],
+  );
+
+  /** Turn a fixture; false when the walls leave no room to (or, on a wall, nothing to flip it to) */
+  const turnFixture = useCallback(
+    (id: string, rotation: number): boolean => {
+      const f = data.fixtures.find((x) => x.id === id);
+      const turned = f && fitFixture(wallPlan(data), f, { ...f, rotation: ((rotation % 360) + 360) % 360 });
+      if (!turned) return false;
+      updateFixture(id, turned, 'fitted');
+      return true;
+    },
+    [data, updateFixture],
   );
 
   const updateFixtureProperties = useCallback(
@@ -906,7 +927,7 @@ export function useBESketchState(initialData?: BESketchData) {
 
   // ── Auto-regenerate tile zones when fixtures or rooms change ──
   const fixtureSignature = JSON.stringify(data.fixtures.map((f) => ({
-    id: f.id, type: f.type, pos: f.position, dim: f.dimensions, props: f.properties,
+    id: f.id, type: f.type, pos: f.position, turn: f.rotation, dim: f.dimensions, props: f.properties,
   })));
   const roomSignature = JSON.stringify(data.rooms.map((r) => ({ id: r.id, boundary: r.boundary, area: r.floorAreaSF })));
   // The walls tell a shower in its own room (its door side may be tiled too)
@@ -967,6 +988,7 @@ export function useBESketchState(initialData?: BESketchData) {
     // Fixture ops
     addFixture,
     updateFixture,
+    turnFixture,
     updateFixtureProperties,
     removeFixture,
 
