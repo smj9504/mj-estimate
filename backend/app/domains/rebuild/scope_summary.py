@@ -11,6 +11,9 @@ reads as its name and one line of work:
     Kitchen
     Replace drywall, Paint walls & ceiling, Replace vinyl flooring
 
+A bedroom's closet is part of the bedroom, not a room of its own (owner,
+2026-11-30).
+
 It is a draft: the office reads it against the PDF and edits it before it
 is saved on the project. Water mitigation lines (drying equipment, wet
 tear-out) and labor minimums are left out; they are not rebuild work.
@@ -536,6 +539,67 @@ def _count_skipped(descriptions: Iterable[str]) -> int:
 _SUBROOM = re.compile(r"^subroom:\s*(.+?)(?:\s*\(\d+\))?$", re.IGNORECASE)
 
 
+# How estimates write the same room: "Mstr Closet", "MBR Closet", "Bedroom1",
+# "Primary Closet" beside "Master Bedroom"
+_ROOM_WORDS = {
+    "mstr": "master", "primary": "master", "mbr": "master bedroom", "br": "bedroom", "bed": "bedroom",
+    "bdrm": "bedroom", "one": "1", "two": "2", "three": "3", "four": "4", "five": "5", "six": "6",
+}
+_BEDROOM = re.compile(r"\bbedroom\b|\bguest room\b|\bnursery\b|\bsuite\b|^master$|"
+                      r"\b(?:sons?|daughters?|kids?|childs|childrens|boys?|girls?) room\b")
+_CLOSET = re.compile(r"\b(?:walk ?in )?closet\b(?: (\d+)$)?")
+# One room named for both ("Office & closet"), not a closet of another
+_JOINT_NAME = re.compile(r"[&/+,]|\band\b", re.IGNORECASE)
+
+
+def _room_key(name: str) -> str:
+    """A room's name with its spelling evened out: "Mstr Bed Room" and
+    "Primary Bedroom" -> 'master bedroom'"""
+    text = re.sub(r"['\u2019]", "", name.lower())
+    words = re.findall(r"[a-z]+|\d+", text)
+    return " ".join(_ROOM_WORDS.get(w, w) for w in words).replace("bedroom room", "bedroom")
+
+
+def _closet_bedrooms(name: str) -> List[str]:
+    """The bedrooms (as _room_key) a closet could be named for: "Bedroom 2
+    Closet 1" -> bedroom 2, "Master Closet" -> master bedroom. None for a
+    room that isn't a closet, or a closet that names no room."""
+    key = _room_key(name)
+    m = _CLOSET.search(key)
+    if not m or _JOINT_NAME.search(name):
+        return []
+    base = " ".join((key[:m.start()] + key[m.end():]).split())
+    if not base:
+        return []
+    # "Bedroom Closet 2" is Bedroom's second closet or Bedroom 2's
+    bases = [base] + ([f"{base} {m.group(1)}"] if m.group(1) else [])
+    return bases + [f"{b} bedroom" for b in bases if not _BEDROOM.search(b) or b == "master"]
+
+
+def join_closets(areas: List[Tuple[Optional[str], str, List[Dict[str, Any]]]]
+                 ) -> List[Tuple[Optional[str], str, List[Dict[str, Any]]]]:
+    """Each closet's lines with its bedroom's, where the bedroom is and under
+    its name (owner, 2026-11-30). The bedroom is the one on its level the
+    closet is named for; where none has work the scope lists, or it could be
+    either of two, the closet stays a room of its own. The scope of work and
+    the invoice (estimate_invoice.py) both read rooms this way."""
+    bedrooms = [
+        (i, level, _room_key(name)) for i, (level, name, items) in enumerate(areas)
+        if _BEDROOM.search(_room_key(name)) and "closet" not in _room_key(name)
+        and any(is_rebuild_line(li.get("description") or "") for li in items)
+    ]
+    into: Dict[int, int] = {}
+    for i, (level, name, _items) in enumerate(areas):
+        keys = _closet_bedrooms(name)
+        found = [at for at, its_level, key in bedrooms if its_level == level and key in keys]
+        if len(found) == 1:
+            into[i] = found[0]
+    joined = {i: list(items) for i, (_, _, items) in enumerate(areas)}
+    for closet, bedroom in into.items():
+        joined[bedroom].extend(joined[closet])
+    return [(level, name, joined[i]) for i, (level, name, _) in enumerate(areas) if i not in into]
+
+
 def _merge_same_scope(areas: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
     """Rooms on a level with the same scope read once, under all their names:
     "Family Room, Hallway/Living Room" (owner, 2026-11-25)"""
@@ -567,31 +631,33 @@ def summarize_estimate(parsed: Dict[str, Any]) -> Dict[str, Any]:
         if trades:
             areas.append({"level": level, "name": name, "trades": trades})
 
+    found: List[Tuple[Optional[str], str, List[Dict[str, Any]]]] = []
     for sec in parsed.get("standalone_sections") or []:
         if not _SKIP_SECTIONS.match((sec.get("name") or "").strip()):
-            add(None, sec.get("name") or GENERAL, _descriptions(sec))
+            found.append((None, sec.get("name") or GENERAL, list(sec.get("line_items") or [])))
         else:
             skipped += len(_descriptions(sec))
             line_count += len(_descriptions(sec))
     for lv in parsed.get("levels") or []:
-        rooms: List[Tuple[str, List[str]]] = []
+        rooms: List[Tuple[Optional[str], str, List[Dict[str, Any]]]] = []
         for rm in lv.get("rooms") or []:
             name = (rm.get("name") or "Room").strip()
             m = _SUBROOM.match(name)
             if m and rooms:
                 # A subroom (a bay, a closet) is part of the room before it
-                rooms[-1][1].extend(_descriptions(rm))
+                rooms[-1][2].extend(rm.get("line_items") or [])
                 continue
-            rooms.append((m.group(1) if m else name, _descriptions(rm)))
-        for name, descs in rooms:
-            add(lv.get("name"), name, descs)
+            rooms.append((lv.get("name"), m.group(1) if m else name, list(rm.get("line_items") or [])))
+        found.extend(rooms)
     for sec in parsed.get("appendix_sections") or []:
         descs = _descriptions(sec)
         if _SKIP_SECTIONS.match((sec.get("name") or "").strip()):
             skipped += len([d for d in descs if d])
             line_count += len([d for d in descs if d])
         else:
-            add(None, sec.get("name") or GENERAL, descs)
+            found.append((None, sec.get("name") or GENERAL, list(sec.get("line_items") or [])))
+    for level, name, items in join_closets(found):
+        add(level, name, _descriptions({"line_items": items}))
 
     areas = _merge_same_scope(areas)
     return {

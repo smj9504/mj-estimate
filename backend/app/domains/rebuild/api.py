@@ -217,8 +217,8 @@ def preview_invoice_from_estimate(
     current_staff=Depends(get_current_staff),
 ):
     """What an invoice made from the claim's insurance estimate will say (one
-    line per room, the payments already received, the balance due). Nothing
-    is saved."""
+    line per room, or for the rooms with the same scope, the payments already
+    received, the balance due). Nothing is saved."""
     from app.domains.rebuild.estimate_invoice import invoice_plan
 
     _require_project(db, current_staff, project_id)

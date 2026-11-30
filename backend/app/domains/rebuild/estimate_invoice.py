@@ -7,6 +7,10 @@ completion paperwork (owner, 2026-11-25).
     lines). The estimate's other areas (Debris Removal, General...) are lines
     of their own; what the rooms don't add up to (O&P or tax priced on the
     summary) is one more line, so the total is the estimate's RCV.
+  - A bedroom's closet is part of the bedroom: one scope and one amount,
+    under the bedroom's name (owner, 2026-11-30).
+  - Rooms with the same scope are one line, under all their names and at
+    what they come to together (owner, 2026-11-30).
   - What is already paid is listed as payments: the deductible, the prior
     payments, and the ACV payment (the carrier's Net Claim: ACV less the
     deductible and the prior payments). They add up to the ACV, so the
@@ -19,6 +23,7 @@ company; its PDF is kept as the project's Invoice completion document.
 
 import logging
 import re
+import textwrap
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
@@ -33,6 +38,8 @@ ADJUSTMENT_LINE = "Overhead & profit, tax and other per estimate"
 # Due two weeks after the invoice date, the day the work was completed (owner, 2026-11-25)
 DUE_DAYS = 14
 NEGATIVE_ADJUSTMENT_LINE = "Adjustment to the estimate's RCV"
+# invoice_items.name holds no more; the description, what prints, has it all
+ITEM_NAME_MAX = 255
 
 
 def _num(value: Any) -> Optional[float]:
@@ -53,19 +60,56 @@ def line_amount(item: Dict[str, Any]) -> float:
     return qty * price + (_num(item.get("tax")) or 0.0) + (_num(item.get("op")) or 0.0)
 
 
+def _merge_same_work(areas: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+    """Areas with the same scope as one line, where the first of them is:
+    "Bedroom, Hallway" / "Replace vinyl floor" at what they add up to (owner,
+    2026-11-30). Whatever their level, as the invoice names none; only rooms
+    of the same name say theirs ("Hallway (Main Level), Hallway (Level 2)").
+    An area without a scope (Debris Removal) stays a line of its own."""
+    groups: List[List[Dict[str, Any]]] = []
+    by_scope: Dict[str, List[Dict[str, Any]]] = {}
+    for area in areas:
+        scope = area["description"]
+        if scope and scope in by_scope:
+            by_scope[scope].append(area)
+            continue
+        group = [area]
+        groups.append(group)
+        if scope:
+            by_scope[scope] = group
+
+    out = []
+    for group in groups:
+        names = [a["name"] for a in group]
+        shown: List[str] = []
+        for a in group:
+            repeated = names.count(a["name"]) > 1 and a["level"]
+            name = f"{a['name']} ({a['level']})" if repeated else a["name"]
+            if name not in shown:
+                shown.append(name)
+        out.append({
+            "name": ", ".join(shown),
+            "description": group[0]["description"],
+            "amount": round(sum(a["amount"] for a in group), 2),
+        })
+    return out
+
+
 def billed_areas(parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
     """[{name, description, amount}] in the estimate's order: each room (a
-    subroom with the room before it) and each other area, with its scope in
-    one line and the RCV of its lines. Water mitigation is left out."""
+    subroom with the room before it, a closet with its bedroom) and each
+    other area, with its scope in one line and the RCV of its lines; those
+    with the same scope together (_merge_same_work). Water mitigation is left
+    out."""
     from app.domains.rebuild.scope_summary import (
-        _MITIGATION, _SUBROOM, _area_line, summarize_room,
+        _MITIGATION, _SUBROOM, _area_line, join_closets, summarize_room,
     )
 
-    areas: List[Tuple[str, List[Dict[str, Any]]]] = []
+    areas: List[Tuple[Optional[str], str, List[Dict[str, Any]]]] = []
     for sec in parsed.get("standalone_sections") or []:
         name = (sec.get("name") or "").strip()
         if not _MITIGATION_SECTION.search(name) and not _LISTING_SECTION.match(name):
-            areas.append((name or "General", list(sec.get("line_items") or [])))
+            areas.append((None, name or "General", list(sec.get("line_items") or [])))
     for lv in parsed.get("levels") or []:
         rooms: List[Tuple[str, List[Dict[str, Any]]]] = []
         for rm in lv.get("rooms") or []:
@@ -75,21 +119,27 @@ def billed_areas(parsed: Dict[str, Any]) -> List[Dict[str, Any]]:
                 rooms[-1][1].extend(rm.get("line_items") or [])
                 continue
             rooms.append((m.group(1) if m else name, list(rm.get("line_items") or [])))
-        areas.extend(rooms)
+        areas.extend((lv.get("name"), name, items) for name, items in rooms)
     for sec in parsed.get("appendix_sections") or []:
         name = (sec.get("name") or "").strip()
         if not _MITIGATION_SECTION.search(name) and not _LISTING_SECTION.match(name):
-            areas.append((name or "General", list(sec.get("line_items") or [])))
+            areas.append((None, name or "General", list(sec.get("line_items") or [])))
 
+    areas = [
+        (level, name, [li for li in items if not _MITIGATION.search(li.get("description") or "")])
+        for level, name, items in areas
+    ]
     out = []
-    for name, items in areas:
-        billed = [li for li in items if not _MITIGATION.search(li.get("description") or "")]
+    for level, name, billed in join_closets(areas):
         amount = round(sum(line_amount(li) for li in billed), 2)
         if abs(amount) < 0.005:
             continue
         descs = [(li.get("description") or "").strip() for li in billed]
-        out.append({"name": name, "description": _area_line(summarize_room(descs)), "amount": amount})
-    return out
+        out.append({
+            "level": level, "name": name,
+            "description": _area_line(summarize_room(descs)), "amount": amount,
+        })
+    return _merge_same_work(out)
 
 
 def summary_amounts(parsed: Dict[str, Any], neg: Any = None) -> Dict[str, Any]:
@@ -310,8 +360,8 @@ def create_invoice_from_estimate(db, service, project_id: str, negotiation_id: O
         tax_rate=0,
         items=[
             InvoiceItemCreate(
-                # The invoice prints the description: the room, then its scope
-                name=line["name"],
+                # The invoice prints the description: the room (or rooms), then the scope
+                name=textwrap.shorten(line["name"], ITEM_NAME_MAX, placeholder="..."),
                 description=f"{line['name']}: {line['description']}" if line["description"] else line["name"],
                 quantity=1, unit="LS",
                 rate=line["amount"], taxable=False, primary_group=section, sort_order=i,

@@ -321,6 +321,24 @@ def test_rooms_with_the_same_scope_read_once_and_a_subroom_joins_its_room():
     )
 
 
+def test_a_closet_joins_its_bedroom():
+    result = summarize_estimate(_level(
+        ("Master Closet", FLOOR),
+        ("Subroom: Shelf Nook (1)", ("R&R 1/2 inch drywall - hung, taped, ready for paint",)),
+        ("Hall Closet", ("Detach & Reset Light fixture",)),
+        ("Master Bedroom", FLOOR + ("Contents - move out then reset",)),
+    ))
+    assert result["text"] == (
+        "Hall Closet\n"
+        "Electrical\n\n"
+        "Master Bedroom\n"
+        "Replace drywall, Replace solid wood flooring"
+    )
+    # Every line is still counted once
+    assert result["line_count"] == 2 * len(FLOOR) + 3
+    assert result["skipped_count"] == 1
+
+
 def test_an_item_put_in_new_reads_as_replaced():
     assert _room("Pre-finished solid wood flooring") == {"Flooring": ["Replace solid wood flooring"]}
     assert _room("Batt insulation - 6 inch - R19 - unfaced batt") == {"Insulation": ["Replace insulation"]}

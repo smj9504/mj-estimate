@@ -1,9 +1,10 @@
 /**
  * Make the project's invoice from the carrier's estimate
- * (rebuild/estimate_invoice.py): one line per room at what the estimate
- * prices it, the deductible, prior payments and ACV payment as already
- * received, dated the day the work was completed. It is a real invoice
- * (Invoices) and its PDF becomes the project's Invoice document.
+ * (rebuild/estimate_invoice.py): one line per room (a closet is part of its
+ * bedroom; rooms with the same work share one) at what the estimate prices
+ * it, the deductible, prior payments and ACV payment as already received,
+ * dated the day the work was completed. It is a real invoice (Invoices) and
+ * its PDF becomes the project's Invoice document.
  */
 
 import React, { useEffect, useState } from 'react';

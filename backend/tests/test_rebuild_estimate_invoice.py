@@ -15,6 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.domains.rebuild.estimate_invoice import (  # noqa: E402
     ADJUSTMENT_LINE, billed_areas, invoice_plan, line_amount,
 )
+from app.domains.rebuild.scope_summary import join_closets, summarize_estimate  # noqa: E402
 
 SUMMARY = "\n".join([
     "Summary for Dwelling",
@@ -69,6 +70,150 @@ def test_one_line_per_room_with_its_scope_and_rcv():
         # applied are a listing of lines already in the rooms
         {"name": "Debris Removal", "description": "", "amount": 150.00},
     ]
+
+
+def room(name, *items):
+    return {"name": name, "line_items": list(items)}
+
+
+def vinyl(rcv):
+    return item("R&R Vinyl floor covering (sheet goods)", rcv)
+
+
+def test_rooms_with_the_same_work_are_one_line():
+    lines = billed_areas({
+        "levels": [{"name": "Main Level", "rooms": [
+            room("Left Bedroom", vinyl(1000.25)),
+            room("Kitchen", item("R&R Cabinetry - lower (base) units", 1200.00)),
+            room("Office", vinyl(200.50)),
+            # More than the floor: a line of its own
+            room("Den", vinyl(400.00), item("R&R 1/2 inch drywall - hung, taped, ready for paint", 300.00)),
+            room("Right Bedroom", vinyl(300.10)),
+        ]}],
+        # No scope to share: each stays as it is
+        "appendix_sections": [
+            {"name": "Debris Removal", "line_items": [item("Haul debris - per pickup truck load", 150.00)]},
+            {"name": "Cleaning", "line_items": [item("Final cleaning - construction - Residential", 90.00)]},
+        ],
+    })
+    assert [(line["name"], line["amount"]) for line in lines] == [
+        # Where the first of them is, at what they come to together
+        ("Left Bedroom, Office, Right Bedroom", 1500.85),
+        ("Kitchen", 1200.00),
+        ("Den", 700.00),
+        ("Debris Removal", 150.00),
+        ("Cleaning", 90.00),
+    ]
+    assert lines[0]["description"] == "Replace vinyl flooring"
+
+
+def test_a_closet_is_part_of_its_bedroom():
+    drywall = "R&R 1/2 inch drywall - hung, taped, ready for paint"
+    parsed = {"levels": [{"name": "Main Level", "rooms": [
+        room("Left Bedroom Two", vinyl(1000.00)),
+        # Before its bedroom in the estimate
+        room("Right Bedroom Closet", vinyl(200.00)),
+        room("Left Bedroom Two Closet", vinyl(300.00)),
+        room("Hallway", vinyl(400.00)),
+        room("Right Bedroom", vinyl(500.00)),
+        # Other work than its bedroom's: the two read as one room's
+        room("Primary Bedroom Closet 2", item(drywall, 50.00)),
+        room("Primary Bedroom", vinyl(600.00)),
+    ]}]}
+    assert billed_areas(parsed) == [
+        {"name": "Left Bedroom Two, Hallway, Right Bedroom", "description": "Replace vinyl flooring",
+         "amount": 2400.00},
+        {"name": "Primary Bedroom", "description": "Replace drywall, Replace vinyl flooring", "amount": 650.00},
+    ]
+    # The scope of work says the same
+    assert summarize_estimate(parsed)["text"] == (
+        "Left Bedroom Two, Hallway, Right Bedroom\nReplace vinyl flooring\n\n"
+        "Primary Bedroom\nReplace drywall, Replace vinyl flooring"
+    )
+
+
+def test_a_closet_joins_its_bedroom_in_an_estimate_without_levels():
+    parsed = {"standalone_sections": [room("Bedroom 2 Closet", vinyl(100.00)), room("Bedroom 2", vinyl(200.00))]}
+    assert billed_areas(parsed) == [
+        {"name": "Bedroom 2", "description": "Replace vinyl flooring", "amount": 300.00}]
+    assert summarize_estimate(parsed)["text"] == "Bedroom 2\nReplace vinyl flooring"
+
+
+def joined(*names):
+    """The room each closet's line ends up in: {room: [lines' rooms]}"""
+    areas = [("Main Level", n, [item(n, 1.0)]) for n in names]
+    return {name: [li["description"] for li in items] for _, name, items in join_closets(areas)}
+
+
+@pytest.mark.parametrize("closet, bedroom", [
+    ("Bedroom 2 Closet 1", "Bedroom 2"),
+    ("Bedroom 2 closet", "Bedroom2"),
+    ("Bed 2 Closet", "Bedroom 2"),
+    ("Closet Bedroom 2", "Bedroom 2"),
+    ("Bedroom 5 walkin closet", "Bedroom 5"),
+    ("Bedroom Two Walk-in Closet", "Bedroom 2"),
+    ("Master Closet", "Master Bedroom"),
+    ("Master Closet 2", "Master Bedroom"),
+    ("Mstr Closet", "Master Bedroom"),
+    ("MBR Closet", "Master Bedroom"),
+    ("Primary Closet", "Master Bedroom"),
+    ("Master Suite Closet", "Master Suite"),
+    ("Guest Room Closet", "Guest Room"),
+    ("Son's Room Closet", "Son's Room"),
+    # The only bedroom it can be
+    ("Bedroom Closet 2", "Bedroom"),
+])
+def test_closets_are_matched_however_they_are_written(closet, bedroom):
+    assert joined(closet, "Kitchen", "Front Bedroom", bedroom) == {
+        "Kitchen": ["Kitchen"], "Front Bedroom": ["Front Bedroom"], bedroom: [bedroom, closet],
+    }
+
+
+@pytest.mark.parametrize("names", [
+    # Not a bedroom's
+    ("Hallway Closet", "Hallway", "Bedroom"),
+    ("Linen Closet", "Closet", "Closet 2", "Bedroom", "Bedroom 2"),
+    ("Master Bathroom Closet", "Master Bathroom", "Master Bedroom"),
+    # A room named for both
+    ("Bedroom & Closet", "Bedroom"),
+    # Its bedroom isn't in the estimate
+    ("Bedroom 3 Closet", "Bedroom", "Bedroom 1"),
+    ("Master Bedroom Closet", "Master Bathroom"),
+    # Bedroom's second closet, or Bedroom 2's: can't tell
+    ("Bedroom Closet 2", "Bedroom", "Bedroom 2"),
+    ("Bedroom Closet", "Bedroom", "Bedroom"),
+])
+def test_other_closets_stay_rooms_of_their_own(names):
+    areas = [("Main Level", n, [item(n, 1.0)]) for n in names]
+    assert join_closets(areas) == areas
+
+
+def test_a_closet_goes_with_the_bedroom_on_its_level_that_has_work():
+    def names(*areas):
+        return [(level, name, len(items)) for level, name, items in join_closets(list(areas))]
+    line = [item("x", 1.0)]
+    assert names(("Main Level", "Bedroom", line), ("Level 2", "Bedroom", line), ("Level 2", "Bedroom Closet", line)) == [
+        ("Main Level", "Bedroom", 1), ("Level 2", "Bedroom", 2)]
+    assert names(("Main Level", "Bedroom", line), ("Level 2", "Bedroom Closet", line)) == [
+        ("Main Level", "Bedroom", 1), ("Level 2", "Bedroom Closet", 1)]
+    # Nothing was done in the bedroom: the invoice doesn't say it was
+    assert names(("Main Level", "Bedroom", []), ("Main Level", "Bedroom Closet", line)) == [
+        ("Main Level", "Bedroom", 0), ("Main Level", "Bedroom Closet", 1)]
+    # Nor when only its contents were moved
+    moved = [item("Contents - move out then reset", 60.0)]
+    assert names(("Main Level", "Bedroom", moved), ("Main Level", "Bedroom Closet", line)) == [
+        ("Main Level", "Bedroom", 1), ("Main Level", "Bedroom Closet", 1)]
+
+
+def test_rooms_on_different_levels_share_a_line_and_the_same_name_says_its_level():
+    lines = billed_areas({"levels": [
+        {"name": "Main Level", "rooms": [room("Hallway", vinyl(100.10)), room("Bedroom", vinyl(200.20))]},
+        {"name": "Level 2", "rooms": [room("Hallway", vinyl(300.30))]},
+    ]})
+    assert lines == [{
+        "name": "Hallway (Main Level), Bedroom, Hallway (Level 2)",
+        "description": "Replace vinyl flooring", "amount": 600.60,
+    }]
 
 
 def test_the_total_is_the_rcv_and_the_acv_is_received_as_payments():
@@ -307,6 +452,37 @@ def test_the_invoice_is_made_dated_the_completion_day_and_kept_as_its_pdf(env):
     assert env.project.actual_completion.date() == date(2026, 11, 20)
     assert float(env.project.final_invoice_amount) == 2350.00
     assert env.db.query(RebuildCompletionDoc).count() == 1
+
+
+def test_many_rooms_on_one_line_fit_the_items_name_and_all_print(env, monkeypatch):
+    import fitz
+
+    from app.domains.invoice.models import InvoiceItem
+    from app.domains.rebuild.schemas import RebuildInvoiceRequest
+    from app.domains.rebuild.service import RebuildService
+
+    add_estimate_pdf(env)
+    names = [f"Upper Bedroom Closet Number {n}" for n in range(1, 13)]
+    read = RebuildService._read_estimate
+
+    def many_rooms(self, *args):
+        project, neg, rec, _ = read(self, *args)
+        rooms = [room(n, vinyl(100.00)) for n in names]
+        return project, neg, rec, {"levels": [{"name": "Main Level", "rooms": rooms}]}
+    monkeypatch.setattr(RebuildService, '_read_estimate', many_rooms)
+
+    doc = env.api.create_invoice_from_estimate(
+        project_id=str(env.project.id), data=RebuildInvoiceRequest(completion_date=date(2026, 11, 20)),
+        db=env.db, current_staff=env.boss)
+    env.db.commit()
+
+    row = env.db.query(InvoiceItem).filter(InvoiceItem.invoice_id == str(doc.invoice_id)).one()
+    assert float(row.amount) == 1200.00
+    # The column's limit, which Postgres enforces
+    assert len(row.name) <= InvoiceItem.name.type.length
+    assert row.description == f"{', '.join(names)}: Replace vinyl flooring"
+    text = "".join(page.get_text() for page in fitz.open(stream=env.stored["pdf"], filetype="pdf"))
+    assert row.description in " ".join(text.split())
 
 
 def test_without_a_completion_date_it_asks_for_one(env):
