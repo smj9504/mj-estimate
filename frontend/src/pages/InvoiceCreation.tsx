@@ -633,6 +633,66 @@ const SectionPanel: React.FC<SectionPanelProps> = ({
   );
 };
 
+// Shown in the JSON import guide and copied by Copy Example
+const JSON_IMPORT_EXAMPLE = `{
+  "client": {
+    "name": "John Smith",
+    "address": "123 Main St",
+    "city": "Los Angeles",
+    "state": "CA",
+    "zipcode": "90001",
+    "phone": "213-555-1234",
+    "email": "john@example.com"
+  },
+  "insurance": {
+    "company": "State Farm",
+    "policy_number": "POL-123456",
+    "claim_number": "CLM-789012",
+    "deductible": 1000
+  },
+  "sections": [
+    {
+      "title": "Main Level",
+      "items": [
+        { "description": "Kitchen", "note": "Demo and rebuild of water-damaged cabinets and flooring", "quantity": 1, "unit": "LS", "rate": 4500.00 },
+        { "description": "Living Room", "note": "Remove and replace carpet, pad, and baseboards", "quantity": 1, "unit": "LS", "rate": 2800.00 },
+        { "description": "Hallway", "note": "Drywall repair and paint (2 coats)", "quantity": 1, "unit": "LS", "rate": 1200.00 }
+      ]
+    },
+    {
+      "title": "Basement Level",
+      "items": [
+        { "description": "Rec Room", "note": "Full demo of damaged drywall, insulation, and flooring", "quantity": 1, "unit": "LS", "rate": 5200.00 },
+        { "description": "Utility Room", "note": "Replace water heater and damaged drywall", "quantity": 1, "unit": "LS", "rate": 3100.00 }
+      ]
+    },
+    {
+      "title": "Roof",
+      "items": [
+        { "description": "Remove and replace damaged shingles (wind damage)", "quantity": 15, "unit": "SQ", "rate": 350.00 },
+        { "description": "Replace damaged flashing and seal", "quantity": 1, "unit": "LS", "rate": 800.00 }
+      ]
+    },
+    {
+      "title": "General Conditions",
+      "items": [
+        { "description": "Dumpster rental and debris removal", "note": "2 x 20yd dumpsters", "quantity": 2, "unit": "EA", "rate": 450.00, "taxable": false },
+        { "description": "Permit and inspection fees", "quantity": 1, "unit": "LS", "rate": 350.00, "taxable": false },
+        { "description": "Project supervision and coordination", "quantity": 40, "unit": "HR", "rate": 75.00, "taxable": false }
+      ]
+    }
+  ],
+  "tax_rate": 8.25,
+  "adjustments": [
+    { "name": "O&P", "percentage": 10, "type": "add" }
+  ],
+  "payments": [
+    { "amount": 5000, "date": "04-01-2026", "method": "CK", "reference": "Check #1234" }
+  ],
+  "notes": "Water damage restoration per insurance approval. Claim #CLM-789012.",
+  "payment_terms": "Net 30. This invoice replaces INV-2026-001. The remaining work will be billed separately."
+}`;
+
 const InvoiceCreation: React.FC = () => {
   const [form] = Form.useForm();
   const screens = useBreakpoint();
@@ -3876,7 +3936,7 @@ const InvoiceCreation: React.FC = () => {
               </Form.Item>
               <Form.Item name="payment_terms" label="Invoice Footer Terms">
                 <RichTextEditor
-                  placeholder="Terms that will appear at the bottom of the invoice (e.g., Net 30 days, Due on receipt, etc.)"
+                  placeholder="Prints in a gray box at the bottom of the invoice (e.g., Net 30 days, or what this invoice replaces and what will be billed separately)"
                   minHeight={120}
                 />
               </Form.Item>
@@ -4943,7 +5003,8 @@ const InvoiceCreation: React.FC = () => {
                       <li><Typography.Text code>tax_rate</Typography.Text> — percentage (e.g., 8.25)</li>
                       <li><Typography.Text code>adjustments[]</Typography.Text> — name, percentage, type (add/subtract)</li>
                       <li><Typography.Text code>payments[]</Typography.Text> — amount, date, method, reference</li>
-                      <li><Typography.Text code>payment_terms</Typography.Text>, <Typography.Text code>notes</Typography.Text></li>
+                      <li><Typography.Text code>notes</Typography.Text> — note at the top of the invoice</li>
+                      <li><Typography.Text code>payment_terms</Typography.Text> — terms or closing note, in the gray box at the bottom</li>
                     </ul>
                   </div>
                   <div>
@@ -4963,104 +5024,14 @@ const InvoiceCreation: React.FC = () => {
                   maxHeight: 280, overflow: 'auto', marginTop: 4, lineHeight: '1.5',
                   border: '1px solid #e8e8e8',
                 }}>
-{`{
-  "client": {
-    "name": "John Smith",
-    "address": "123 Main St",
-    "city": "Los Angeles",
-    "state": "CA",
-    "zipcode": "90001",
-    "phone": "213-555-1234",
-    "email": "john@example.com"
-  },
-  "insurance": {
-    "company": "State Farm",
-    "policy_number": "POL-123456",
-    "claim_number": "CLM-789012",
-    "deductible": 1000
-  },
-  "sections": [
-    {
-      "title": "Main Level",
-      "items": [
-        { "description": "Kitchen", "note": "Demo and rebuild of water-damaged cabinets and flooring", "quantity": 1, "unit": "LS", "rate": 4500.00 },
-        { "description": "Living Room", "note": "Remove and replace carpet, pad, and baseboards", "quantity": 1, "unit": "LS", "rate": 2800.00 },
-        { "description": "Hallway", "note": "Drywall repair and paint (2 coats)", "quantity": 1, "unit": "LS", "rate": 1200.00 }
-      ]
-    },
-    {
-      "title": "Basement Level",
-      "items": [
-        { "description": "Rec Room", "note": "Full demo of damaged drywall, insulation, and flooring", "quantity": 1, "unit": "LS", "rate": 5200.00 },
-        { "description": "Utility Room", "note": "Replace water heater and damaged drywall", "quantity": 1, "unit": "LS", "rate": 3100.00 }
-      ]
-    },
-    {
-      "title": "Roof",
-      "items": [
-        { "description": "Remove and replace damaged shingles (wind damage)", "quantity": 15, "unit": "SQ", "rate": 350.00 },
-        { "description": "Replace damaged flashing and seal", "quantity": 1, "unit": "LS", "rate": 800.00 }
-      ]
-    },
-    {
-      "title": "General Conditions",
-      "items": [
-        { "description": "Dumpster rental and debris removal", "note": "2 x 20yd dumpsters", "quantity": 2, "unit": "EA", "rate": 450.00, "taxable": false },
-        { "description": "Permit and inspection fees", "quantity": 1, "unit": "LS", "rate": 350.00, "taxable": false },
-        { "description": "Project supervision and coordination", "quantity": 40, "unit": "HR", "rate": 75.00, "taxable": false }
-      ]
-    }
-  ],
-  "tax_rate": 8.25,
-  "adjustments": [
-    { "name": "O&P", "percentage": 10, "type": "add" }
-  ],
-  "payments": [
-    { "amount": 5000, "date": "04-01-2026", "method": "CK", "reference": "Check #1234" }
-  ],
-  "payment_terms": "Net 30",
-  "notes": "Water damage restoration per insurance approval. Claim #CLM-789012."
-}`}
+{JSON_IMPORT_EXAMPLE}
                 </pre>
                 <Button
                   size="small"
                   icon={<CopyOutlined />}
                   style={{ marginTop: 8 }}
                   onClick={() => {
-                    const example = JSON.stringify({
-                      client: { name: "John Smith", address: "123 Main St", city: "Los Angeles", state: "CA", zipcode: "90001", phone: "213-555-1234", email: "john@example.com" },
-                      insurance: { company: "State Farm", policy_number: "POL-123456", claim_number: "CLM-789012", deductible: 1000 },
-                      sections: [
-                        { title: "Main Level", items: [
-                          { description: "Kitchen", note: "Demo and rebuild of water-damaged cabinets and flooring", quantity: 1, unit: "LS", rate: 4500.00 },
-                          { description: "Living Room", note: "Remove and replace carpet, pad, and baseboards", quantity: 1, unit: "LS", rate: 2800.00 },
-                          { description: "Hallway", note: "Drywall repair and paint (2 coats)", quantity: 1, unit: "LS", rate: 1200.00 },
-                        ]},
-                        { title: "Basement Level", items: [
-                          { description: "Rec Room", note: "Flood cut at 2ft, mold remediation included", quantity: 1, unit: "LS", rate: 5200.00 },
-                          { description: "Full demo of damaged drywall, insulation, and flooring", quantity: 1, unit: "LS", rate: 3100.00 },
-                        ]},
-                        { title: "Roof", items: [
-                          { description: "Remove and replace damaged shingles (wind damage)", quantity: 15, unit: "SQ", rate: 350.00 },
-                          { description: "Replace damaged flashing and seal", quantity: 1, unit: "LS", rate: 800.00 },
-                        ]},
-                        { title: "General Conditions", items: [
-                          { description: "Dumpster rental and debris removal", note: "2 x 20yd dumpsters", quantity: 2, unit: "EA", rate: 450.00, taxable: false },
-                          { description: "Permit and inspection fees", quantity: 1, unit: "LS", rate: 350.00, taxable: false },
-                          { description: "Project supervision and coordination", quantity: 40, unit: "HR", rate: 75.00, taxable: false },
-                        ]},
-                      ],
-                      tax_rate: 8.25,
-                      adjustments: [
-                        { name: "O&P", percentage: 10, type: "add" },
-                      ],
-                      payments: [
-                        { amount: 5000, date: "04-01-2026", method: "CK", reference: "Check #1234" },
-                      ],
-                      payment_terms: "Net 30",
-                      notes: "Water damage restoration per insurance approval. Claim #CLM-789012.",
-                    }, null, 2);
-                    navigator.clipboard.writeText(example);
+                    navigator.clipboard.writeText(JSON_IMPORT_EXAMPLE);
                     message.success('Example JSON copied to clipboard!');
                   }}
                 >

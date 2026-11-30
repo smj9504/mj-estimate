@@ -11,7 +11,7 @@ import re
 import sys
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime
-from html import escape as html_escape
+from html import escape as html_escape, unescape as html_unescape
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
@@ -231,6 +231,12 @@ def get_ewa_template_config(company_code: Optional[str] = None) -> dict:
 
 # Legacy compatibility - single template config (for backward compatibility)
 EWA_TEMPLATE_CONFIG = EWA_TEMPLATE_CONFIGS[EWA_DEFAULT_COMPANY_CODE]
+
+
+def _has_content(html: Optional[str]) -> bool:
+    """Whether rich text prints anything: not only tags, spaces and line breaks"""
+    html = html or ''
+    return '<img' in html.lower() or bool(html_unescape(re.sub(r'<[^>]*>', '', html)).strip())
 
 
 class PDFService:
@@ -1342,8 +1348,11 @@ print(os.path.getsize(output_path))
         # Convert markdown in notes and payment_terms
         if context.get('notes'):
             context['notes'] = self._markdown_to_html(context['notes'])
-        if context.get('payment_terms'):
+        if _has_content(context.get('payment_terms')):
             context['payment_terms'] = self._markdown_to_html(context['payment_terms'])
+        else:
+            # A cleared editor can still save a <br>, which would print an empty box
+            context['payment_terms'] = None
 
         return context
     
