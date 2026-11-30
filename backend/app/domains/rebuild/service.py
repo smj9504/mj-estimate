@@ -272,6 +272,7 @@ class RebuildService:
 
         Raises LookupError when there is no estimate to read."""
         from app.domains.client.models import ClaimNegotiation
+        from app.domains.insurance_extraction.parsers.symbility_parser import read_symbility
         from app.domains.insurance_extraction.parsers.xactimate_reference_parser import (
             count_line_items,
             parse_estimate,
@@ -318,7 +319,8 @@ class RebuildService:
             file_rec.url, file_rec.storage_provider
         )
         try:
-            parsed = parse_estimate(pdf_path)
+            # Erie, Liberty Mutual, Safeco... estimate in Symbility, not Xactimate
+            parsed = read_symbility(parse_estimate(pdf_path))
             if not count_line_items(parsed):
                 # Some estimates print in a font pdfplumber reads as symbols
                 # (each character at 288 minus its code); the revised
@@ -327,7 +329,7 @@ class RebuildService:
 
                 pages, legible = _extract_all_text(pdf_path)
                 if legible:
-                    parsed = parse_estimate_pages(pages)
+                    parsed = read_symbility(parse_estimate_pages(pages))
         finally:
             if tmp_path:
                 try:

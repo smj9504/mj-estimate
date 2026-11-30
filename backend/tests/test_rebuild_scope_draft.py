@@ -196,6 +196,33 @@ def test_an_estimate_printed_in_a_mirrored_font_is_read_from_its_text(db):
     assert result['skipped_count'] == 1
 
 
+def test_a_symbility_estimate_is_read(db):
+    """Erie, Liberty Mutual and others estimate in Symbility: it read as "No
+    line items could be read" (owner, 2026-11-30)"""
+    project, claim = make_project(db)
+    add_estimate(db, claim, [
+        "Description Quantity Unit Price Per RC Depreciation ACV",
+        "ESTIMATE: Structure (Carrier - 099) Claim #CLM-1, Pat Homeowner",
+        "FLOORPLAN: Floorplan",
+        "Bedroom",
+        "Length: 10' Width: 10' Height: 8' Flat",
+        "1 Content Manipulation, Large Room - Rem/Reset 1 $100.00 RM $100.00 $0.00 $100.00",
+        "2 Vinyl Plank Floor - Replace 100.00 (110.00) $5.00 SF $500.00 $50.00 $450.00",
+        "Includes 10% waste on material quantity.",
+        "Bedroom - Subtotal (2 items) $600.00 $50.00 $550.00",
+        "Bedroom Closet",
+        "3 Drywall/Plaster Wall - Paint, 2 Coats 50.00 $2.00 SF $100.00 $10.00 $90.00",
+        "Bedroom Closet - Subtotal (1 item) $100.00 $10.00 $90.00",
+        "Floorplan - Subtotal (3 items) $700.00 $60.00 $640.00",
+    ], rev=1, kind='final')
+
+    result = draft(project, s=db)
+
+    assert result['text'] == 'Bedroom\nPaint walls, Replace vinyl plank floor'
+    assert result['line_count'] == 3
+    assert result['skipped_count'] == 1
+
+
 def test_an_estimate_of_only_mitigation_lines_says_so(db):
     project, claim = make_project(db)
     add_estimate(db, claim, [
