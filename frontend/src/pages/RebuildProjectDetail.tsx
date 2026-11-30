@@ -161,14 +161,20 @@ const RebuildProjectDetail: React.FC = () => {
     : null;
   const viewedBidSupplement = viewedBid ? supplements.find(s => s.id === viewedBid.supplement_id) || null : null;
 
-  // Back from editing the invoice in another tab: its PDF is read again, as the invoice is now
+  // Back from editing the invoice in another tab: the final invoice amount, and
+  // the invoice's PDF if it's open, are read again as they are now
+  const hasInvoice = docs.some(d => d.invoice_id);
   const viewedInvoiceId = viewedDoc?.invoice_id;
   useEffect(() => {
-    if (!viewedInvoiceId) return undefined;
-    const onVisible = () => { if (document.visibilityState === 'visible') reloadFrame(); };
+    if (!hasInvoice) return undefined;
+    const onVisible = () => {
+      if (document.visibilityState !== 'visible') return;
+      queryClient.invalidateQueries({ queryKey: ['rebuild-project', projectId] });
+      if (viewedInvoiceId) reloadFrame();
+    };
     document.addEventListener('visibilitychange', onVisible);
     return () => document.removeEventListener('visibilitychange', onVisible);
-  }, [viewedInvoiceId]);
+  }, [hasInvoice, viewedInvoiceId, projectId, queryClient]);
 
   // A bid item printed from our own estimate needs the login, so it loads as a blob, not a URL in the frame
   const viewedBidPdfPath = viewedBid && !viewedBid.custom_document_file_id ? linkedEstimatePdfPath(viewedBid) : null;

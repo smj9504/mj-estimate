@@ -17,6 +17,21 @@ from app.domains.invoice.models import Invoice, InvoiceItem
 logger = logging.getLogger(__name__)
 
 
+def item_texts(item_data: Dict[str, Any]) -> Dict[str, Any]:
+    """An item's name and description as invoice_items can hold them.
+
+    The invoice page names an item after its description when it has no name
+    of its own, and Postgres refuses a name past the column's length. The
+    description, what the invoice prints, has no limit and keeps it all."""
+    name = item_data.get('name', item_data.get('description', ''))
+    description = item_data.get('description')
+    limit = InvoiceItem.name.type.length
+    if name and len(name) > limit:
+        description = description or name
+        name = name[:limit - 3].rstrip() + '...'
+    return {'name': name, 'description': description}
+
+
 class InvoiceRepositoryMixin:
     """Mixin with invoice-specific methods"""
     
@@ -499,10 +514,7 @@ class InvoiceSQLAlchemyRepository(SQLAlchemyRepository, InvoiceRepositoryMixin):
                 valid_fields = {
                     'invoice_id': invoice_id,
                     'order_index': idx,
-                    'name': item_data.get(
-                        'name', item_data.get('description', '')
-                    ),
-                    'description': item_data.get('description'),
+                    **item_texts(item_data),
                     'note': item_data.get('note'),
                     'quantity': quantity,
                     'unit': item_data.get('unit', 'ea'),
@@ -655,10 +667,7 @@ class InvoiceSQLAlchemyRepository(SQLAlchemyRepository, InvoiceRepositoryMixin):
                     valid_fields = {
                         'invoice_id': invoice_id,
                         'order_index': idx,
-                        'name': item_data.get(
-                            'name', item_data.get('description', '')
-                        ),
-                        'description': item_data.get('description'),
+                        **item_texts(item_data),
                         'note': item_data.get('note'),
                         'quantity': quantity,
                         'unit': item_data.get('unit', 'ea'),

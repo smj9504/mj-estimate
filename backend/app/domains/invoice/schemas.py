@@ -158,6 +158,11 @@ class InvoiceItemBase(BaseModel):
 
 
 class InvoiceItemCreate(InvoiceItemBase):
+    # What invoice_items can hold, so one too long is refused saying which it is
+    unit: str = Field("ea", max_length=50)
+    primary_group: Optional[str] = Field(None, max_length=255)
+    secondary_group: Optional[str] = Field(None, max_length=255)
+
     # Line item integration - reference to line_items library
     line_item_id: Optional[UUID] = None
 

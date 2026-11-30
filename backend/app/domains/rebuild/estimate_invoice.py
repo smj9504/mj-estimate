@@ -502,6 +502,26 @@ def current_invoice_pdf(doc_id: str) -> Optional[Tuple[bytes, str]]:
     return pdf, file_name or "invoice.pdf"
 
 
+def sync_final_invoice_amount(db, invoice_id: str, total: Any) -> None:
+    """Put the saved invoice's total on its rebuild project as the final
+    invoice amount, over one typed in (owner, 2026-11-30). With more than one
+    invoice made on the project, only the newest is its final invoice."""
+    from app.domains.invoice.models import Invoice
+    from app.domains.rebuild.models import RebuildCompletionDoc, RebuildProject
+
+    docs = db.query(RebuildCompletionDoc).filter(RebuildCompletionDoc.invoice_id == str(invoice_id)).all()
+    for project_id in {str(d.project_id) for d in docs}:
+        newest = db.query(RebuildCompletionDoc.invoice_id).join(
+            Invoice, Invoice.id == RebuildCompletionDoc.invoice_id,
+        ).filter(
+            RebuildCompletionDoc.project_id == project_id,
+        ).order_by(RebuildCompletionDoc.created_at.desc()).first()
+        if newest and str(newest[0]) == str(invoice_id):
+            project = db.query(RebuildProject).filter(RebuildProject.id == project_id).first()
+            project.final_invoice_amount = total
+    db.flush()
+
+
 def refresh_invoice_pdf(db, doc) -> None:
     """Print the document's invoice again, as it is now, over the document's PDF"""
     from app.domains.invoice.models import Invoice

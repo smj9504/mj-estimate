@@ -784,8 +784,9 @@ def update_invoice(
     # the Pydantic field to the Invoice model's DB column.
     sections_data = update_dict.get('sections_data')
 
-    # Calculate totals if items are provided
-    if 'items' in update_dict and update_dict['items']:
+    # Calculate totals if items are provided. None left still counts: the
+    # total may be a lump sum's, and the items saved before are deleted
+    if update_dict.get('items') is not None:
         items = update_dict['items']
 
         # Prepare items for calculation
@@ -971,6 +972,18 @@ def update_invoice(
     updated_invoice = invoice_repo.update_with_items(invoice_id, update_dict)
     if not updated_invoice:
         raise HTTPException(status_code=500, detail="Failed to update invoice")
+
+    # A rebuild project's final invoice amount follows its invoice
+    if 'total_amount' in update_dict:
+        try:
+            from app.domains.rebuild.estimate_invoice import sync_final_invoice_amount
+
+            sync_final_invoice_amount(db, invoice_id, update_dict['total_amount'])
+            db.commit()
+        except Exception as e:
+            # The invoice is saved already; don't report that it isn't
+            db.rollback()
+            logger.exception(f"Failed to sync invoice {invoice_id} to its rebuild project: {e}")
 
     # Sync invoice updates to linked Water Mitigation Job (if any)
     try:

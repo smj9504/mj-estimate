@@ -76,6 +76,10 @@ export function useUpdateInvoice(id: string) {
       queryClient.invalidateQueries({ queryKey: invoiceKeys.detail(id) });
       // Invalidate lists to reflect changes
       queryClient.invalidateQueries({ queryKey: invoiceKeys.lists() });
+      // Its rebuild project's final invoice amount follows it
+      queryClient.invalidateQueries({ queryKey: ['rebuild-project'] });
+      queryClient.invalidateQueries({ queryKey: ['rebuild-projects'] });
+      queryClient.invalidateQueries({ queryKey: ['rebuild-stats'] });
     },
   });
 }

@@ -69,6 +69,8 @@ import SummaryEditor from '../components/common/SummaryEditor';
 import DuplicateDocumentButton from '../components/common/DuplicateDocumentButton';
 import { DepositTerms, depositPaidLabel, depositStillDue, depositToSave, isDepositPayment } from '../utils/deposit';
 import { SummaryBlock, summaryFromSaved, summaryToSave } from '../utils/documentSummary';
+import { PAYMENT_METHODS, readPaymentMethod } from '../utils/paymentMethods';
+import { saveErrorMessage } from '../utils/saveError';
 import DraggableTable from '../components/common/DraggableTable';
 import dayjs from 'dayjs';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -2328,7 +2330,8 @@ const InvoiceCreation: React.FC = () => {
         description: item.description || item.name || '',
       }));
       invoiceData.items = allItems;
-      invoiceData.sections = sections;
+      // Only what the sections are: their items are saved from the list above
+      invoiceData.sections = sections.map(section => ({ ...section, items: [] }));
       invoiceData.is_lump_sum_document = isLumpSumDocument;
       invoiceData.lump_sum_document_amount = isLumpSumDocument ? lumpSumDocumentAmount : undefined;
       invoiceData.subtotal = totals.subtotal;
@@ -2402,7 +2405,8 @@ const InvoiceCreation: React.FC = () => {
 
       return response;
     } catch (error) {
-      message.error('Failed to save invoice');
+      // Long enough to read: it says what to fix
+      message.error(saveErrorMessage(error, 'Failed to save invoice'), 8);
       console.error(error);
       return null;
     } finally {
@@ -3056,8 +3060,7 @@ const InvoiceCreation: React.FC = () => {
         const newPayments: PaymentRecord[] = parsed.payments.map((p: any) => ({
           amount: parseFloat(p.amount) || 0,
           date: p.date ? dayjs(p.date) : null,
-          method: p.method || '',
-          reference: p.reference || '',
+          ...readPaymentMethod(p.method, p.reference),
           top_note: p.top_note || '',
           bottom_note: p.bottom_note || '',
         }));
@@ -4791,17 +4794,7 @@ const InvoiceCreation: React.FC = () => {
                 <Select
                   placeholder="Select method (optional)"
                   allowClear
-                  options={[
-                    { value: 'CA', label: 'Cash' },
-                    { value: 'CK', label: 'Check' },
-                    { value: 'CC', label: 'Credit Card' },
-                    { value: 'DC', label: 'Debit Card' },
-                    { value: 'BT', label: 'Bank Transfer' },
-                    { value: 'PP', label: 'PayPal' },
-                    { value: 'VM', label: 'Venmo' },
-                    { value: 'ZL', label: 'Zelle' },
-                    { value: 'OT', label: 'Other' }
-                  ]}
+                  options={PAYMENT_METHODS}
                 />
               </Form.Item>
             </Col>
