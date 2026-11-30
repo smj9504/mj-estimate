@@ -84,7 +84,7 @@ export const rebuildService = {
     });
     return data;
   },
-  /** Print the document's invoice again, as edited on the Invoices page */
+  /** Print the document's invoice again; opening it already does once the invoice is edited */
   async refreshInvoicePdf(id: string, docId: string): Promise<RebuildCompletionDoc> {
     const { data } = await api.post(`${BASE}/projects/${id}/docs/${docId}/refresh-invoice`);
     return data;

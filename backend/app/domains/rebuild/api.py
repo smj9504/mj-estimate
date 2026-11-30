@@ -287,8 +287,8 @@ def refresh_invoice_pdf(
     db=Depends(get_db),
     current_staff=Depends(get_current_staff),
 ):
-    """Print the document's invoice again as it is now (after edits on the
-    Invoices page)"""
+    """Print the document's invoice again as it is now. Reading the document
+    does so by itself once the invoice has changed; this does it regardless."""
     from app.domains.rebuild.estimate_invoice import refresh_invoice_pdf as refresh
 
     _require_doc(db, current_staff, doc_id)
@@ -296,7 +296,7 @@ def refresh_invoice_pdf(
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
     try:
-        refresh(db, _get_service(), doc)
+        refresh(db, doc)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except ValueError as e:
@@ -693,6 +693,20 @@ def serve_completion_doc_pdf(project_id: str, doc_id: str):
     if not doc:
         raise HTTPException(status_code=404, detail="Document not found")
 
+    from app.domains.client.document_files import inline_response
+
+    # An invoice shows as it is now, not as it was when its PDF was made
+    if doc.get('invoice_id'):
+        from app.domains.rebuild.estimate_invoice import current_invoice_pdf
+
+        try:
+            current = current_invoice_pdf(doc_id)
+        except Exception:
+            logger.exception(f"Printing the invoice of rebuild doc {doc_id} failed")
+            raise HTTPException(status_code=500, detail="Could not print the invoice. Open it again to retry.")
+        if current:
+            return inline_response(current[0], current[1], "application/pdf")
+
     file_url = doc.get('file_url', '')
     if not file_url:
         raise HTTPException(status_code=404, detail="No PDF file")
@@ -700,7 +714,6 @@ def serve_completion_doc_pdf(project_id: str, doc_id: str):
     # Try cloud storage
     if not file_url.startswith('/uploads/'):
         try:
-            from app.domains.client.document_files import inline_response
             from app.domains.storage.factory import StorageFactory
             storage = StorageFactory.get_instance()
             pdf_bytes = storage.download(file_url)

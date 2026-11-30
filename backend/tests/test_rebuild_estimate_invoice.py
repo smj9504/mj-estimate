@@ -530,3 +530,176 @@ def test_the_pdf_is_printed_again_after_the_invoice_is_edited(env):
         project_id=str(env.project.id), doc_id=str(doc.id), db=env.db, current_staff=env.boss)
     assert again.title == "Invoice MJ-2026-0043"
     assert env.stored["filename"].endswith(" - Invoice MJ-2026-0043.pdf")
+
+
+# ---------------------------------------------------------------------------
+# Whatever reads the document gets the invoice as it is now
+# ---------------------------------------------------------------------------
+
+def pdf_text(data):
+    import fitz
+    return " ".join("".join(page.get_text() for page in fitz.open(stream=data, filetype="pdf")).split())
+
+
+@pytest.fixture
+def made(env, monkeypatch):
+    """The invoice made from the estimate, its PDF in a storage that keeps
+    files by name; `prints` counts the PDFs rendered since"""
+    from app.common.services.pdf_service import get_pdf_service
+    from app.domains.rebuild import estimate_invoice
+    from app.domains.rebuild.schemas import RebuildInvoiceRequest
+
+    files = {}
+
+    def upload(file_bytes, filename, **kw):
+        # A new print takes the old one's place instead of leaving it behind
+        assert kw["replace"] is True
+        files[f"b2://docs/{filename}"] = file_bytes
+        return {"file_url": f"b2://docs/{filename}"}
+
+    class Storage:
+        def download(self, url, max_bytes=None):
+            if url not in files:
+                raise FileNotFoundError(url)
+            return files[url]
+    monkeypatch.setattr('app.common.utils.storage_helpers.upload_bytes_to_storage', upload)
+    monkeypatch.setattr('app.domains.storage.factory.StorageFactory.get_instance', lambda *a, **k: Storage())
+
+    add_estimate_pdf(env)
+    doc = env.api.create_invoice_from_estimate(
+        project_id=str(env.project.id), data=RebuildInvoiceRequest(completion_date=date(2026, 11, 20)),
+        db=env.db, current_staff=env.boss)
+    env.db.commit()
+
+    prints = []
+    real = estimate_invoice._print_invoice
+
+    def counted(*args):
+        prints.append(1)
+        return real(*args)
+    monkeypatch.setattr(estimate_invoice, '_print_invoice', counted)
+    assert get_pdf_service()
+    return SimpleNamespace(doc_id=str(doc.id), invoice_id=str(doc.invoice_id), files=files, prints=prints)
+
+
+def edit_kitchen(env, made, text="Kitchen: Edited on the Invoices page"):
+    """An edit that leaves the totals, and so the invoice's own row, as they were"""
+    from app.domains.invoice.models import InvoiceItem
+
+    env.db.query(InvoiceItem).filter(
+        InvoiceItem.invoice_id == made.invoice_id, InvoiceItem.name == "Kitchen",
+    ).update({"description": text})
+    env.db.commit()
+
+
+def doc_row(env, made):
+    from app.domains.rebuild.models import RebuildCompletionDoc
+
+    env.db.expire_all()
+    return env.db.query(RebuildCompletionDoc).filter(RebuildCompletionDoc.id == made.doc_id).one()
+
+
+def read_viewer(env, made):
+    response = env.api.serve_completion_doc_pdf(str(env.project.id), made.doc_id)
+    assert "no-store" in response.headers["cache-control"]
+    return response.body
+
+
+def read_bundle(env, made):
+    from app.domains.rebuild import completion_send
+
+    _, files, failed = completion_send.collect(env.db, str(env.project.id), [made.doc_id])
+    assert not failed
+    return files[0]["data"]
+
+
+def read_hub(env, made):
+    from app.domains.client.document_files import read_hub_file
+
+    doc = doc_row(env, made)
+    return read_hub_file({"id": made.doc_id, "read": ("rebuild_doc", doc.file_url, None)}, max_bytes=10 ** 7)
+
+
+@pytest.mark.parametrize("read", [read_viewer, read_bundle, read_hub])
+def test_an_edited_invoice_is_what_every_reader_gets(env, made, read):
+    assert "Replace cabinets" in pdf_text(read(env, made))
+    assert made.prints == []  # unchanged: the stored PDF
+
+    edit_kitchen(env, made)
+    text = pdf_text(read(env, made))
+    assert "Edited on the Invoices page" in text
+    assert "Replace cabinets" not in text
+
+    # Kept, over the one before: read again, by any of them, without printing
+    assert len(made.files) == 1
+    for again in (read_viewer, read_bundle, read_hub):
+        assert "Edited on the Invoices page" in pdf_text(again(env, made))
+    assert len(made.prints) == 1
+
+
+def test_the_document_takes_the_invoices_new_number(env, made):
+    from app.domains.invoice.models import Invoice
+
+    env.db.query(Invoice).filter(Invoice.id == made.invoice_id).update({"invoice_number": "MJ-2026-0043"})
+    env.db.commit()
+    assert "MJ-2026-0043" in pdf_text(read_viewer(env, made))
+    doc = doc_row(env, made)
+    assert doc.title == "Invoice MJ-2026-0043"
+    assert doc.file_name == "12 Oak St, Fairfax, VA 22030 - Invoice MJ-2026-0043.pdf"
+
+
+def test_a_pdf_stored_before_or_lost_from_storage_is_printed_now(env, made):
+    url = doc_row(env, made).file_url
+    made.files[url] = made.files[url].split(b"\n%invoice-print:")[0]
+    edit_kitchen(env, made)
+    assert "Edited on the Invoices page" in pdf_text(read_viewer(env, made))
+
+    made.files.clear()
+    assert "Edited on the Invoices page" in pdf_text(read_viewer(env, made))
+    assert len(made.prints) == 2
+
+
+def test_a_print_that_cant_be_stored_is_still_shown(env, made, monkeypatch):
+    def no_upload(**kw):
+        raise RuntimeError("storage down")
+    monkeypatch.setattr('app.common.utils.storage_helpers.upload_bytes_to_storage', no_upload)
+    edit_kitchen(env, made)
+    assert "Edited on the Invoices page" in pdf_text(read_viewer(env, made))
+
+
+def test_the_old_pdf_never_stands_in_for_one_that_cant_be_printed(env, made, monkeypatch):
+    from fastapi import HTTPException
+
+    from app.domains.rebuild import completion_send, estimate_invoice
+
+    def broken(*args):
+        raise RuntimeError("out of memory")
+    monkeypatch.setattr(estimate_invoice, '_print_invoice', broken)
+    edit_kitchen(env, made)
+
+    with pytest.raises(HTTPException) as e:
+        env.api.serve_completion_doc_pdf(str(env.project.id), made.doc_id)
+    assert e.value.status_code == 500
+    _, files, failed = completion_send.collect(env.db, str(env.project.id), [made.doc_id])
+    assert files == [] and failed == ["Invoice MJ-2026-0042"]
+    with pytest.raises(RuntimeError):
+        read_hub(env, made)
+
+
+def test_once_its_invoice_is_deleted_the_last_pdf_stays(env, made):
+    from app.domains.invoice.models import Invoice, InvoiceItem
+
+    edit_kitchen(env, made)
+    read_viewer(env, made)
+    env.db.query(InvoiceItem).filter(InvoiceItem.invoice_id == made.invoice_id).delete()
+    env.db.query(Invoice).filter(Invoice.id == made.invoice_id).delete()
+    env.db.commit()
+    for read in (read_viewer, read_bundle, read_hub):
+        assert "Edited on the Invoices page" in pdf_text(read(env, made))
+
+
+def test_a_printed_invoice_still_joins_the_one_pdf_of_all(env, made):
+    from app.domains.rebuild import completion_send
+
+    _, files, _ = completion_send.collect(env.db, str(env.project.id), [made.doc_id])
+    assert "Replace cabinets" in pdf_text(completion_send.pdf_bundle(files))

@@ -106,6 +106,9 @@ const RebuildProjectDetail: React.FC = () => {
   const ctlSize = isPhone ? 'middle' : 'small';
 
   const [viewing, setViewing] = useState<Viewing | null>(null);
+  // A document's PDF keeps its URL when it changes, so the frame is told to load it again
+  const [frameLoad, setFrameLoad] = useState(0);
+  const reloadFrame = () => setFrameLoad(n => n + 1);
   const [docGeneratorOpen, setDocGeneratorOpen] = useState(false);
   const [photoToPdfOpen, setPhotoToPdfOpen] = useState(false);
   const [invoiceOpen, setInvoiceOpen] = useState(false);
@@ -157,6 +160,15 @@ const RebuildProjectDetail: React.FC = () => {
     ? supplements.flatMap(s => s.bid_items || []).find(i => i.id === viewing.id) || null
     : null;
   const viewedBidSupplement = viewedBid ? supplements.find(s => s.id === viewedBid.supplement_id) || null : null;
+
+  // Back from editing the invoice in another tab: its PDF is read again, as the invoice is now
+  const viewedInvoiceId = viewedDoc?.invoice_id;
+  useEffect(() => {
+    if (!viewedInvoiceId) return undefined;
+    const onVisible = () => { if (document.visibilityState === 'visible') reloadFrame(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [viewedInvoiceId]);
 
   // A bid item printed from our own estimate needs the login, so it loads as a blob, not a URL in the frame
   const viewedBidPdfPath = viewedBid && !viewedBid.custom_document_file_id ? linkedEstimatePdfPath(viewedBid) : null;
@@ -210,8 +222,12 @@ const RebuildProjectDetail: React.FC = () => {
   };
 
   const viewDoc = (doc: RebuildCompletionDoc) => {
-    if (isPhone) openPdf(completionDocPdfUrl(doc));
-    else setViewing({ kind: 'doc', id: doc.id });
+    if (isPhone) {
+      openPdf(completionDocPdfUrl(doc));
+      return;
+    }
+    setViewing({ kind: 'doc', id: doc.id });
+    reloadFrame();
   };
 
   /** Phones: our own estimate's PDF needs the login, so the tab opens first and gets the PDF once it's in */
@@ -319,13 +335,14 @@ const RebuildProjectDetail: React.FC = () => {
   // Completion documents
   // ------------------------------------------------------------------
 
-  // An invoice made from the estimate: print it again as edited on the Invoices page
+  // An invoice made from the estimate prints again by itself once it's edited; this does it regardless
   const refreshInvoice = async (doc: RebuildCompletionDoc) => {
     if (!project) return;
     try {
       await rebuildService.refreshInvoicePdf(project.id, doc.id);
       message.success('Invoice PDF printed again');
       refresh();
+      reloadFrame();
     } catch (err: any) {
       message.error(err?.response?.data?.detail || 'Could not print the invoice again');
     }
@@ -691,7 +708,7 @@ const RebuildProjectDetail: React.FC = () => {
           ) : url ? (
             <>
               <span className="rb-viewer-wait" aria-hidden="true">Loading PDF…</span>
-              <iframe key={url} src={url} title={title} />
+              <iframe key={`${url}#${frameLoad}`} src={url} title={title} />
             </>
           ) : viewedDoc ? (
             <div className="rb-viewer-empty"><p>This document has no file attached.</p></div>

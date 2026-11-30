@@ -18,9 +18,15 @@ completion paperwork (owner, 2026-11-25).
   - The invoice is dated the day the work was completed, due two weeks later.
 
 The invoice is a real one (Invoices), issued by the claim's reconstruction
-company; its PDF is kept as the project's Invoice completion document.
+company; its PDF is kept as the project's Invoice completion document. That
+document is always the invoice as it is now: whatever reads it (the project's
+viewer, its downloads and emails, the client's Document Hub) goes through
+current_invoice_pdf, which prints the invoice again once it has changed
+(owner, 2026-11-30).
 """
 
+import copy
+import hashlib
 import logging
 import re
 import textwrap
@@ -257,33 +263,53 @@ def _issuing_company_id(db, project) -> Optional[str]:
     return None
 
 
-def render_invoice_pdf(db, invoice_id: str) -> bytes:
-    """The invoice's PDF as the Invoices page prints it"""
-    import os
-    import tempfile
-
+def _pdf_service():
     from app.common.services.pdf_service import get_pdf_service
-    from app.domains.invoice.pdf_data import invoice_pdf_data
-    from app.domains.invoice.repository import get_invoice_repository
 
-    invoice = get_invoice_repository(db).get_with_items(str(invoice_id))
-    if not invoice:
-        raise LookupError("Invoice not found")
     service = get_pdf_service()
     if not service:
         raise RuntimeError("PDF service not available")
+    return service
+
+
+def _print_mark(pdf_data: Dict[str, Any]) -> bytes:
+    """What a printed invoice's PDF ends with: a comment (PDF viewers skip it)
+    naming what it was printed from, so a stored PDF tells whether printing
+    the invoice now would come out the same. It is made from the invoice's
+    HTML, so a change to the company or the template counts too."""
+    # A copy: rendering fills in defaults
+    html = _pdf_service().generate_invoice_html(copy.deepcopy(pdf_data))
+    return b"\n%invoice-print:" + hashlib.sha256(html.encode("utf-8")).hexdigest().encode("ascii") + b"\n"
+
+
+def _print_invoice(pdf_data: Dict[str, Any], mark: bytes) -> bytes:
+    import os
+    import tempfile
+
     fd, path = tempfile.mkstemp(suffix=".pdf", prefix="rebuild_invoice_")
     os.close(fd)
     try:
-        out = service.generate_invoice_pdf(invoice_pdf_data(invoice), path)
+        out = _pdf_service().generate_invoice_pdf(copy.deepcopy(pdf_data), path)
         with open(out, "rb") as f:
-            return f.read()
+            return f.read() + mark
     finally:
         for p in {path}:
             try:
                 os.unlink(p)
             except OSError:
                 pass
+
+
+def render_invoice_pdf(db, invoice_id: str) -> bytes:
+    """The invoice's PDF as the Invoices page prints it"""
+    from app.domains.invoice.pdf_data import invoice_pdf_data
+    from app.domains.invoice.repository import get_invoice_repository
+
+    invoice = get_invoice_repository(db).get_with_items(str(invoice_id))
+    if not invoice:
+        raise LookupError("Invoice not found")
+    pdf_data = invoice_pdf_data(invoice)
+    return _print_invoice(pdf_data, _print_mark(pdf_data))
 
 
 def store_invoice_pdf(project_id: str, address: str, invoice_number: str, pdf: bytes) -> Tuple[str, str]:
@@ -298,6 +324,8 @@ def store_invoice_pdf(project_id: str, address: str, invoice_number: str, pdf: b
     info = upload_bytes_to_storage(
         file_bytes=pdf, filename=storage_name, context="rebuild",
         context_id=str(project_id), category="docs",
+        # Printed again, it takes the place of the one before
+        replace=True,
     )
     return info["file_url"], file_name
 
@@ -406,20 +434,81 @@ def create_invoice_from_estimate(db, service, project_id: str, negotiation_id: O
     return doc
 
 
-def refresh_invoice_pdf(db, service, doc) -> None:
-    """Print the document's invoice again, as it is now (edited on the
-    Invoices page), over the document's PDF"""
-    from app.domains.invoice.models import Invoice
+def _keep_invoice_pdf(db, doc, invoice_number: str, pdf: bytes) -> None:
+    """Store the PDF as the document's file, under the invoice's number"""
     from app.domains.rebuild.models import RebuildProject
+    from app.domains.rebuild.service import RebuildService
+
+    project = db.query(RebuildProject).filter(RebuildProject.id == doc.project_id).first()
+    address = RebuildService._photo_pdf_address(db, project)
+    doc.file_url, doc.file_name = store_invoice_pdf(str(project.id), address, invoice_number, pdf)
+    doc.title = f"Invoice {invoice_number}"
+    db.flush()
+
+
+def current_invoice_pdf(doc_id: str) -> Optional[Tuple[bytes, str]]:
+    """(PDF, file name) of the document's invoice as the invoice is now: the
+    stored PDF while it would print the same, else printed again and kept as
+    the document's file. None when the document isn't the PDF of an invoice,
+    or its invoice was deleted: its stored file is then all there is.
+
+    Raises when the invoice can't be printed. Don't fall back on the stored
+    PDF then: it is the invoice from before it was edited."""
+    from app.core.database_factory import get_database
+    from app.domains.invoice.models import Invoice
+    from app.domains.invoice.pdf_data import invoice_pdf_data
+    from app.domains.invoice.repository import get_invoice_repository
+    from app.domains.rebuild.models import RebuildCompletionDoc
+    from app.domains.storage.factory import StorageFactory
+
+    database = get_database()
+    session = database.get_readonly_session()
+    try:
+        doc = session.query(RebuildCompletionDoc).filter(RebuildCompletionDoc.id == str(doc_id)).first()
+        if doc is None or not doc.invoice_id:
+            return None
+        if not session.query(Invoice.id).filter(Invoice.id == str(doc.invoice_id)).first():
+            return None
+        pdf_data = invoice_pdf_data(get_invoice_repository(session).get_with_items(str(doc.invoice_id)))
+        file_url, file_name = doc.file_url, doc.file_name
+    finally:
+        # Storage and printing can take a while; don't sit on a connection meanwhile
+        session.close()
+
+    mark = _print_mark(pdf_data)
+    if file_url:
+        try:
+            stored = StorageFactory.get_instance().download(file_url)
+            if stored.endswith(mark):
+                return stored, file_name or "invoice.pdf"
+        except Exception as e:
+            logger.warning(f"Invoice PDF of rebuild doc {doc_id} could not be read, printing it again: {e}")
+
+    pdf = _print_invoice(pdf_data, mark)
+    session = database.get_session()
+    try:
+        doc = session.query(RebuildCompletionDoc).filter(RebuildCompletionDoc.id == str(doc_id)).first()
+        if doc is not None:
+            _keep_invoice_pdf(session, doc, pdf_data["invoice_number"], pdf)
+            file_name = doc.file_name
+            session.commit()
+            logger.info(f"Rebuild doc {doc_id}: invoice {pdf_data['invoice_number']} printed again as it is now")
+    except Exception as e:
+        # The PDF is right all the same; the next read prints and stores it again
+        session.rollback()
+        logger.warning(f"Invoice PDF of rebuild doc {doc_id} could not be stored: {e}")
+    finally:
+        session.close()
+    return pdf, file_name or "invoice.pdf"
+
+
+def refresh_invoice_pdf(db, doc) -> None:
+    """Print the document's invoice again, as it is now, over the document's PDF"""
+    from app.domains.invoice.models import Invoice
 
     if not doc.invoice_id:
         raise ValueError("This document wasn't made from an invoice")
     invoice = db.query(Invoice).filter(Invoice.id == doc.invoice_id).first()
     if not invoice:
         raise LookupError("Its invoice has been deleted")
-    project = db.query(RebuildProject).filter(RebuildProject.id == doc.project_id).first()
-    address = service._photo_pdf_address(db, project)
-    pdf = render_invoice_pdf(db, str(invoice.id))
-    doc.file_url, doc.file_name = store_invoice_pdf(str(project.id), address, invoice.invoice_number, pdf)
-    doc.title = f"Invoice {invoice.invoice_number}"
-    db.flush()
+    _keep_invoice_pdf(db, doc, invoice.invoice_number, render_invoice_pdf(db, str(invoice.id)))

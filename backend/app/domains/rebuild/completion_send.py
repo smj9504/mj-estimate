@@ -5,7 +5,8 @@ one PDF of them all - or emailed to the public adjuster, the carrier's
 adjuster or anyone else, from one of the company's mailboxes
 (owner, 2026-11-25).
 
-Each document is attached as it is saved; nothing is rendered at send time.
+Each document is attached as it is saved, except an invoice made from the
+estimate: it goes out as the invoice is now (estimate_invoice.current_invoice_pdf).
 Sent, the documents can be marked as sent on the project's checklist.
 """
 
@@ -41,6 +42,12 @@ def doc_file(session, doc) -> Optional[Dict[str, Any]]:
     mime = doc.mime_type or "application/pdf"
     data: Optional[bytes] = None
     try:
+        if doc.invoice_id:
+            from app.domains.rebuild.estimate_invoice import current_invoice_pdf
+
+            current = current_invoice_pdf(str(doc.id))
+            if current:
+                return {"filename": _clean_name(current[1]), "data": current[0], "mime_type": "application/pdf"}
         if doc.file_url:
             if doc.file_url.startswith("/uploads/"):
                 from pathlib import Path

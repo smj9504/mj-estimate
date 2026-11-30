@@ -7,7 +7,8 @@ Each file is named by (source, id):
   reports, letters), follow-up estimate uploads and supplement PDFs.
 - wm_document: a WM job's document (COS, EWA, photo report, sketch, invoice...).
 - contract: a contract's signed PDF, or its filled PDF until it is signed.
-- rebuild_doc: a rebuild project's completion document (COC, invoice...).
+- rebuild_doc: a rebuild project's completion document (COC, invoice...);
+  an invoice made from the estimate reads as the invoice is now.
 
 The hub reads them only through GET /api/clients/{id}/document-files/{source}/{id},
 which takes a login and checks the claim is one the person may see. The older
@@ -355,6 +356,13 @@ def read_hub_file(entry: Dict[str, Any], max_bytes: Optional[int] = None) -> byt
         return data
 
     if kind == "rebuild_doc":
+        from app.domains.rebuild.estimate_invoice import current_invoice_pdf
+
+        current = current_invoice_pdf(entry["id"])
+        if current:
+            if max_bytes is not None:
+                check_size(len(current[0]), max_bytes)
+            return current[0]
         # Generated docs keep a storage path in the default provider;
         # older ones sit under /uploads/
         if not location.startswith("/uploads/"):
