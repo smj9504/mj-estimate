@@ -973,6 +973,18 @@ button.rb-photo-source:focus-visible {
   .rbg-sign-as {
     max-width: none;
   }
+  /* The note over the buttons, which share the row as on other sheets */
+  .rbg-foot {
+    flex: 1 1 auto;
+    flex-wrap: wrap;
+  }
+  .rbg-foot-note {
+    flex-basis: 100%;
+    text-align: start;
+  }
+  .rbg-foot > .ant-btn {
+    flex: 1 1 auto;
+  }
 }
 
 /* Scope of work: drafted from the estimate, edited, then read by the COC */

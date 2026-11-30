@@ -108,17 +108,17 @@ def keep(env, kind='signature', size=(300, 100), name='Pat Homeowner'):
     env.s.commit()
 
 
-def template(env, mappings):
+def template(env, mappings, document_type='certificate_of_completion'):
     row = ContractTemplate(id=uuid.uuid4(), company_id=uuid.uuid4(), name='Certificate of Completion',
-                           document_type='certificate_of_completion', file_url='contracts/coc.pdf',
+                           document_type=document_type, file_url='contracts/coc.pdf',
                            field_mappings=json.dumps(mappings))
     env.s.add(row)
     env.s.commit()
     return row
 
 
-def generate(env, mappings, **data):
-    tmpl = template(env, mappings)
+def generate(env, mappings, template_type='certificate_of_completion', **data):
+    tmpl = template(env, mappings, template_type)
     body = {'template_id': str(tmpl.id), 'doc_type': 'coc', 'title': 'Certificate of Completion', **data}
     return rebuild_api.generate_document(str(env.project.id), body, db=env.s, current_staff=env.staff)
 
@@ -202,3 +202,43 @@ def test_a_signature_drawn_here_works_as_before_and_logs_nothing(env):
     # Initials are only filled from the file
     assert [img.image.size for img in pdf(env).pages[0].images] == [(40, 40)]
     assert activities(env) == []
+
+
+# ---------------------------------------------------------------------------
+# A certificate of completion is never made unsigned
+# ---------------------------------------------------------------------------
+
+def refused_unsigned(env, mappings, **data):
+    with pytest.raises(HTTPException) as err:
+        generate(env, mappings, **data)
+    assert err.value.status_code == 400 and 'must be signed' in err.value.detail
+    assert env.s.query(RebuildCompletionDoc).count() == 0
+    assert 'pdf' not in env.saved
+
+
+@pytest.mark.parametrize('mappings', [[NAME, SIGNATURE, DATE], [NAME]], ids=['signature box', 'no signature box'])
+@pytest.mark.parametrize('image', [None, '', 'data:image/png;base64,'])
+def test_an_unsigned_coc_is_refused(env, mappings, image):
+    keep(env)  # A signature on file isn't used unless it's asked for
+    refused_unsigned(env, mappings, signature_image=image, signature_name='Pat Homeowner')
+
+
+def test_a_certificate_template_saved_as_another_type_still_needs_a_signature(env):
+    refused_unsigned(env, [SIGNATURE], doc_type='other')
+
+
+def test_another_template_saved_as_a_coc_needs_a_signature(env):
+    refused_unsigned(env, [SIGNATURE], template_type='other')
+
+
+def test_a_refused_coc_leaves_the_projects_dates_as_they_were(env):
+    work_end = {**NAME, 'fieldKey': 'project.completion_date'}
+    refused_unsigned(env, [work_end, SIGNATURE], overrides={'project.completion_date': '11/20/2026'})
+    env.s.expire_all()
+    assert env.s.query(RebuildProject).one().actual_completion is None
+
+
+def test_other_documents_can_still_be_made_unsigned(env):
+    doc = generate(env, [NAME, SIGNATURE], template_type='lien_waiver', doc_type='lien_waiver')
+    assert doc['doc_type'] == 'lien_waiver'
+    assert len(pdf(env).pages[0].images) == 0

@@ -583,7 +583,8 @@ class RebuildService:
             session.close()
 
     def generate_document(self, project_id: str, data: Dict[str, Any], staff_id: Any = None) -> Dict[str, Any]:
-        """Generate a filled PDF from contract template with optional signature.
+        """Generate a filled PDF from contract template with optional signature
+        (a certificate of completion must have one).
 
         data = {
             template_id: str,
@@ -643,6 +644,10 @@ class RebuildService:
                 on_file = self._signature_on_file(session, project, mappings, data)
                 signing = on_file['signing']
 
+            doc_type = data.get('doc_type') or self.TEMPLATE_DOC_TYPES.get(template.document_type, 'other')
+            if self._must_be_signed(template, doc_type) and not self._has_image(signing['signature_image']):
+                raise ValueError("A certificate of completion must be signed before its PDF is generated")
+
             filled_pdf_url = self._generate_filled_pdf(
                 project_id, template, mappings, prefill,
                 additional_text=data.get('additional_text'),
@@ -651,7 +656,6 @@ class RebuildService:
 
             # Build file name
             address_short = (project.property_address or 'project').split(',')[0].strip().replace(' ', '_')[:30]
-            doc_type = data.get('doc_type') or self.TEMPLATE_DOC_TYPES.get(template.document_type, 'other')
             file_name = f"{doc_type.upper()}_{address_short}_{datetime.utcnow().strftime('%Y%m%d')}.pdf"
 
             # Create completion doc
@@ -678,6 +682,17 @@ class RebuildService:
             raise
         finally:
             session.close()
+
+    def _must_be_signed(self, template, doc_type: str) -> bool:
+        """A certificate of completion is never made unsigned (owner,
+        2026-11-30): a certificate template saved as another type, or any
+        template saved as a COC, is one too. Other documents may be."""
+        return 'coc' in (doc_type, self.TEMPLATE_DOC_TYPES.get(template.document_type))
+
+    @staticmethod
+    def _has_image(image: Optional[str]) -> bool:
+        """A signature image was sent: a data URL's prefix alone isn't one"""
+        return bool((image or '').split(',', 1)[-1].strip())
 
     def _signature_on_file(self, session, project, mappings: list, data: Dict[str, Any]) -> Dict[str, Any]:
         """The client's signature (and initials) on file, for the client's own

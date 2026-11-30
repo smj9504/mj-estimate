@@ -8,6 +8,9 @@
  * box with it (the user's choice, as on contracts): the person confirms the
  * client allowed it, the server takes the stored image, and the claim's
  * activity log names who did it.
+ *
+ * A certificate of completion can't be generated unsigned (the server refuses
+ * it too); on other documents the signature is optional.
  */
 
 import React, { useEffect, useMemo, useState } from 'react';
@@ -233,9 +236,14 @@ const RebuildDocGenerator: React.FC<Props> = ({ open, project, onClose, onSucces
       ? `It goes in the client's signature box, with today's date in its date box${keptInitials ? ', and the initials in their initials boxes' : ''}.`
       : "It goes in the template's signature box, with today's date in its date box.";
 
-  const footNote = !template ? ''
-    : usingFile ? (authorized ? 'Signed with the signature on file' : 'Confirm the client allowed it')
-      : signature ? 'Signed' : 'Not signed';
+  // Its template or what it's saved as makes it one, as on the server (RebuildService._must_be_signed)
+  const mustBeSigned = docType === 'coc' || template?.doc_type === 'coc';
+  const signingProblem = !template ? null
+    : usingFile ? (authorized ? null : 'Confirm the client allowed it')
+      : mustBeSigned && !signature ? 'Sign it to generate the PDF' : null;
+  const footNote = signingProblem || (!template ? ''
+    : usingFile ? 'Signed with the signature on file'
+      : signature ? 'Signed' : 'Not signed');
 
   const renderBody = () => {
     if (loading) return <Skeleton active paragraph={{ rows: 8 }} />;
@@ -338,7 +346,7 @@ const RebuildDocGenerator: React.FC<Props> = ({ open, project, onClose, onSucces
 
         <section className="rbg-section" aria-labelledby="rbg-sign">
           <h3 className="rbg-head" id="rbg-sign">
-            Signature <span className="rbg-optional">optional</span>
+            Signature <span className="rbg-optional">{mustBeSigned ? 'required' : 'optional'}</span>
             <span className="rbg-head-meta">{signatureWhere}</span>
           </h3>
           {kept && usingFile ? (
@@ -402,14 +410,17 @@ const RebuildDocGenerator: React.FC<Props> = ({ open, project, onClose, onSucces
       {...sheetProps}
       footer={
         <div className="rbg-foot">
-          {!isPhone && <span className="rbg-foot-note">{footNote}</span>}
+          {/* A phone has room only for what Generate is waiting on */}
+          {(!isPhone || signingProblem) && (
+            <span className="rbg-foot-note" role="status">{isPhone ? signingProblem : footNote}</span>
+          )}
           <Button size={size} onClick={handleClose}>Cancel</Button>
           <Button
             size={size}
             type="primary"
             icon={<CheckCircleOutlined />}
             loading={generating}
-            disabled={!template || !title.trim() || (usingFile && !authorized)}
+            disabled={!template || !title.trim() || !!signingProblem}
             onClick={generate}
           >
             Generate PDF
