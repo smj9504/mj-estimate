@@ -5,6 +5,9 @@
  * has a room, each room starts a page of its own.
  */
 
+/** Longer than this is a sentence someone typed, not a room */
+const MAX_ROOM_NAME = 60;
+
 /**
  * The rooms of a scope of work as drafted from the estimate
  * (rebuild/scope_summary.py): blocks apart by a blank line, each the room's
@@ -14,10 +17,15 @@
 export const roomsFromScope = (scope?: string | null): string[] => {
   const rooms: string[] = [];
   for (const block of (scope || '').split(/\n\s*\n/)) {
-    const name = block.split('\n').map(l => l.trim()).find(l => l && !/^[-•*[]/.test(l));
-    if (!name || name.length > 60) continue;
+    const lines = block.split('\n').map(l => l.trim()).filter(Boolean);
+    const at = lines.findIndex(l => !/^[-•*[]/.test(l));
+    if (at < 0) continue;
     // "Family Room, Hallway/Living Room": rooms that share a scope are one block
-    for (const room of name.split(/\s*,\s*/)) {
+    const names = lines[at].split(/\s*,\s*/);
+    // Many rooms make a long line; one with no work under it is a typed sentence
+    if (lines[at].length > MAX_ROOM_NAME && at === lines.length - 1) continue;
+    if (names.some(n => n.length > MAX_ROOM_NAME)) continue;
+    for (const room of names) {
       if (room && !rooms.some(r => sameRoom(r, room))) rooms.push(room);
     }
   }

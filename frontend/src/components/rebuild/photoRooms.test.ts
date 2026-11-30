@@ -30,6 +30,19 @@ describe('roomsFromScope', () => {
     ].join('\n');
     expect(roomsFromScope(scope)).toEqual(['Kitchen', 'Family Room', 'Hallway/Living Room', 'Basement Living Space']);
   });
+  it('reads every room of a long line of them', () => {
+    const rooms = ['Left Middle Bedroom Two', 'Left Middle Bedroom', 'Hallway', 'Right Middle Bedroom'];
+    expect(rooms.join(', ').length).toBeGreaterThan(60);
+    expect(roomsFromScope(`[Level 2]\n${rooms.join(', ')}\nReplace vinyl floor`)).toEqual(rooms);
+    expect(roomsFromScope(`${rooms.join(', ')}\n- Flooring: Replace vinyl floor`)).toEqual(rooms);
+  });
+  it('does not take a typed sentence for rooms', () => {
+    expect(roomsFromScope('Replace the drywall in the living room, paint the walls, and put the furniture back'))
+      .toEqual([]);
+    expect(roomsFromScope(
+      'Replace the water damaged drywall and insulation throughout the basement, paint\nAll work to code',
+    )).toEqual([]);
+  });
   it('is empty without a scope', () => {
     expect(roomsFromScope(null)).toEqual([]);
     expect(roomsFromScope('')).toEqual([]);
