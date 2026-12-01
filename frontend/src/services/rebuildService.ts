@@ -17,6 +17,7 @@ import type {
 } from '../types/rebuild';
 
 const BASE = '/api/rebuild';
+const PHOTOS_TO_PDF_TIMEOUT_MS = 10 * 60 * 1000;
 
 export const rebuildService = {
   // Contractors
@@ -169,6 +170,11 @@ export const rebuildService = {
   async photosToPdf(projectId: string, formData: FormData): Promise<RebuildCompletionDoc> {
     const { data } = await api.post(`${BASE}/projects/${projectId}/photos-to-pdf`, formData, {
       headers: { 'Content-Type': 'multipart/form-data' },
+      // A hundred photos take minutes, and the server carries on after the
+      // browser gives up (30s by default)
+      timeout: PHOTOS_TO_PDF_TIMEOUT_MS,
+      // Its retry button would send the same build again; the dialog says what happened
+      suppressErrorNotification: true,
     });
     return data;
   },

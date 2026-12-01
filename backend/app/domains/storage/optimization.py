@@ -7,10 +7,18 @@ import io
 import hashlib
 import gzip
 import logging
+import threading
 from typing import BinaryIO, Optional, Tuple, Dict, Any
 from PIL import Image, ImageOps
 
+from app.common.services.document_resources import require_memory
+
 logger = logging.getLogger(__name__)
+
+# Decoding a phone photo takes tens to hundreds of MB while it lasts, and the
+# server has 512MB in all, so photos that arrive together take turns. Whatever
+# holds this never waits on the event loop.
+PHOTO_DECODE_LOCK = threading.Lock()
 
 try:
     # Teaches Pillow to open iPhone HEIC/HEIF photos
@@ -21,16 +29,38 @@ except ImportError:
     logger.warning("pillow-heif not installed: HEIC photos can't be opened")
 
 
+def draft_to_fit(img: Image.Image, max_size: Tuple[int, int]) -> None:
+    """Have a JPEG decode at about the size it is going to be shrunk to.
+
+    draft() only reduces while both sides stay at least the box it is given, so
+    the box keeps the photo's proportions: a square one decodes a 4:3 photo at
+    its full size. Other formats always decode in full.
+    """
+    scale = min(max_size[0] / img.width, max_size[1] / img.height)
+    if scale < 1:
+        img.draft('RGB', (int(img.width * scale), int(img.height * scale)))
+
+
+def require_decode_memory(img: Image.Image) -> None:
+    """Refuse a photo this server can't decode, rather than have it killed for
+    trying. Call before anything reads the pixels, and after draft_to_fit."""
+    # 4 bytes a pixel in Pillow, 3 more in libheif's own copy of a HEIC, and
+    # about 1.5 for what it decodes into
+    require_memory(img.width * img.height * 9)
+
+
 def heic_to_jpeg(data: bytes, quality: int = 90) -> bytes:
     """A photo browsers can show, from an iPhone HEIC. Chrome and Windows can't decode
     HEIC. Keeps the camera's date and wide-gamut colors, and the decoder has already
     turned the picture upright, so its EXIF no longer says to rotate it."""
-    with Image.open(io.BytesIO(data)) as img:
+    with PHOTO_DECODE_LOCK, Image.open(io.BytesIO(data)) as img:
+        require_decode_memory(img)
         exif = img.getexif()
         exif.pop(0x0112, None)
         icc_profile = img.info.get('icc_profile')
         output = io.BytesIO()
-        img.convert('RGB').save(
+        # convert() copies the whole picture even when it's RGB already
+        (img if img.mode == 'RGB' else img.convert('RGB')).save(
             output,
             format='JPEG',
             quality=quality,
@@ -105,56 +135,56 @@ class ImageOptimizer:
             # A 12MP phone photo can otherwise decode to ~140MB in memory
             # before thumbnail() ever runs - this avoids that peak on a
             # memory-constrained single-worker server.
-            if img.format == 'JPEG':
-                img.draft('RGB', max_size)
+            with PHOTO_DECODE_LOCK:
+                draft_to_fit(img, max_size)
 
-            # Kept before anything drops it: without it an iPhone's wide-gamut
-            # (Display P3) colors come out dull
-            icc_profile = img.info.get('icc_profile')
+                # Kept before anything drops it: without it an iPhone's wide-gamut
+                # (Display P3) colors come out dull
+                icc_profile = img.info.get('icc_profile')
 
-            # Handle EXIF orientation, mirrored ones (a front camera) included
-            try:
-                img = ImageOps.exif_transpose(img)
-            except Exception as e:
-                logger.warning(f"EXIF orientation handling failed: {e}")
+                # Handle EXIF orientation, mirrored ones (a front camera) included
+                try:
+                    img = ImageOps.exif_transpose(img)
+                except Exception as e:
+                    logger.warning(f"EXIF orientation handling failed: {e}")
 
-            # Convert RGBA to RGB if necessary
-            if img.mode in ('RGBA', 'LA', 'P'):
-                background = Image.new('RGB', img.size, (255, 255, 255))
-                if img.mode == 'P':
-                    img = img.convert('RGBA')
-                background.paste(img, mask=img.split()[-1] if img.mode == 'RGBA' else None)
-                img = background
+                # Convert RGBA to RGB if necessary
+                if img.mode in ('RGBA', 'LA', 'P'):
+                    background = Image.new('RGB', img.size, (255, 255, 255))
+                    if img.mode == 'P':
+                        img = img.convert('RGBA')
+                    background.paste(img, mask=img.split()[-1] if img.mode == 'RGBA' else None)
+                    img = background
 
-            # Resize if necessary
-            if img.size[0] > max_size[0] or img.size[1] > max_size[1]:
-                img.thumbnail(max_size, Image.Resampling.LANCZOS)
-                logger.info(f"Resized image from {original_width}x{original_height} to {img.size[0]}x{img.size[1]}")
+                # Resize if necessary
+                if img.size[0] > max_size[0] or img.size[1] > max_size[1]:
+                    img.thumbnail(max_size, Image.Resampling.LANCZOS)
+                    logger.info(f"Resized image from {original_width}x{original_height} to {img.size[0]}x{img.size[1]}")
 
-            # Save optimized image
-            output = io.BytesIO()
-            save_kwargs = {
-                'format': format,
-                'quality': quality,
-                'optimize': True
-            }
+                # Save optimized image
+                output = io.BytesIO()
+                save_kwargs = {
+                    'format': format,
+                    'quality': quality,
+                    'optimize': True
+                }
 
-            # Format-specific options
-            if format == 'WebP':
-                # libwebp's default; 6 is 2-3x slower for ~1% smaller files
-                save_kwargs['method'] = 4
-            elif format == 'JPEG':
-                save_kwargs['progressive'] = True
+                # Format-specific options
+                if format == 'WebP':
+                    # libwebp's default; 6 is 2-3x slower for ~1% smaller files
+                    save_kwargs['method'] = 4
+                elif format == 'JPEG':
+                    save_kwargs['progressive'] = True
 
-            # Preserve EXIF if requested
-            if preserve_exif and hasattr(img, 'info') and 'exif' in img.info:
-                save_kwargs['exif'] = img.info['exif']
+                # Preserve EXIF if requested
+                if preserve_exif and hasattr(img, 'info') and 'exif' in img.info:
+                    save_kwargs['exif'] = img.info['exif']
 
-            if icc_profile:
-                save_kwargs['icc_profile'] = icc_profile
+                if icc_profile:
+                    save_kwargs['icc_profile'] = icc_profile
 
-            img.save(output, **save_kwargs)
-            output.seek(0)
+                img.save(output, **save_kwargs)
+                output.seek(0)
 
             # Calculate compression ratio
             optimized_size = len(output.getvalue())

@@ -3,9 +3,11 @@ Rebuild domain service.
 """
 
 import base64
+import os
 import re
 import json
 import logging
+import tempfile
 import uuid
 from datetime import datetime, timezone
 from io import BytesIO
@@ -13,6 +15,8 @@ from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
 from reportlab.lib.utils import ImageReader
+
+from app.common.services.document_resources import DiskPDFWriter, DocumentResourceError, document_job
 
 logger = logging.getLogger(__name__)
 
@@ -832,21 +836,23 @@ class RebuildService:
         it (EXIF orientation), then turned by the person's rotation"""
         from PIL import Image, ImageOps
 
-        try:
-            # iPhone HEIC uploads
-            from pillow_heif import register_heif_opener
-            register_heif_opener()
-        except ImportError:  # pragma: no cover
-            pass
+        # Importing it is also what lets Pillow open an iPhone's HEIC
+        from app.domains.storage.optimization import (
+            PHOTO_DECODE_LOCK, draft_to_fit, require_decode_memory,
+        )
 
-        with Image.open(BytesIO(photo_bytes)) as opened:
-            opened.draft('RGB', (cls.PDF_PHOTO_PX, cls.PDF_PHOTO_PX))  # JPEG: decode at a smaller scale
+        box = (cls.PDF_PHOTO_PX, cls.PDF_PHOTO_PX)
+        with PHOTO_DECODE_LOCK, Image.open(BytesIO(photo_bytes)) as opened:
+            opened.getexif()  # Read now: thumbnail() keeps the orientation
+            draft_to_fit(opened, box)
+            require_decode_memory(opened)
+            # Shrunk before anything below makes a copy of it
+            opened.thumbnail(box)
             img = ImageOps.exif_transpose(opened)
             if rotation:
                 img = img.rotate(-rotation, expand=True)  # PIL turns counter-clockwise
             if img.mode != 'RGB':
                 img = img.convert('RGB')
-            img.thumbnail((cls.PDF_PHOTO_PX, cls.PDF_PHOTO_PX))
             out = BytesIO()
             img.save(out, format='JPEG', quality=cls.PDF_PHOTO_QUALITY, optimize=True)
             size = img.size
@@ -893,20 +899,29 @@ class RebuildService:
             labels.append(' - '.join(parts))
         return labels
 
+    @document_job
     def photos_to_pdf(self, project_id: str, pages: list, rotations: Dict[int, int],
                       doc_type: str, title: str) -> Dict[str, Any]:
         """Photos as a letter-size PDF, saved as a completion doc: completion
         photos two to a page, any other kind one. Each page carries the
         property's address at the top, and the file is named by it.
 
+        One at a time with the app's other document work (document_job), and
+        each page goes to disk as it is made. A whole PDF in memory, with a
+        second one started while the first was still going, took the server
+        down.
+
         pages: (name, load) or (name, load, room, caption) per photo in order;
-            load() returns the photo's bytes. Each is loaded when it is drawn,
-            so one photo is in memory at a time. Photos with a room are laid
-            out room by room (photo_pdf_layout): each room starts a page under
-            its name, and every photo is labelled under it (photo_labels).
+            load() returns the photo's bytes. Each is loaded when its page is
+            drawn, so one page's photos are in memory at a time, and without
+            the caller's database session, which shouldn't be held that long.
+            Photos with a room are laid out room by room (photo_pdf_layout):
+            each room starts a page under its name, and every photo is
+            labelled under it (photo_labels).
         rotations: {photo index: degrees clockwise} e.g. {0: 90, 2: 180}
         """
         session = self._s()
+        pdf_path = None
         try:
             from reportlab.lib.colors import HexColor
             from reportlab.lib.pagesizes import letter
@@ -937,10 +952,13 @@ class RebuildService:
             address = self._photo_pdf_address(session, project)
             per_page = self.PHOTOS_PER_PAGE.get(doc_type, 1)
             layout = self.photo_pdf_layout(rooms, per_page)
+            # Reading the photos can take minutes: give the connection back
+            # until there is a document to save
+            session.close()
 
-            pdf_buffer = BytesIO()
-            c = rl_canvas.Canvas(pdf_buffer, pagesize=letter)
-            c.setTitle(' - '.join(p for p in (address, title) if p))
+            handle, pdf_path = tempfile.mkstemp(suffix='.pdf')
+            os.close(handle)
+            writer = DiskPDFWriter(pdf_path)
             page_w, page_h = letter
             margin = 36  # 0.5 inch
             top = page_h - 66  # under the header's rule
@@ -960,8 +978,10 @@ class RebuildService:
                 return text.rstrip() + '…'
 
             for page_no, page in enumerate(layout, start=1):
-                if page_no > 1:
-                    c.showPage()
+                page_buffer = BytesIO()
+                c = rl_canvas.Canvas(page_buffer, pagesize=letter)
+                c.setTitle(' - '.join(p for p in (address, title) if p))
+                images = []
                 self._photo_page_frame(c, address, title, page_no, len(layout))
                 if grouped and page['room']:
                     heading = page['room'] + (' (continued)' if page['continued'] else '')
@@ -974,6 +994,8 @@ class RebuildService:
                     load = pages[idx][1]
                     try:
                         jpeg, (img_w, img_h) = self._photo_page_jpeg(load(), rotations.get(idx, 0))
+                    except DocumentResourceError:
+                        raise  # Short of memory right now, not a bad photo
                     except Exception as e:
                         logger.warning(f"Photo {idx + 1} ({name}) for project {project_id} could not be read: {e}")
                         raise ValueError(f"Photo {idx + 1} ({name}) could not be read")
@@ -987,18 +1009,20 @@ class RebuildService:
                     draw_h = img_h * ratio
                     slot_bottom = photos_top - (slot + 1) * slot_h - slot * gap
                     img_y = slot_bottom + label_h + (image_h - draw_h) / 2
-                    c.drawImage(ImageReader(jpeg), (page_w - draw_w) / 2, img_y, width=draw_w, height=draw_h)
+                    img_x = (page_w - draw_w) / 2
+                    img_top = page_h - img_y - draw_h
+                    images.append(((img_x, img_top, img_x + draw_w, img_top + draw_h), jpeg.getvalue()))
                     if labels[idx]:
                         c.setFillColor(HexColor('#374151'))
                         c.setFont('Helvetica', 9)
                         c.drawCentredString(page_w / 2, img_y - 12, fit(labels[idx], 'Helvetica', 9, slot_w))
 
-            c.save()
-            pdf_bytes = pdf_buffer.getvalue()
-            del pdf_buffer
+                c.save()
+                page_buffer.seek(0)
+                writer.append(page_buffer, images)
 
             # Upload to cloud storage
-            from app.common.utils.storage_helpers import upload_bytes_to_storage
+            from app.common.utils.storage_helpers import upload_path_to_storage
 
             file_name = self._photo_pdf_file_name(address, title)
             # Cloud metadata takes ASCII only; the doc keeps the name as typed
@@ -1006,8 +1030,8 @@ class RebuildService:
                 *(t.encode('ascii', 'ignore').decode('ascii') for t in (address, title)))
             file_id = str(uuid.uuid4())
 
-            storage_info = upload_bytes_to_storage(
-                file_bytes=pdf_bytes,
+            storage_info = upload_path_to_storage(
+                pdf_path,
                 filename=storage_name,
                 context="rebuild",
                 context_id=str(project_id),
@@ -1034,6 +1058,8 @@ class RebuildService:
             raise
         finally:
             session.close()
+            if pdf_path:
+                Path(pdf_path).unlink(missing_ok=True)
 
     # ============================================================
     # Document Generation Helpers

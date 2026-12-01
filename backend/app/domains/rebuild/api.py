@@ -5,10 +5,12 @@ Rebuild domain API endpoints.
 import json
 import logging
 import uuid
+from types import SimpleNamespace
 from typing import Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, UploadFile, File, Form
 
+from app.common.services.document_resources import DocumentResourceError
 from app.core.database_factory import get_db_session as get_db
 from app.domains.auth.company_scope import (
     claim_condition,
@@ -509,20 +511,26 @@ def _upload_loader(upload: UploadFile):
 def _wm_photo_loader(photo):
     """A WM job photo's stored copy (storage keeps up to 1920px); a CompanyCam
     photo never copied there comes from CompanyCam's own URLs"""
+    # Read off the row here: load() runs after the session is let go
+    stored = {
+        'file_path': photo.file_path,
+        'storage_file_id': photo.storage_file_id,
+        'storage_provider': photo.storage_provider,
+    }
+    urls = (photo.file_path, photo.storage_web_url)
+
     def load() -> bytes:
         from app.domains.water_mitigation.api import _stored_photo_bytes
 
         try:
-            return _stored_photo_bytes({
-                'file_path': photo.file_path,
-                'storage_file_id': photo.storage_file_id,
-                'storage_provider': photo.storage_provider,
-            })
+            return _stored_photo_bytes(stored)
+        except DocumentResourceError:
+            raise  # Never settle for the 400px copy because memory is short
         except Exception:
             import httpx
 
             # The original first; the web size (400px) only as a last resort
-            for url in (photo.file_path, photo.storage_web_url):
+            for url in urls:
                 if url and url.startswith('http'):
                     resp = httpx.get(url, timeout=20, follow_redirects=True)
                     if resp.status_code == 200 and resp.content:
@@ -532,12 +540,15 @@ def _wm_photo_loader(photo):
 
 
 def _claim_file_loader(record):
+    # Read off the row here: load() runs after the session is let go
+    stored = SimpleNamespace(url=record.url, storage_provider=record.storage_provider)
+
     def load() -> bytes:
         from app.domains.pack_calculation.packing_photos import _stored_file_bytes
 
-        data = _stored_file_bytes(record)
+        data = _stored_file_bytes(stored)
         if not data:
-            raise FileNotFoundError(record.url)
+            raise FileNotFoundError(stored.url)
         return data
     return load
 
@@ -666,8 +677,13 @@ def photos_to_pdf(
             ),
         )
 
+    # Everything needed has been read, and the build can take minutes: give the
+    # connection back
+    db.commit()
     try:
         return _get_service().photos_to_pdf(project_id, page_list, rotation_map, doc_type, title)
+    except DocumentResourceError as e:
+        raise HTTPException(status_code=503, detail=str(e), headers={"Retry-After": "10"})
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:

@@ -28,6 +28,7 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { rebuildService } from '../../services/rebuildService';
 import { fileService } from '../../services/fileService';
+import { compressIfNeeded } from '../../utils/imageCompressor';
 import { useSheetModal } from '../common/ui';
 import RebuildClaimPhotoPicker, { type ClaimPhotoPick } from './RebuildClaimPhotoPicker';
 import RoomSelect from './RoomSelect';
@@ -142,7 +143,10 @@ const RebuildPhotoToPdf: React.FC<Props> = ({ open, project, onClose, onSuccess 
       for (let item = queue.shift(); item; item = queue.shift()) {
         const { key, file } = item;
         try {
-          const [stored] = await fileService.uploadFiles([file], 'claim', project.claim_id, CLIENT_PHOTO_CATEGORY);
+          // Shrunk here: decoding full-size photos is what runs the server out of memory
+          const [stored] = await fileService.uploadFiles(
+            [await compressIfNeeded(file)], 'claim', project.claim_id, CLIENT_PHOTO_CATEGORY,
+          );
           saved++;
           setPhotos(prev => prev.map(p => {
             if (p.key !== key) return p;
@@ -276,20 +280,21 @@ const RebuildPhotoToPdf: React.FC<Props> = ({ open, project, onClose, onSuccess 
       const pages: Array<({ upload: number } | { source: string; id: string }) & { room?: string; caption?: string }> = [];
       const rotations: Record<number, number> = {};
       let uploads = 0;
-      ordered.forEach((p, idx) => {
+      for (const [idx, p] of ordered.entries()) {
         // Only completion photos print a room and a caption
         const labels = byRoom ? {
           ...(p.room ? { room: p.room } : {}),
           ...(p.caption.trim() ? { caption: p.caption.trim() } : {}),
         } : {};
         if (p.kind === 'upload') {
-          formData.append('photos', p.file);
+          // One at a time: each is decoded whole to be shrunk
+          formData.append('photos', await compressIfNeeded(p.file));
           pages.push({ upload: uploads++, ...labels });
         } else {
           pages.push({ source: p.source, id: p.id, ...labels });
         }
         if (p.rotation !== 0) rotations[idx] = p.rotation;
-      });
+      }
       formData.append('pages', JSON.stringify(pages));
       formData.append('rotations', JSON.stringify(rotations));
       formData.append('doc_type', docType);
@@ -300,7 +305,12 @@ const RebuildPhotoToPdf: React.FC<Props> = ({ open, project, onClose, onSuccess 
       onSuccess(result);
       handleClose();
     } catch (err: any) {
-      message.error(err?.response?.data?.detail || 'Failed to create PDF');
+      message.error(
+        err?.response?.data?.detail || (err?.request && !err.response
+          ? 'No answer from the server. It may still finish this PDF, so check the completion documents before generating it again.'
+          : 'Failed to create PDF'),
+        8,
+      );
     } finally {
       setGenerating(false);
     }

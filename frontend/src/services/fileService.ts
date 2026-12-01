@@ -1,6 +1,8 @@
 import api from './api';
 import { VIDEO_UPLOAD_TIMEOUT_MS, isVideoUpload } from '../components/common/FileGallery/videoFiles';
 
+const FILE_UPLOAD_TIMEOUT_MS = 2 * 60 * 1000;
+
 export interface FileItem {
   id: string;
   filename: string;
@@ -55,8 +57,9 @@ export const fileService = {
       headers: {
         'Content-Type': 'multipart/form-data',
       },
-      // A video can run to a GB; the global default is 30s
-      ...(files.some(isVideoUpload) ? { timeout: VIDEO_UPLOAD_TIMEOUT_MS } : {}),
+      // A video can run to a GB, and the server converts iPhone (HEIC) photos one
+      // at a time; the global default is 30s
+      timeout: files.some(isVideoUpload) ? VIDEO_UPLOAD_TIMEOUT_MS : FILE_UPLOAD_TIMEOUT_MS,
     });
 
     return response.data.data;

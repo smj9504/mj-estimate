@@ -141,10 +141,15 @@ class DiskPDFWriter:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.started = False
 
-    def append(self, page_buffer):
+    def append(self, page_buffer, images=()):
+        """images: (rect, JPEG bytes) to draw on the page, each rect in points
+        from its top left corner. A JPEG goes in byte for byte, where ReportLab
+        would write it out as text, a quarter larger."""
         import fitz as pymupdf
         require_memory(32 * MIB)
         with pymupdf.open(stream=page_buffer, filetype='pdf') as page:
+            for rect, jpeg in images:
+                page[0].insert_image(rect, stream=jpeg)
             if not self.started:
                 page.save(str(self.path))
                 self.started = True

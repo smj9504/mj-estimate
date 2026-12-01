@@ -3,6 +3,7 @@ jobs' photos and its own photo files), on in-memory SQLite and local files."""
 import json
 import sqlite3
 import sys
+import threading
 import uuid
 from io import BytesIO
 from pathlib import Path
@@ -20,12 +21,14 @@ from starlette.datastructures import UploadFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import app.main  # noqa: F401  registers every model
+from app.common.services import document_resources
 from app.domains.client.models import Claim, Client
 from app.domains.company.models import Company
 from app.domains.file.models import File as FileRecord
 from app.domains.rebuild import api as rebuild_api
 from app.domains.rebuild.models import RebuildCompletionDoc, RebuildContractor, RebuildProject
 from app.domains.rebuild.service import RebuildService
+from app.domains.storage import optimization
 from app.domains.water_mitigation.models import WaterMitigationJob, WMPhoto
 
 
@@ -52,11 +55,12 @@ def db(monkeypatch, tmp_path):
 
     saved = {}
 
-    def fake_upload(file_bytes, filename, **kw):
-        saved['pdf'] = file_bytes
+    def fake_upload(path, filename, **kw):
+        saved['path'] = Path(path)
+        saved['pdf'] = Path(path).read_bytes()
         saved['filename'] = filename
         return {'file_url': f'local/{filename}', 'file_path': filename}
-    monkeypatch.setattr('app.common.utils.storage_helpers.upload_bytes_to_storage', fake_upload)
+    monkeypatch.setattr('app.common.utils.storage_helpers.upload_path_to_storage', fake_upload)
 
     s = make()
     s.saved = saved
@@ -263,6 +267,196 @@ def test_a_phone_photo_comes_out_upright_and_then_turned_as_asked():
 def test_a_large_photo_is_shrunk_for_its_page():
     _, size = RebuildService._photo_page_jpeg(jpeg((4000, 3000)), 0)
     assert max(size) == RebuildService.PDF_PHOTO_PX
+
+
+# ---------------------------------------------------------------------------
+# On a server with 512MB: one build at a time, a page at a time
+# ---------------------------------------------------------------------------
+
+def test_a_second_build_is_refused_while_one_is_going(db, monkeypatch):
+    """The browser gave up on a long build and it was started again: both at
+    once took the server down"""
+    project, claim = make_project(db)
+    done = add_claim_file(db, claim.id)
+    project_id, page = str(project.id), {'source': 'claim', 'id': done.id}
+    real = Path(done.url).read_bytes()
+    second = {}
+
+    def start_again():
+        try:
+            rebuild_api._get_service().photos_to_pdf(
+                project_id, [('p.jpg', lambda: real)], {}, 'completion_photo', 'Completion Photos')
+        except Exception as e:
+            second['error'] = e
+
+    def read(record):
+        again = threading.Thread(target=start_again)
+        again.start()
+        again.join(10)
+        return real
+    monkeypatch.setattr('app.domains.pack_calculation.packing_photos._stored_file_bytes', read)
+
+    make_pdf(db, project, pages=[page])
+
+    assert isinstance(second['error'], document_resources.DocumentResourceError)
+    assert db.query(RebuildCompletionDoc).count() == 1
+
+
+def test_a_busy_server_answers_503_not_400(db, monkeypatch):
+    project, _ = make_project(db)
+
+    def busy(*a):
+        raise document_resources.DocumentResourceError('Another document or email is being processed.')
+    monkeypatch.setattr(RebuildService, 'photos_to_pdf', busy)
+
+    with pytest.raises(HTTPException) as err:
+        make_pdf(db, project, photos=[upload(jpeg((40, 30)))])
+    assert err.value.status_code == 503
+    assert 'Another document' in err.value.detail
+
+
+def test_no_database_session_is_held_while_photos_are_read(db, monkeypatch):
+    project, claim = make_project(db)
+    done = add_claim_file(db, claim.id)
+    real = Path(done.url).read_bytes()
+    sessions, held = [db], []
+    make = rebuild_api._get_service().database.get_session
+
+    def get_session():
+        sessions.append(make())
+        return sessions[-1]
+    database = SimpleNamespace(get_session=get_session, get_readonly_session=get_session)
+    monkeypatch.setattr(rebuild_api, '_get_service', lambda: RebuildService(database=database))
+
+    def read(record):
+        held.extend(s.in_transaction() for s in sessions)
+        return real
+    monkeypatch.setattr('app.domains.pack_calculation.packing_photos._stored_file_bytes', read)
+
+    make_pdf(db, project, pages=[{'source': 'claim', 'id': done.id}])
+
+    assert held == [False, False]  # the request's and the service's
+
+
+def test_short_memory_while_a_photo_is_read_isnt_called_a_bad_photo(db, monkeypatch):
+    project, _ = make_project(db)
+
+    def load():
+        raise document_resources.DocumentResourceError('insufficient memory')
+    with pytest.raises(document_resources.DocumentResourceError):
+        rebuild_api._get_service().photos_to_pdf(
+            str(project.id), [('p.jpg', load)], {}, 'completion_photo', 'Completion Photos')
+
+
+def test_the_photos_go_in_as_the_jpegs_they_are(db):
+    project, _ = make_project(db, property_address='12 Oak St')
+    photo = jpeg((400, 300), 'orange')
+    make_pdf(db, project, photos=[upload(photo)])
+
+    expected = RebuildService._photo_page_jpeg(photo, 0)[0].getvalue()
+    # Not as ReportLab's ASCII85 text, a quarter larger
+    assert expected in db.saved['pdf']
+
+
+def test_a_photo_is_drawn_inside_its_slot_above_its_label(db):
+    import fitz
+    project, _ = make_project(db, property_address='12 Oak St')
+    make_pdf(db, project, photos=[upload(jpeg((400, 300), c)) for c in ('red', 'blue')], pages=[
+        {'upload': 0, 'caption': 'First one'}, {'upload': 1, 'caption': 'Second one'},
+    ])
+    with fitz.open(stream=db.saved['pdf'], filetype='pdf') as pdf:
+        page = pdf[0]
+        boxes = sorted((fitz.Rect(i['bbox']) for i in page.get_image_info()), key=lambda r: r.y0)
+        labels = [page.search_for(t)[0] for t in ('First one', 'Second one')]
+    assert len(boxes) == 2
+    for box, label in zip(boxes, labels):
+        assert box.width / box.height == pytest.approx(4 / 3, abs=0.01)
+        assert (box.x0 + box.x1) / 2 == pytest.approx(306, abs=0.5)  # centred
+        assert box.y1 <= label.y0 + 2 < box.y1 + 20
+    assert 54 < boxes[0].y0 and labels[0].y1 < boxes[1].y0 and labels[1].y1 < 792 - 36
+
+
+def test_the_working_file_is_gone_afterwards_even_when_the_upload_fails(db, monkeypatch):
+    project, _ = make_project(db)
+    make_pdf(db, project, photos=[upload(jpeg((40, 30)))])
+    assert not db.saved['path'].exists()
+
+    def fail(path, **kw):
+        db.saved['path'] = Path(path)
+        assert db.saved['path'].exists()
+        raise RuntimeError('storage is down')
+    monkeypatch.setattr('app.common.utils.storage_helpers.upload_path_to_storage', fail)
+    with pytest.raises(HTTPException) as err:
+        make_pdf(db, project, photos=[upload(jpeg((40, 30)))])
+    assert err.value.status_code == 500
+    assert not db.saved['path'].exists()
+
+
+# ---------------------------------------------------------------------------
+# Decoding photos, here and as they are uploaded
+# ---------------------------------------------------------------------------
+
+@pytest.mark.parametrize('size', [(4032, 3024), (3024, 4032)])
+def test_a_phone_photo_is_decoded_at_a_reduced_scale(size):
+    with Image.open(BytesIO(jpeg(size))) as img:
+        optimization.draft_to_fit(img, (1920, 1920))
+        assert img.size == (size[0] // 2, size[1] // 2)
+
+
+def test_a_photo_that_already_fits_is_not_reduced():
+    with Image.open(BytesIO(jpeg((1600, 1200)))) as img:
+        optimization.draft_to_fit(img, (1920, 1920))
+        assert img.size == (1600, 1200)
+
+
+def test_an_uploaded_phone_photo_still_comes_out_upright_at_full_stored_size():
+    out, info = optimization.ImageOptimizer.optimize(BytesIO(jpeg((4032, 3024), orientation=6)))
+    with Image.open(out) as img:
+        assert img.size == (1440, 1920)
+    assert info['original_dimensions'] == '4032x3024'
+    assert info['optimized_format'] == 'WebP'
+
+
+def heic(size) -> bytes:
+    out = BytesIO()
+    Image.new('RGB', size, 'teal').save(out, format='HEIF')
+    return out.getvalue()
+
+
+def test_photos_are_decoded_one_at_a_time(monkeypatch):
+    class Lock:
+        taken = 0
+
+        def __enter__(self):
+            self.taken += 1
+
+        def __exit__(self, *a):
+            return False
+    lock = Lock()
+    monkeypatch.setattr(optimization, 'PHOTO_DECODE_LOCK', lock)
+
+    optimization.ImageOptimizer.optimize(BytesIO(jpeg((2400, 1800))))
+    assert lock.taken == 1
+    optimization.heic_to_jpeg(heic((640, 480)))
+    assert lock.taken == 2
+    RebuildService._photo_page_jpeg(jpeg((640, 480)), 0)
+    assert lock.taken == 3
+    # Shrunk in the browser already: kept as it is, nothing to wait for
+    optimization.ImageOptimizer.optimize(BytesIO(jpeg((1600, 1200))))
+    assert lock.taken == 3
+
+
+def test_a_heic_too_big_for_the_memory_left_is_refused_before_it_is_decoded(monkeypatch):
+    data = heic((4000, 3000))  # 12MP takes about 103MB, and 48MB is kept free
+    monkeypatch.setattr(document_resources, 'memory_headroom', lambda: 100 * document_resources.MIB)
+    with pytest.raises(document_resources.DocumentResourceError):
+        optimization.heic_to_jpeg(data)
+    with pytest.raises(document_resources.DocumentResourceError):
+        RebuildService._photo_page_jpeg(data, 0)
+
+    monkeypatch.setattr(document_resources, 'memory_headroom', lambda: 200 * document_resources.MIB)
+    with Image.open(BytesIO(optimization.heic_to_jpeg(data))) as img:
+        assert (img.format, img.size) == ('JPEG', (4000, 3000))
 
 
 def test_more_than_the_cap_is_refused(db):

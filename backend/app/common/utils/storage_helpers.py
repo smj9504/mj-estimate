@@ -12,7 +12,8 @@ which breaks on ephemeral hosting (e.g., Render).
 import logging
 import os
 from io import BytesIO
-from typing import Any, Dict, Optional
+from pathlib import Path
+from typing import Any, BinaryIO, Dict, Optional, Union
 
 from app.domains.storage.factory import StorageFactory
 
@@ -56,20 +57,36 @@ def upload_bytes_to_storage(
                       this prefix.
             storage_provider, storage_file_id, file_size
     """
+    return _upload_to_storage(
+        BytesIO(file_bytes), len(file_bytes), filename,
+        context=context, context_id=context_id, category=category,
+        content_type=content_type, replace=replace, optimize=optimize,
+    )
+
+
+def upload_path_to_storage(
+    path: Union[str, Path],
+    filename: str,
+    context: str,
+    context_id: str,
+    category: str = "documents",
+    content_type: str = "application/pdf",
+) -> Dict[str, Any]:
+    """upload_bytes_to_storage for a finished document on disk: sent in pieces,
+    so it is never all in memory, and stored exactly as it is."""
+    with open(path, 'rb') as source:
+        return _upload_to_storage(
+            source, os.path.getsize(path), filename,
+            context=context, context_id=context_id, category=category,
+            content_type=content_type, replace=False, optimize=False,
+        )
+
+
+def _upload_to_storage(file_data: BinaryIO, file_size: int, filename: str, **kwargs) -> Dict[str, Any]:
     storage = StorageFactory.get_instance()
     storage_provider_type = os.getenv("STORAGE_PROVIDER", "local").lower()
 
-    file_stream = BytesIO(file_bytes)
-    upload_result = storage.upload(
-        file_data=file_stream,
-        filename=filename,
-        context=context,
-        context_id=context_id,
-        category=category,
-        content_type=content_type,
-        replace=replace,
-        optimize=optimize,
-    )
+    upload_result = storage.upload(file_data=file_data, filename=filename, **kwargs)
 
     logger.info(
         f"Uploaded {filename} to {storage_provider_type}: "
@@ -81,7 +98,7 @@ def upload_bytes_to_storage(
         "file_url": upload_result.file_url,
         "storage_provider": storage_provider_type,
         "storage_file_id": upload_result.file_id,
-        "file_size": len(file_bytes),
+        "file_size": file_size,
     }
 
 
