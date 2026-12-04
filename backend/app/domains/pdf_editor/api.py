@@ -6,10 +6,12 @@ import logging
 from typing import Optional
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
+from fastapi.responses import FileResponse
 
 from app.domains.auth.dependencies import get_current_user
-from app.domains.pdf_editor.schemas import PDFEditRequest, PDFEditResponse
-from app.domains.pdf_editor.service import PDFEditorService
+from app.domains.pdf_editor.fonts import font_path
+from app.domains.pdf_editor.schemas import PDFEditRequest, PDFEditResponse, ReadTextRequest, ReadTextResponse
+from app.domains.pdf_editor.service import PDFEditorService, read_old_text
 
 router = APIRouter(prefix="/pdf-editor", tags=["PDF Editor"])
 logger = logging.getLogger(__name__)
@@ -47,6 +49,35 @@ def edit_pdf(
         logger.error(f"Error editing PDF: {e}", exc_info=True)
         msg = f"Failed to edit PDF: {str(e)}"
         raise HTTPException(status_code=500, detail=msg)
+
+
+@router.post("/read-text", response_model=ReadTextResponse)
+def read_text(
+    request: ReadTextRequest,
+    current_user: dict = Depends(get_current_user)
+):
+    """Read the old lettering of a text change, so the editor can offer it as
+    the starting text and match its font. The image is the letters alone, black
+    on white."""
+    try:
+        return ReadTextResponse(**read_old_text(request.image, request.lines))
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.get("/fonts/{font_id}")
+def get_font(
+    font_id: str,
+    current_user: dict = Depends(get_current_user)
+):
+    """A bundled font file, for the editor's preview of fonts it doesn't serve itself"""
+    path = font_path(font_id)
+    if path is None or not path.exists():
+        raise HTTPException(status_code=404, detail="Font not found")
+    return FileResponse(
+        path, media_type="font/ttf",
+        headers={"Cache-Control": "private, max-age=604800"},
+    )
 
 
 @router.post("/upload-and-edit")

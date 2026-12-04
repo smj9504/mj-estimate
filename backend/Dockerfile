@@ -33,7 +33,9 @@ ENV MALLOC_MMAP_THRESHOLD_=1048576
 # (ocr_fallback_extractor.py, xactimate_reference_parser.py). Both import
 # pytesseract/pdf2image inside try/except, so without these binaries OCR
 # silently returns empty text instead of raising - the pip packages alone
-# are not enough.
+# are not enough. tesseract-ocr-kor lets the PDF editor read Korean lettering
+# it's asked to change (pdf_editor/service.py read_old_text; English first,
+# Korean only when the English reading looks wrong).
 #
 # fontconfig + the font packages fix "Fontconfig error: Cannot load default
 # config file" in the WeasyPrint PDF path. libpango can rasterize text but
@@ -60,6 +62,7 @@ RUN apt-get update && apt-get install -y \
     gcc \
     ghostscript \
     tesseract-ocr \
+    tesseract-ocr-kor \
     poppler-utils \
     libpango-1.0-0 \
     libpangocairo-1.0-0 \

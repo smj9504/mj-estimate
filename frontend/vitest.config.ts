@@ -43,6 +43,7 @@ export default defineConfig({
       'src/components/client/photo-viewer/**/*.test.ts',
       'src/components/packing-estimate/**/*.test.ts',
       'src/components/cheat-sheet/**/*.test.ts',
+      'src/components/pdf-editor/**/*.test.ts',
       'src/constants/**/*.test.ts',
       'src/utils/**/*.test.ts',
     ],
