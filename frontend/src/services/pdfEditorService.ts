@@ -1,9 +1,10 @@
 import api from './api';
 
 export interface TextEditOperation {
-  operation: 'add' | 'delete' | 'modify' | 'replace';
+  /** 'shape': a shape that is part of the page (a sparkle, a quote sign), moved or taken away */
+  operation: 'add' | 'delete' | 'modify' | 'replace' | 'shape';
   page_number: number;
-  /** Page points from the top left. For 'replace': the area covered over */
+  /** Page points from the top left. For 'replace' and 'shape': the area covered over */
   x: number;
   y: number;
   text?: string;
@@ -33,7 +34,21 @@ export interface TextEditOperation {
   shadow_opacity?: number;
   shadow_color?: string;
 
+  // 'shape' only (the area is covered with `fill_image`, the shape painted out)
+  /** PNG data URL the size of x/y/width/height: the shape alone, transparent around it */
+  element_image?: string;
+  /** Where the shape is drawn again: this far right/down of where it was (points) */
+  element_dx?: number;
+  element_dy?: number;
+
   // Editor-only (never sent to the server)
+  /** 'shape': taken away rather than moved */
+  element_removed?: boolean;
+  /** 'shape': the clicks and boxes that picked it (page points), to add to it later */
+  pick_points?: { x: number; y: number }[];
+  pick_boxes?: { x: number; y: number; width: number; height: number }[];
+  /** 'shape': the picked area, shown while it's selected */
+  outline_image?: string;
   /** Stable id while the edit is pending (its place in the list can change) */
   uid?: string;
   /** Cap height of the old text, in points */
@@ -91,16 +106,29 @@ const EDITOR_ONLY_FIELDS = [
   'matched_font',
   'text_touched',
   'font_touched',
+  'element_removed',
+  'pick_points',
+  'pick_boxes',
+  'outline_image',
 ] as const;
+
+/** A shape that was picked but not moved or taken away yet: nothing to save */
+export function isIdleShape(op: TextEditOperation): boolean {
+  return op.operation === 'shape' && !op.element_removed && !op.element_dx && !op.element_dy;
+}
 
 export const pdfEditorService = {
   // Edit existing PDF
   async editPDF(request: PDFEditRequest): Promise<PDFEditResponse> {
-    const edits = request.edits.map((edit) => {
-      const copy: Record<string, unknown> = { ...edit };
-      EDITOR_ONLY_FIELDS.forEach((key) => delete copy[key]);
-      return copy;
-    });
+    const edits = request.edits
+      .filter((edit) => !isIdleShape(edit))
+      .map((edit) => {
+        const copy: Record<string, unknown> = { ...edit };
+        // a shape taken away is only covered over
+        if (edit.operation === 'shape' && edit.element_removed) delete copy.element_image;
+        EDITOR_ONLY_FIELDS.forEach((key) => delete copy[key]);
+        return copy;
+      });
     const response = await api.post('/api/pdf-editor/edit', { ...request, edits });
     return response.data;
   },

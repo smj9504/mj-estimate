@@ -27,12 +27,14 @@ import {
   FontColorsOutlined,
   FilePdfOutlined,
   FileImageOutlined,
+  SelectOutlined,
 } from '@ant-design/icons';
 import { Document, Page, pdfjs } from 'react-pdf';
-import pdfEditorService, { TextEditOperation } from '../services/pdfEditorService';
+import pdfEditorService, { isIdleShape, TextEditOperation } from '../services/pdfEditorService';
 import fileService from '../services/fileService';
 import ReplaceTextPanel from '../components/pdf-editor/ReplaceTextPanel';
 import { CoverResult, coverText, PxRect, rgbToHex } from '../components/pdf-editor/textCover';
+import { pickShape, ShapePick } from '../components/pdf-editor/pickShape';
 import {
   DEFAULT_REPLACE_FONT,
   EDITOR_FONTS,
@@ -101,10 +103,13 @@ function loadImage(src: string): Promise<HTMLImageElement> {
   });
 }
 
-/** Paint the covers of earlier text changes, so a new one is worked out on the page as it will look */
+/**
+ * Paint the covers of earlier changes, then the shapes moved, so a new change
+ * is worked out on the page as it will look (the server stacks them the same way)
+ */
 async function drawCovers(ctx: CanvasRenderingContext2D, ops: TextEditOperation[], scale: number) {
   for (const op of ops) {
-    if (op.operation !== 'replace' || !op.width || !op.height) continue;
+    if ((op.operation !== 'replace' && op.operation !== 'shape') || !op.width || !op.height) continue;
     if (op.fill === 'image' && op.fill_image) {
       ctx.drawImage(await loadImage(op.fill_image), op.x * scale, op.y * scale, op.width * scale, op.height * scale);
     } else if (op.fill === 'color') {
@@ -112,6 +117,52 @@ async function drawCovers(ctx: CanvasRenderingContext2D, ops: TextEditOperation[
       ctx.fillRect(op.x * scale, op.y * scale, op.width * scale, op.height * scale);
     }
   }
+  for (const op of ops) {
+    if (op.operation !== 'shape' || op.element_removed || !op.element_image || !op.width || !op.height) continue;
+    ctx.drawImage(
+      await loadImage(op.element_image),
+      (op.x + (op.element_dx || 0)) * scale,
+      (op.y + (op.element_dy || 0)) * scale,
+      op.width * scale,
+      op.height * scale,
+    );
+  }
+}
+
+/** RGBA pixels as a PNG data URL */
+function rgbaPng(pixels: Uint8ClampedArray, w: number, h: number): string {
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  canvas.getContext('2d')!.putImageData(new ImageData(pixels, w, h), 0, 0);
+  return canvas.toDataURL('image/png');
+}
+
+/** The picked area as a see-through blue with a solid edge, to show what's selected */
+function outlinePng(pick: ShapePick): string {
+  const w = pick.box.x1 - pick.box.x0;
+  const h = pick.box.y1 - pick.box.y0;
+  const px = new Uint8ClampedArray(w * h * 4);
+  const edge = 2;
+  for (let y = 0; y < h; y++) {
+    for (let x = 0; x < w; x++) {
+      const i = y * w + x;
+      if (!pick.mask[i]) continue;
+      let onEdge = false;
+      for (let dy = -edge; dy <= edge && !onEdge; dy++) {
+        for (let dx = -edge; dx <= edge && !onEdge; dx++) {
+          const nx = x + dx;
+          const ny = y + dy;
+          if (nx < 0 || ny < 0 || nx >= w || ny >= h || !pick.mask[ny * w + nx]) onEdge = true;
+        }
+      }
+      px[i * 4] = 24;
+      px[i * 4 + 1] = 144;
+      px[i * 4 + 2] = 255;
+      px[i * 4 + 3] = onEdge ? 255 : 70;
+    }
+  }
+  return rgbaPng(px, w, h);
 }
 
 function downloadBlob(blob: Blob, name: string) {
@@ -177,8 +228,13 @@ function lettersPng(cover: CoverResult): string | null {
   return out.toDataURL('image/png');
 }
 
-/** Move an edit by dx/dy points; a text change moves its new text, never its cover */
+/** Move an edit by dx/dy points; a text change moves its new text and a shape the shape, never their covers */
 function moveEdit(op: TextEditOperation, dx: number, dy: number): TextEditOperation {
+  if (op.operation === 'shape') {
+    if (op.element_removed) return op;
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    return { ...op, element_dx: r1((op.element_dx || 0) + dx), element_dy: r1((op.element_dy || 0) + dy) };
+  }
   if (op.operation === 'replace') {
     const box = op.text_box ?? { x: op.x, y: op.y, width: op.width || 0, height: op.height || 0 };
     return {
@@ -224,6 +280,8 @@ const PDFEditor: React.FC = () => {
   const [lastFont, setLastFont] = useState<string>(DEFAULT_REPLACE_FONT);
   /** The text change just made, until another is selected */
   const [freshUid, setFreshUid] = useState<string | null>(null);
+  // "Select Shape": click a shape that's part of the page to move it or take it away
+  const [shapeMode, setShapeMode] = useState<boolean>(false);
   const pdfDocRef = useRef<PDFDocumentProxy | null>(null);
   const pageCanvasCache = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const fitOnLoad = useRef<boolean>(false);
@@ -460,7 +518,7 @@ const PDFEditor: React.FC = () => {
 
     setDraggingIndex(index);
     setSelectedEditIndex(index);
-    setDragStart(pagePoint(e.clientX, e.clientY));
+    setDragStart({ x: e.clientX, y: e.clientY });
   };
 
   // Handle drag end
@@ -474,9 +532,10 @@ const PDFEditor: React.FC = () => {
     if (draggingIndex !== null) {
       const handleMouseMove = (e: MouseEvent) => {
         if (draggingIndex === null || !dragStart) return;
-        const current = pagePoint(e.clientX, e.clientY);
-        const deltaX = current.x - dragStart.x;
-        const deltaY = current.y - dragStart.y;
+        // by how far the mouse moved, so anything shifting the page mid-drag can't make it jump
+        const current = { x: e.clientX, y: e.clientY };
+        const deltaX = (current.x - dragStart.x) / pageScale;
+        const deltaY = (current.y - dragStart.y) / pageScale;
         setEdits((prevEdits) => prevEdits.map((op, i) => (i === draggingIndex ? moveEdit(op, deltaX, deltaY) : op)));
         setDragStart(current);
       };
@@ -493,18 +552,35 @@ const PDFEditor: React.FC = () => {
         window.removeEventListener('mouseup', handleMouseUp);
       };
     }
-  }, [draggingIndex, dragStart, pagePoint]);
+  }, [draggingIndex, dragStart, pageScale]);
 
-  // Arrow keys nudge the selected edit; Esc leaves Change Text
+  // A shape picked but then left alone (another one picked, or nothing selected) is dropped
+  useEffect(() => {
+    const idle = edits.findIndex((op, i) => i !== selectedEditIndex && isIdleShape(op));
+    if (idle < 0) return;
+    setEdits((prev) => prev.filter((_, i) => i !== idle));
+    setSelectedEditIndex((s) => (s !== null && s > idle ? s - 1 : s));
+  }, [edits, selectedEditIndex]);
+
+  // Arrow keys nudge the selected edit; Delete takes a selected shape away; Esc leaves Change Text / Select Shape
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
       if (target?.closest('input, textarea, [contenteditable="true"], .ant-select')) return;
-      if (e.key === 'Escape' && replaceMode) {
+      if (e.key === 'Escape' && (replaceMode || shapeMode)) {
         setReplaceMode(false);
+        setShapeMode(false);
         return;
       }
       if (selectedEditIndex === null) return;
+      if (
+        (e.key === 'Delete' || e.key === 'Backspace') &&
+        editsRef.current[selectedEditIndex]?.operation === 'shape'
+      ) {
+        e.preventDefault();
+        setEdits((prev) => prev.map((op, i) => (i === selectedEditIndex ? { ...op, element_removed: true } : op)));
+        return;
+      }
       const step = e.shiftKey ? 10 : 1;
       const delta: Record<string, [number, number]> = {
         ArrowLeft: [-step, 0],
@@ -519,36 +595,118 @@ const PDFEditor: React.FC = () => {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [selectedEditIndex, replaceMode]);
+  }, [selectedEditIndex, replaceMode, shapeMode]);
+
+  /**
+   * The current page as it will look with the other pending changes (leaving
+   * out `skip`), at the size it's worked out at
+   */
+  const pageComposite = async (skip?: TextEditOperation): Promise<{ image: ImageData; scale: number } | null> => {
+    const pdf = pdfDocRef.current;
+    if (!pdf) return null;
+    const page = await pdf.getPage(currentPage);
+    const scale = analysisScale(page);
+    const key = `${pdfUrl}#${currentPage}@${scale}`;
+    let base = pageCanvasCache.current.get(key);
+    if (!base) {
+      base = await renderPage(page, scale);
+      pageCanvasCache.current.set(key, base);
+    }
+    const composite = document.createElement('canvas');
+    composite.width = base.width;
+    composite.height = base.height;
+    const ctx = composite.getContext('2d', { willReadFrequently: true })!;
+    ctx.drawImage(base, 0, 0);
+    await drawCovers(
+      ctx,
+      editsRef.current.filter((op) => op.page_number === currentPage && op !== skip && !isIdleShape(op)),
+      scale,
+    );
+    return { image: ctx.getImageData(0, 0, composite.width, composite.height), scale };
+  };
+
+  /**
+   * Pick the shape(s) at these clicks or inside these boxes (page points) and
+   * select it; with `extendIndex`, add them to that picked shape instead
+   */
+  const createShapeEdit = async (
+    pick: { points: { x: number; y: number }[]; boxes: { x: number; y: number; width: number; height: number }[] },
+    extendIndex: number | null,
+  ) => {
+    setAnalyzing(true);
+    try {
+      const base = extendIndex !== null ? editsRef.current[extendIndex] : undefined;
+      const extending = base?.operation === 'shape' ? base : undefined;
+      const points = [...(extending?.pick_points ?? []), ...pick.points];
+      const boxes = [...(extending?.pick_boxes ?? []), ...pick.boxes];
+      const comp = await pageComposite(extending);
+      if (!comp) return;
+      const { image, scale } = comp;
+      const result = pickShape(image, {
+        points: points.map((p) => ({ x: p.x * scale, y: p.y * scale })),
+        boxes: boxes.map((b) => ({
+          x0: b.x * scale,
+          y0: b.y * scale,
+          x1: (b.x + b.width) * scale,
+          y1: (b.y + b.height) * scale,
+        })),
+      });
+      if (!result) {
+        message.info(
+          pick.boxes.length
+            ? 'Nothing inside that box stands out from what is around it'
+            : 'Click right on the shape you want to move or take away',
+        );
+        return;
+      }
+      const w = result.box.x1 - result.box.x0;
+      const h = result.box.y1 - result.box.y0;
+      const op: TextEditOperation = {
+        uid: extending?.uid ?? newUid(),
+        operation: 'shape',
+        page_number: currentPage,
+        x: result.box.x0 / scale,
+        y: result.box.y0 / scale,
+        width: w / scale,
+        height: h / scale,
+        fill: 'image',
+        fill_image: rgbaPng(result.patch, w, h),
+        element_image: rgbaPng(result.cutout, w, h),
+        element_dx: extending?.element_dx ?? 0,
+        element_dy: extending?.element_dy ?? 0,
+        element_removed: extending?.element_removed,
+        pick_points: points,
+        pick_boxes: boxes,
+        outline_image: outlinePng(result),
+      };
+      if (extending) {
+        setEdits((prev) => prev.map((o) => (o.uid === extending.uid ? op : o)));
+      } else {
+        const index = editsRef.current.length;
+        setEdits((prev) => [...prev, op]);
+        setSelectedEditIndex(index);
+      }
+      setFreshUid(null);
+      setEditMode({ type: null, operation: null });
+    } catch (error: any) {
+      console.error('Select shape error:', error);
+      message.error(`Could not pick the shape there: ${error?.message || 'Unknown error'}`);
+    } finally {
+      setAnalyzing(false);
+    }
+  };
 
   /** Work out the cover for the text inside `rect` (page points) and start a text change */
   const createReplaceEdit = async (rect: { x: number; y: number; width: number; height: number }) => {
-    const pdf = pdfDocRef.current;
-    if (!pdf) return;
     setAnalyzing(true);
     try {
       await loadEditorFonts().catch(() =>
         message.warning('The text fonts did not load, so the preview may differ from the saved file'),
       );
-      const page = await pdf.getPage(currentPage);
-      const scale = analysisScale(page);
-      const key = `${pdfUrl}#${currentPage}@${scale}`;
-      let base = pageCanvasCache.current.get(key);
-      if (!base) {
-        base = await renderPage(page, scale);
-        pageCanvasCache.current.set(key, base);
-      }
-      const composite = document.createElement('canvas');
-      composite.width = base.width;
-      composite.height = base.height;
-      const ctx = composite.getContext('2d', { willReadFrequently: true })!;
-      ctx.drawImage(base, 0, 0);
-      await drawCovers(
-        ctx,
-        editsRef.current.filter((op) => op.page_number === currentPage),
-        scale,
-      );
-      const cover = coverText(ctx.getImageData(0, 0, composite.width, composite.height), {
+      const comp = await pageComposite();
+      if (!comp) return;
+      const { scale } = comp;
+      const cover = coverText(comp.image, {
         x0: rect.x * scale,
         y0: rect.y * scale,
         x1: (rect.x + rect.width) * scale,
@@ -624,14 +782,18 @@ const PDFEditor: React.FC = () => {
     }
   };
 
-  // Drawing the box for Change Text
+  // Drawing the box for Change Text; a click or a box for Select Shape
   const drawStart = useRef<{ x: number; y: number } | null>(null);
+  /** Shift was held: add to the selected shape */
+  const drawAdds = useRef<boolean>(false);
   const handlePageMouseDown = (e: React.MouseEvent) => {
-    if (!replaceMode || analyzing || e.button !== 0 || !pageSizePt) return;
-    if ((e.target as HTMLElement).closest('.pdf-text-overlay')) return;
+    if ((!replaceMode && !shapeMode) || analyzing || e.button !== 0 || !pageSizePt) return;
+    // a Shift+click on a picked shape adds what's under it, rather than dragging it
+    if ((e.target as HTMLElement).closest('.pdf-text-overlay') && !(shapeMode && e.shiftKey)) return;
     e.preventDefault();
     const p = pagePoint(e.clientX, e.clientY);
     drawStart.current = p;
+    drawAdds.current = shapeMode && e.shiftKey;
     setDrawRect({ x0: p.x, y0: p.y, x1: p.x, y1: p.y });
   };
   const drawing = drawRect !== null;
@@ -657,6 +819,16 @@ const PDFEditor: React.FC = () => {
         width: Math.abs(p.x - start.x),
         height: Math.abs(p.y - start.y),
       };
+      if (shapeMode) {
+        const selected = selectedEditIndex !== null ? editsRef.current[selectedEditIndex] : undefined;
+        const extend = drawAdds.current && selected?.operation === 'shape' ? selectedEditIndex : null;
+        // barely moved: a click on a shape; otherwise a box around shapes
+        void createShapeEdit(
+          rect.width < 4 && rect.height < 4 ? { points: [start], boxes: [] } : { points: [], boxes: [rect] },
+          extend,
+        );
+        return;
+      }
       if (rect.width < 4 || rect.height < 4) return;
       void createReplaceEdit(rect);
     };
@@ -666,7 +838,7 @@ const PDFEditor: React.FC = () => {
       window.removeEventListener('mousemove', onMove);
       window.removeEventListener('mouseup', onUp);
     };
-    // createReplaceEdit reads the latest state through refs
+    // createReplaceEdit and createShapeEdit read the latest state through refs
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [drawing, pagePoint, pageSizePt]);
 
@@ -676,7 +848,7 @@ const PDFEditor: React.FC = () => {
     if ((event.target as HTMLElement).closest('.pdf-text-overlay')) {
       return;
     }
-    if (replaceMode) return;
+    if (replaceMode || shapeMode) return;
 
     if (editMode.type !== 'add') {
       // Deselect if clicking elsewhere
@@ -734,7 +906,11 @@ const PDFEditor: React.FC = () => {
     const edit = edits[index];
     setSelectedEditIndex(index);
     setFreshUid(null);
-    setEditMode(edit.operation === 'replace' ? { type: null, operation: null } : { type: 'edit', operation: edit });
+    setEditMode(
+      edit.operation === 'replace' || edit.operation === 'shape'
+        ? { type: null, operation: null }
+        : { type: 'edit', operation: edit },
+    );
   };
 
   // Delete edit
@@ -743,9 +919,14 @@ const PDFEditor: React.FC = () => {
     setEdits(newEdits);
     if (selectedEditIndex === index) {
       setSelectedEditIndex(null);
+    } else if (selectedEditIndex !== null && selectedEditIndex > index) {
+      setSelectedEditIndex(selectedEditIndex - 1);
     }
     message.success('Edit removed');
   };
+
+  /** Edits that change something (a shape only picked, not moved or taken away, changes nothing) */
+  const savableEdits = edits.filter((op) => !isIdleShape(op));
 
   /** Write the pending edits into a new PDF and show it; returns its URL */
   const saveEdits = async (): Promise<string | null> => {
@@ -753,7 +934,7 @@ const PDFEditor: React.FC = () => {
       message.error('Please upload a PDF first');
       return null;
     }
-    if (edits.length === 0) {
+    if (savableEdits.length === 0) {
       message.warning('No edits to save');
       return null;
     }
@@ -777,7 +958,7 @@ const PDFEditor: React.FC = () => {
   };
 
   /** Downloads include pending edits: save them first */
-  const currentFileUrl = async (): Promise<string | null> => (edits.length ? saveEdits() : pdfUrl);
+  const currentFileUrl = async (): Promise<string | null> => (savableEdits.length ? saveEdits() : pdfUrl);
 
   const handleDownloadPdf = async () => {
     const url = await currentFileUrl();
@@ -807,8 +988,16 @@ const PDFEditor: React.FC = () => {
 
   const selectedReplace =
     selectedEditIndex !== null && edits[selectedEditIndex]?.operation === 'replace' ? edits[selectedEditIndex] : null;
+  const selectedShape =
+    selectedEditIndex !== null && edits[selectedEditIndex]?.operation === 'shape' ? edits[selectedEditIndex] : null;
   const pageEdits = edits.map((edit, index) => ({ edit, index })).filter(({ edit }) => edit.page_number === currentPage);
   const replaceEdits = pageEdits.filter(({ edit }) => edit.operation === 'replace');
+  const shapeEdits = pageEdits.filter(({ edit }) => edit.operation === 'shape');
+  // Covers in the order the changes were made; a shape only picked doesn't change the page yet
+  const coverEdits = pageEdits.filter(
+    ({ edit }) => edit.operation === 'replace' || (edit.operation === 'shape' && !isIdleShape(edit)),
+  );
+  const pickingOnPage = replaceMode || shapeMode;
 
   return (
     <Content style={{ padding: '24px' }}>
@@ -833,7 +1022,7 @@ const PDFEditor: React.FC = () => {
               </Upload>
               <Text type="secondary" style={{ fontSize: 12 }}>
                 A picture (PNG, JPG, WebP), such as a flyer, opens as a one-page PDF. Use Change Text to rewrite
-                lettering that is part of the picture.
+                lettering that is part of the picture, and Select Shape to move or take away a shape in it.
               </Text>
             </Space>
           </Card>
@@ -848,6 +1037,7 @@ const PDFEditor: React.FC = () => {
                     icon={<PlusOutlined />}
                     onClick={() => {
                       setReplaceMode(false);
+                      setShapeMode(false);
                       setEditMode({ type: 'add', operation: null });
                     }}
                   >
@@ -858,10 +1048,22 @@ const PDFEditor: React.FC = () => {
                     icon={<FontColorsOutlined />}
                     onClick={() => {
                       setEditMode({ type: null, operation: null });
+                      setShapeMode(false);
                       setReplaceMode((on) => !on);
                     }}
                   >
                     Change Text
+                  </Button>
+                  <Button
+                    type={shapeMode ? 'primary' : 'default'}
+                    icon={<SelectOutlined />}
+                    onClick={() => {
+                      setEditMode({ type: null, operation: null });
+                      setReplaceMode(false);
+                      setShapeMode((on) => !on);
+                    }}
+                  >
+                    Select Shape
                   </Button>
                   <Button
                     icon={<SaveOutlined />}
@@ -895,6 +1097,15 @@ const PDFEditor: React.FC = () => {
                     type="info"
                     showIcon
                     message="Drag a box around the text you want to change. Include the whole line or word; the background around it is used to paint the old letters out. Press Esc when you're done."
+                  />
+                )}
+
+                {shapeMode && (
+                  <Alert
+                    style={{ marginTop: 12 }}
+                    type="info"
+                    showIcon
+                    message="Click a shape that's part of the picture (a sparkle, an icon, a quote sign) to select it, then drag it to move it or press Delete to take it away. Shift+click adds another piece; dragging a box takes everything inside it. Press Esc when you're done."
                   />
                 )}
 
@@ -1080,59 +1291,6 @@ const PDFEditor: React.FC = () => {
                 />
               </Card>
 
-              {/* Edits List */}
-              {edits.length > 0 && (
-                <Card title={`Pending Edits (${edits.length})`} size="small">
-                  {edits.map((edit, index) => (
-                    <div
-                      key={index}
-                      onClick={() => {
-                        if (edit.page_number === currentPage) {
-                          selectEdit(index);
-                        } else {
-                          setCurrentPage(edit.page_number);
-                          setTimeout(() => selectEdit(index), 100);
-                        }
-                      }}
-                      style={{
-                        marginBottom: '8px',
-                        padding: '8px',
-                        background: selectedEditIndex === index ? '#e6f7ff' : '#f5f5f5',
-                        border: selectedEditIndex === index ? '2px solid #1890ff' : '1px solid #d9d9d9',
-                        borderRadius: '4px',
-                        cursor: 'pointer',
-                      }}
-                    >
-                      <Space>
-                        <Text>
-                          {edit.operation === 'replace' ? (
-                            <>
-                              <strong>change text</strong> - Page {edit.page_number}:{' '}
-                              {edit.text?.trim() ? `"${edit.text}"` : '(old text erased)'}
-                            </>
-                          ) : (
-                            <>
-                              <strong>{edit.operation}</strong> - Page {edit.page_number}: "{edit.text}"
-                              (X: {edit.x}, Y: {edit.y})
-                            </>
-                          )}
-                        </Text>
-                        <Button
-                          size="small"
-                          danger
-                          icon={<DeleteOutlined />}
-                          aria-label="Remove edit"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleDeleteEdit(index);
-                          }}
-                        />
-                      </Space>
-                    </div>
-                  ))}
-                </Card>
-              )}
-
               {/* PDF Viewer */}
               <Card
                 title={`PDF Viewer - Page ${currentPage} of ${numPages}`}
@@ -1181,10 +1339,10 @@ const PDFEditor: React.FC = () => {
                     justifyContent: 'center',
                     alignItems: 'flex-start',
                     minHeight: '600px',
-                    border: editMode.type === 'add' || replaceMode ? '2px dashed #1890ff' : '1px solid #d9d9d9',
+                    border: editMode.type === 'add' || pickingOnPage ? '2px dashed #1890ff' : '1px solid #d9d9d9',
                     borderRadius: '4px',
                     padding: '16px',
-                    cursor: editMode.type === 'add' || replaceMode ? 'crosshair' : 'default',
+                    cursor: editMode.type === 'add' || pickingOnPage ? 'crosshair' : 'default',
                     background: '#fafafa',
                     overflow: 'auto',
                   }}
@@ -1192,7 +1350,7 @@ const PDFEditor: React.FC = () => {
                   <div
                     ref={pageRef}
                     data-testid="pdf-page"
-                    style={{ position: 'relative', userSelect: replaceMode ? 'none' : undefined }}
+                    style={{ position: 'relative', userSelect: pickingOnPage ? 'none' : undefined }}
                     onMouseDown={handlePageMouseDown}
                   >
                     <Document
@@ -1223,14 +1381,14 @@ const PDFEditor: React.FC = () => {
                       <Page
                         pageNumber={currentPage}
                         scale={pageScale}
-                        renderTextLayer={!replaceMode}
+                        renderTextLayer={!pickingOnPage}
                         renderAnnotationLayer={true}
                         onLoadSuccess={onPageLoadSuccess}
                       />
                     </Document>
 
-                    {/* Covers over the old text of each text change */}
-                    {replaceEdits.map(({ edit, index }) => {
+                    {/* Covers over the old text of each text change and where each shape was */}
+                    {coverEdits.map(({ edit, index }) => {
                       const style: React.CSSProperties = {
                         position: 'absolute',
                         left: edit.x * pageScale,
@@ -1240,12 +1398,43 @@ const PDFEditor: React.FC = () => {
                         pointerEvents: 'none',
                       };
                       if (edit.fill === 'image' && edit.fill_image) {
-                        return <img key={`cover-${index}`} src={edit.fill_image} alt="" style={style} />;
+                        return (
+                          <img
+                            key={`cover-${index}`}
+                            data-testid={edit.operation === 'shape' ? 'shape-cover' : undefined}
+                            src={edit.fill_image}
+                            alt=""
+                            style={style}
+                          />
+                        );
                       }
                       if (edit.fill === 'color') {
                         return <div key={`cover-${index}`} style={{ ...style, background: edit.fill_color }} />;
                       }
                       return null;
+                    })}
+
+                    {/* Each shape at its new place, over every cover; the selected one outlined */}
+                    {shapeEdits.map(({ edit, index }) => {
+                      const selected = selectedEditIndex === index;
+                      const style: React.CSSProperties = {
+                        position: 'absolute',
+                        left: (edit.x + (edit.element_dx || 0)) * pageScale,
+                        top: (edit.y + (edit.element_dy || 0)) * pageScale,
+                        width: (edit.width || 0) * pageScale,
+                        height: (edit.height || 0) * pageScale,
+                        pointerEvents: 'none',
+                      };
+                      return (
+                        <React.Fragment key={`shape-${index}`}>
+                          {!isIdleShape(edit) && !edit.element_removed && edit.element_image && (
+                            <img data-testid="shape-image" src={edit.element_image} alt="" style={style} />
+                          )}
+                          {selected && !edit.element_removed && edit.outline_image && (
+                            <img data-testid="shape-outline" src={edit.outline_image} alt="" style={style} />
+                          )}
+                        </React.Fragment>
+                      );
                     })}
 
                     {/* New text of each text change, laid out the way the server draws it */}
@@ -1311,6 +1500,89 @@ const PDFEditor: React.FC = () => {
                       </svg>
                     )}
 
+                    {/* Handles to select and drag each shape */}
+                    {shapeEdits.map(({ edit, index }) => {
+                      if (edit.element_removed) return null;
+                      const selected = selectedEditIndex === index;
+                      return (
+                        <div
+                          key={`shape-handle-${index}`}
+                          className="pdf-text-overlay"
+                          data-testid="shape-handle"
+                          title="Drag to move; Delete takes it away"
+                          onMouseDown={(e) => {
+                            // Shift+click adds to the shape instead (the page handles it)
+                            if (shapeMode && e.shiftKey) return;
+                            e.stopPropagation();
+                            selectEdit(index);
+                            handleDragStart(e, index);
+                          }}
+                          onClick={(e) => e.stopPropagation()}
+                          style={{
+                            position: 'absolute',
+                            left: (edit.x + (edit.element_dx || 0)) * pageScale,
+                            top: (edit.y + (edit.element_dy || 0)) * pageScale,
+                            width: (edit.width || 0) * pageScale,
+                            height: (edit.height || 0) * pageScale,
+                            outline: selected ? '1px dashed #1890ff' : undefined,
+                            cursor: 'move',
+                            zIndex: selected ? 10 : 2,
+                          }}
+                        />
+                      );
+                    })}
+
+                    {/* What can be done with the selected shape, just above it (nothing on the page moves) */}
+                    {selectedShape && selectedEditIndex !== null && selectedShape.page_number === currentPage && (
+                      <div
+                        className="pdf-text-overlay"
+                        data-testid="shape-actions"
+                        onMouseDown={(e) => e.stopPropagation()}
+                        onClick={(e) => e.stopPropagation()}
+                        style={{
+                          position: 'absolute',
+                          left: (selectedShape.x + (selectedShape.element_removed ? 0 : selectedShape.element_dx || 0)) * pageScale,
+                          top: Math.max(
+                            0,
+                            (selectedShape.y + (selectedShape.element_removed ? 0 : selectedShape.element_dy || 0)) * pageScale - 34,
+                          ),
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          padding: '3px 6px',
+                          background: 'rgba(255, 255, 255, 0.95)',
+                          border: '1px solid #d9d9d9',
+                          borderRadius: 6,
+                          boxShadow: '0 2px 6px rgba(0, 0, 0, 0.15)',
+                          whiteSpace: 'nowrap',
+                          zIndex: 25,
+                        }}
+                      >
+                        <Text style={{ fontSize: 12 }}>
+                          {selectedShape.element_removed ? 'Taken away' : isIdleShape(selectedShape) ? 'Selected' : 'Moved'}
+                        </Text>
+                        {selectedShape.element_removed ? (
+                          <Button size="small" onClick={() => updateEdit(selectedEditIndex, { element_removed: false })}>
+                            Put it back
+                          </Button>
+                        ) : (
+                          <Button
+                            size="small"
+                            danger
+                            icon={<DeleteOutlined />}
+                            onClick={() => updateEdit(selectedEditIndex, { element_removed: true })}
+                          >
+                            Delete
+                          </Button>
+                        )}
+                        {!isIdleShape(selectedShape) && (
+                          <Button size="small" icon={<UndoOutlined />} onClick={() => handleDeleteEdit(selectedEditIndex)}>
+                            Undo
+                          </Button>
+                        )}
+                      </div>
+                    )}
+
                     {/* Handles to select and drag the new text */}
                     {replaceEdits.map(({ edit, index }) => {
                       const box = edit.text_box ?? { x: edit.x, y: edit.y, width: edit.width || 0, height: edit.height || 0 };
@@ -1358,7 +1630,7 @@ const PDFEditor: React.FC = () => {
 
                     {/* Text Overlays */}
                     {pageEdits
-                      .filter(({ edit }) => edit.operation !== 'replace')
+                      .filter(({ edit }) => edit.operation !== 'replace' && edit.operation !== 'shape')
                       .map(({ edit, index }) => {
                         const isSelected = selectedEditIndex === index;
                         const isDragging = draggingIndex === index;
@@ -1438,7 +1710,10 @@ const PDFEditor: React.FC = () => {
                           zIndex: 30,
                         }}
                       >
-                        <Spin tip="Reading the text and its background..." size="large">
+                        <Spin
+                          tip={shapeMode ? 'Finding the shape and what is behind it...' : 'Reading the text and its background...'}
+                          size="large"
+                        >
                           <div style={{ width: 200, height: 80 }} />
                         </Spin>
                       </div>
@@ -1446,6 +1721,66 @@ const PDFEditor: React.FC = () => {
                   </div>
                 </div>
               </Card>
+
+              {/* Edits List, under the page so adding one never moves the page (a shape only picked isn't an edit) */}
+              {savableEdits.length > 0 && (
+                <Card title={`Pending Edits (${savableEdits.length})`} size="small">
+                  {edits.map((edit, index) => isIdleShape(edit) ? null : (
+                    <div
+                      key={index}
+                      onClick={() => {
+                        if (edit.page_number === currentPage) {
+                          selectEdit(index);
+                        } else {
+                          setCurrentPage(edit.page_number);
+                          setTimeout(() => selectEdit(index), 100);
+                        }
+                      }}
+                      style={{
+                        marginBottom: '8px',
+                        padding: '8px',
+                        background: selectedEditIndex === index ? '#e6f7ff' : '#f5f5f5',
+                        border: selectedEditIndex === index ? '2px solid #1890ff' : '1px solid #d9d9d9',
+                        borderRadius: '4px',
+                        cursor: 'pointer',
+                      }}
+                    >
+                      <Space>
+                        <Text>
+                          {edit.operation === 'shape' ? (
+                            <>
+                              <strong>
+                                {edit.element_removed ? 'shape taken away' : 'shape moved'}
+                              </strong>{' '}
+                              - Page {edit.page_number}
+                            </>
+                          ) : edit.operation === 'replace' ? (
+                            <>
+                              <strong>change text</strong> - Page {edit.page_number}:{' '}
+                              {edit.text?.trim() ? `"${edit.text}"` : '(old text erased)'}
+                            </>
+                          ) : (
+                            <>
+                              <strong>{edit.operation}</strong> - Page {edit.page_number}: "{edit.text}"
+                              (X: {edit.x}, Y: {edit.y})
+                            </>
+                          )}
+                        </Text>
+                        <Button
+                          size="small"
+                          danger
+                          icon={<DeleteOutlined />}
+                          aria-label="Remove edit"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteEdit(index);
+                          }}
+                        />
+                      </Space>
+                    </div>
+                  ))}
+                </Card>
+              )}
             </>
           )}
         </Space>

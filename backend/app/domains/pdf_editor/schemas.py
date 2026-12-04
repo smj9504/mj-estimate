@@ -19,7 +19,7 @@ class TextBox(BaseModel):
 
 
 class TextEditOperation(BaseModel):
-    """Text edit operation (add, delete, modify, replace)
+    """Text edit operation (add, delete, modify, replace, shape)
 
     Coordinates are page points from the top left corner.
 
@@ -27,8 +27,14 @@ class TextEditOperation(BaseModel):
     in a scanned flyer): it first covers x/y/width/height, with `fill_image` (a PNG
     the editor made by painting the old letters out with the background around
     them) or a flat `fill_color`, then writes `text` inside `text_box`.
+
+    'shape' moves or takes away a shape that is part of the page (a sparkle, a
+    quote sign): x/y/width/height is covered with `fill_image` (the shape painted
+    out), then `element_image` (the shape alone, transparent around it, the same
+    size) is drawn again `element_dx`/`element_dy` points away. Without
+    `element_image` the shape is just taken away.
     """
-    operation: str  # 'add', 'delete', 'modify', 'replace'
+    operation: str  # 'add', 'delete', 'modify', 'replace', 'shape'
     page_number: int
     x: float  # X coordinate
     y: float  # Y coordinate
@@ -54,6 +60,11 @@ class TextEditOperation(BaseModel):
     shadow_blur: Optional[float] = Field(default=None, ge=0, le=100)
     shadow_opacity: Optional[float] = Field(default=None, ge=0, le=1)
     shadow_color: Optional[str] = None
+
+    # 'shape' only
+    element_image: Optional[str] = Field(default=None, max_length=MAX_FILL_IMAGE_CHARS)  # data:image/png;base64,...
+    element_dx: Optional[float] = 0
+    element_dy: Optional[float] = 0
 
 
 # The old letters as a black-on-white picture, a few hundred pixels wide

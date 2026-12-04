@@ -492,12 +492,12 @@ function boxBlur(rgb: Float32Array, W: number, H: number, r: number): Float32Arr
   return out;
 }
 
-function luma(r: number, g: number, b: number): number {
+export function luma(r: number, g: number, b: number): number {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
 /** Mean over a (2r+1) run along rows then columns, single channel, edges clamped (O(N) for any r) */
-function boxBlur1(src: Float32Array, W: number, H: number, r: number): Float32Array {
+export function boxBlur1(src: Float32Array, W: number, H: number, r: number): Float32Array {
   if (r <= 0) return src.slice();
   const tmp = new Float32Array(src.length);
   const out = new Float32Array(src.length);
@@ -667,7 +667,7 @@ export function fitShadow(
 }
 
 /** Deterministic pseudo-random numbers (mulberry32) */
-function rng(seed: number): () => number {
+export function rng(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
     a = (a + 0x6d2b79f5) >>> 0;
@@ -679,7 +679,7 @@ function rng(seed: number): () => number {
 }
 
 /** Typical size of the fine grain in a picture: robust spread of luma minus its local mean */
-function grainLevel(L: Float32Array, W: number, H: number, use: (i: number) => boolean): number {
+export function grainLevel(L: Float32Array, W: number, H: number, use: (i: number) => boolean): number {
   const local = boxBlur1(L, W, H, 2);
   const hist = new Uint32Array(1024);
   let n = 0;
@@ -697,7 +697,7 @@ function grainLevel(L: Float32Array, W: number, H: number, use: (i: number) => b
   return 0;
 }
 
-function clampRect(r: PxRect, W: number, H: number): PxRect {
+export function clampRect(r: PxRect, W: number, H: number): PxRect {
   return {
     x0: Math.max(0, Math.min(W, Math.round(r.x0))),
     y0: Math.max(0, Math.min(H, Math.round(r.y0))),

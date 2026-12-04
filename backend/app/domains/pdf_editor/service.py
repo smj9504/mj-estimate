@@ -207,9 +207,10 @@ class PDFEditorService:
         """
         Create PDF overlay with text edits
 
-        Covers (white boxes, cover patches, flat fills) are drawn before any
-        text, so one edit's cover never hides another edit's new text; the
-        editor's preview stacks them the same way.
+        Covers (white boxes, cover patches, flat fills) are drawn before
+        anything else, then moved shapes, then text, so one edit's cover never
+        hides another edit's shape or new text; the editor's preview stacks
+        them the same way.
 
         Args:
             original_page: Original PDF page object
@@ -247,8 +248,12 @@ class PDFEditorService:
                         fill=1,
                         stroke=0
                     )
-                elif edit.operation == 'replace':
+                elif edit.operation in ('replace', 'shape'):
                     self._draw_cover(c, edit, page_height)
+
+            for edit in edits:
+                if edit.operation == 'shape' and edit.element_image:
+                    self._draw_moved_shape(c, edit, page_height)
 
             for edit in edits:
                 if edit.operation in ('add', 'modify') and edit.text:
@@ -289,6 +294,22 @@ class PDFEditorService:
         elif edit.fill == 'color':
             c.setFillColor(_hex_color(edit.fill_color, "#FFFFFF"))
             c.rect(edit.x, bottom, width, height, fill=1, stroke=0)
+
+    def _draw_moved_shape(self, c, edit: TextEditOperation, page_height: float) -> None:
+        """Draw a 'shape' edit's shape at its new place (its old place is already covered)"""
+        from reportlab.lib.utils import ImageReader
+
+        width = edit.width or 0
+        height = edit.height or 0
+        if width <= 0 or height <= 0:
+            return
+        x = edit.x + (edit.element_dx or 0)
+        y = edit.y + (edit.element_dy or 0)
+        c.drawImage(
+            ImageReader(_decode_cover_image(edit.element_image)),
+            x, page_height - y - height, width=width, height=height,
+            mask='auto',
+        )
 
     def _draw_replacement_text(self, c, edit: TextEditOperation, page_height: float) -> None:
         from reportlab.lib.colors import Color
@@ -460,7 +481,7 @@ def _decode_cover_image(data_url: str):
             raise ValueError(f"unsupported image format {image.format}")
         image.load()
     except Exception as e:
-        raise ValueError(f"Cover image for a text change could not be read: {e}") from e
+        raise ValueError(f"A picture sent with the edits could not be read: {e}") from e
     return image
 
 

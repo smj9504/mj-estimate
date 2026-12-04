@@ -137,7 +137,7 @@ def test_shadow_draws_the_text_twice():
 
 def test_unreadable_cover_image_is_a_bad_request():
     edit = _replace(fill_image='data:image/png;base64,bm90IGFuIGltYWdl')
-    with pytest.raises(ValueError, match='Cover image'):
+    with pytest.raises(ValueError, match='could not be read'):
         _service()._apply_edits(_page_with_old_text(), [edit])
 
 
@@ -346,3 +346,76 @@ def test_font_download_serves_bundled_fonts_only():
         with pytest.raises(HTTPException) as err:
             get_font(bad, current_user={'id': 'u1'})
         assert err.value.status_code == 404
+
+
+# --- Shapes that are part of the page, moved or taken away ---------------------
+
+SHAPE_AREA = (40, 100, 60, 60)  # x, y (from top), w, h in points: a corner of the yellow bar
+
+
+def _shape_png(rgba, inner=40) -> str:
+    """The shape alone: a square of `rgba` in the middle, transparent around it"""
+    x, y, w, h = SHAPE_AREA
+    img = Image.new('RGBA', (w, h), (0, 0, 0, 0))
+    m = (w - inner) // 2
+    img.paste(Image.new('RGBA', (inner, inner), rgba), (m, m))
+    buf = io.BytesIO()
+    img.save(buf, format='PNG')
+    return 'data:image/png;base64,' + base64.b64encode(buf.getvalue()).decode()
+
+
+def _shape(**overrides) -> TextEditOperation:
+    x, y, w, h = SHAPE_AREA
+    fields = dict(
+        operation='shape', page_number=1, x=x, y=y, width=w, height=h,
+        fill='image', fill_image=_png_data_url(w, h, NAVY + (255,)),
+        element_image=_shape_png(YELLOW + (255,)), element_dx=200, element_dy=100,
+    )
+    fields.update(overrides)
+    return TextEditOperation(**fields)
+
+
+def test_moved_shape_is_painted_out_and_drawn_at_its_new_place():
+    x, y, w, h = SHAPE_AREA
+    doc, page, pix = _render(_service()._apply_edits(_page_with_old_text(), [_shape()]))
+    assert _close(_pixel(pix, x + w / 2, y + h / 2), NAVY)  # old place painted out
+    assert _close(_pixel(pix, x + 200 + w / 2, y + 100 + h / 2), YELLOW)  # drawn again
+    # the transparent margin around it keeps the page underneath
+    assert _close(_pixel(pix, x + 200 + 3, y + 100 + 3), NAVY)
+    doc.close()
+
+
+def test_see_through_shape_stays_see_through():
+    x, y, w, h = SHAPE_AREA
+    edit = _shape(element_image=_shape_png((255, 255, 255, 128)))
+    doc, page, pix = _render(_service()._apply_edits(_page_with_old_text(), [edit]))
+    seen = _pixel(pix, x + 200 + w / 2, y + 100 + h / 2)
+    half = tuple(round(n + (255 - n) * 128 / 255) for n in NAVY)
+    assert _close(seen, half, tol=10)
+    doc.close()
+
+
+def test_shape_taken_away_is_only_painted_out():
+    x, y, w, h = SHAPE_AREA
+    doc, page, pix = _render(_service()._apply_edits(_page_with_old_text(), [_shape(element_image=None)]))
+    assert _close(_pixel(pix, x + w / 2, y + h / 2), NAVY)
+    assert _close(_pixel(pix, x + 200 + w / 2, y + 100 + h / 2), NAVY)
+    doc.close()
+
+
+def test_moved_shape_sits_over_every_cover_and_under_new_text():
+    """A later change's cover never hides a shape moved onto it; new text goes on top of it"""
+    x, y, w, h = SHAPE_AREA
+    tx, ty, tw, th = OLD_TEXT
+    # moved into the middle of the text change's covered area
+    shape = _shape(element_dx=150, element_dy=0)
+    change = _replace(text='', fill='color', fill_color='#FF0000')
+    doc, page, pix = _render(_service()._apply_edits(_page_with_old_text(), [shape, change]))
+    assert _close(_pixel(pix, x + 150 + w / 2, y + h / 2), YELLOW)
+    assert _close(_pixel(pix, tx + tw - 20, ty + th / 2), (255, 0, 0))
+    doc.close()
+
+
+def test_unreadable_shape_picture_is_a_bad_request():
+    with pytest.raises(ValueError, match='could not be read'):
+        _service()._apply_edits(_page_with_old_text(), [_shape(element_image='data:image/png;base64,bm90IGFuIGltYWdl')])
