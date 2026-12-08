@@ -703,6 +703,45 @@ ISLAND_PANEL_PRICING = {
     "install_per_sf": 13,
 }
 
+# ── Island finish: a decorative back and ends, posts ──
+# 2026-12-08, my proposals, which the owner OK'd that day. Market read:
+#   A finished 96" x 34.5" island / peninsula panel (23 SF): Home Depot
+#   Simply Woodmark Pro shaker finished panel $222.16 ($9.65/SF), Maplevilles
+#   inset island panel (Ferguson) $167.30. Those are flat sheets - what
+#   ISLAND_PANEL_PRICING already prices. A shaker back is that panel with
+#   stiles and rails cut, glued and nailed on site, panel by panel (about a
+#   door's frame each); beadboard is a grooved sheet with a cap and a base.
+# Each adds to the flat end / back panel rate, per SF: supply by tier
+# (spread like the panels: ~1.45x / ~2.3x Stock), install flat.
+ISLAND_PANEL_STYLE_PREMIUM = {
+    "shaker_per_sf": {"Stock": 8, "Semi-Custom": 12, "Custom": 19},
+    "beadboard_per_sf": {"Stock": 5, "Semi-Custom": 7, "Custom": 11},
+    "shaker_install_per_sf": 6,
+    "beadboard_install_per_sf": 4,
+}
+ISLAND_PANEL_STYLE_LABELS = {
+    "flat": "Flat Panel",
+    "shaker": "Shaker Frame Panels",
+    "beadboard": "Beadboard",
+}
+# Decorative posts (pilasters) on the island, 34.5" tall, each. Read
+# 2026-12-08: Home Depot Hampton Bay 5.75" x 34.5" corner post $82 painted,
+# $103 shaker, $29 unfinished; Osborne crest corner post $84-$204 by wood;
+# Campbell 3.75" x 35.5" post $91-$102. Stock is the painted $82-$103 at
+# the 80% the owner set panels to in November (END_PANEL_PRICING), with
+# the panels' tier spread. Install: set, scribed to the floor and fastened
+# through the panel, ~half a panel's flat $100.
+ISLAND_POST_PRICING = {
+    "Stock": 68,
+    "Semi-Custom": 99,
+    "Custom": 157,
+    "install_each": 55,
+}
+ISLAND_POST_LABELS = {
+    "corners": "at the corners",
+    "corners_between": "at the corners and between the back panels",
+}
+
 # Prefab island pricing (EA, supply only — by size x tier)
 # Based on market data: Home Depot, Lowe's, Wayfair (2025-2026)
 PREFAB_ISLAND_PRICING = {
@@ -1314,6 +1353,22 @@ COUNTERTOP_ANGLED_CUT_EACH = {
     "Quartz": 110,
     "Quartzite": 110,
     "Marble": 110,
+}
+# A corner of the island top cut at 45° (clipped) or rounded: a fee each.
+# The top is still measured and priced as the full rectangle - the slab is
+# bought that way - so no extra slab (that is for runs that turn at an
+# angle, below). 2026-12-08 read: special corners $50-$150 each, about $90
+# on average (HomeAdvisor, HomeGuide, Fixr); Floor & Decor bundles a radius
+# under 3/4". Laminate and butcher block are cut in the shop like an angled
+# cut, at about half. My proposals, OK'd by the owner 2026-12-08.
+COUNTERTOP_SHAPED_CORNER_EACH = {
+    "Laminate": 40,
+    "Butcher Block": 40,
+    "Solid Surface": 75,
+    "Granite": 90,
+    "Quartz": 90,
+    "Quartzite": 90,
+    "Marble": 90,
 }
 # A top cut to walls that aren't square - any angled corner in it - is
 # templated on site, and its angled pieces nest badly on the slab: 20-35%

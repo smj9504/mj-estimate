@@ -35,6 +35,7 @@ from .pricing import (
     COUNTERTOP_ANGLED_CUT_EACH,
     COUNTERTOP_ANGLED_EXTRA_SLAB,
     COUNTERTOP_MATERIALS,
+    COUNTERTOP_SHAPED_CORNER_EACH,
     COUNTERTOP_SUPPORT_PRICING,
     COUNTERTOP_SUPPORT_RULE,
     CROWN_MOLDING_PRICING,
@@ -50,6 +51,10 @@ from .pricing import (
     FLAT_PRICES,
     GLASS_DOOR_PREMIUM,
     ISLAND_PANEL_PRICING,
+    ISLAND_PANEL_STYLE_LABELS,
+    ISLAND_PANEL_STYLE_PREMIUM,
+    ISLAND_POST_LABELS,
+    ISLAND_POST_PRICING,
     LIGHT_RAIL_PRICING,
     MATERIAL_MULTIPLIER,
     MATERIAL_SHARE,
@@ -1110,6 +1115,10 @@ def calculate_estimate(
     # square): such a top is priced on COUNTERTOP_ANGLED_EXTRA_SLAB more SF.
     countertop_angled_corners: int = 0,
     island_countertop_angled_corners: int = 0,
+    # Island top corners cut at 45° / rounded: a fee each on a top priced
+    # as the full rectangle; a clipped one cuts the island under it too.
+    island_countertop_clipped_corners: int = 0,
+    island_countertop_rounded_corners: int = 0,
     include_drywall_repair: bool = False,
     drywall_repair_type: Optional[str] = "patch",
     drywall_repair_sqft: Optional[float] = None,
@@ -1145,6 +1154,12 @@ def calculate_estimate(
     peninsula_back_panel_sqft: float = 0,
     # Cabinets on both long sides of the island, back to back.
     island_two_sided: bool = False,
+    # The island's back and ends: flat / shaker / beadboard
+    # (ISLAND_PANEL_STYLE_PREMIUM), and its decorative posts: where
+    # (none / corners / corners_between) and how many.
+    island_panel_style: str = "flat",
+    island_posts: str = "none",
+    island_post_count: int = 0,
     overhead_pct: float = DEFAULT_OVERHEAD_PCT,
     profit_pct: float = DEFAULT_PROFIT_PCT,
     target_total: Optional[float] = None,
@@ -1362,6 +1377,25 @@ def calculate_estimate(
     total_lf = base_lf + wall_lf
 
     # ── 5. Island panels (SF-based, custom build only) ──
+    # Shaker frames or beadboard on the back and ends add to the flat
+    # panel's rate; the line says which.
+    style = island_panel_style if island_panel_style in ISLAND_PANEL_STYLE_LABELS else "flat"
+    if style == "flat":
+        style_mat = style_inst = 0
+        style_label = ""
+        style_note = "Finished panel to match cabinet"
+    else:
+        style_mat = ISLAND_PANEL_STYLE_PREMIUM[f"{style}_per_sf"].get(
+            tier, ISLAND_PANEL_STYLE_PREMIUM[f"{style}_per_sf"]["Stock"],
+        )
+        style_inst = ISLAND_PANEL_STYLE_PREMIUM[f"{style}_install_per_sf"]
+        style_label = f", {ISLAND_PANEL_STYLE_LABELS[style]}"
+        style_note = (
+            "Finished panel to match cabinet, with shaker frames applied "
+            "(stiles and rails, a panel to each cabinet behind it)"
+            if style == "shaker" else
+            "Finished beadboard panel to match cabinet, with a cap and a base"
+        )
     if not is_prefab and island_end_panel_sqft > 0:
         _check_island_end_panels(
             island_end_panel_sqft, island_boxes, two_sided,
@@ -1372,14 +1406,14 @@ def calculate_estimate(
         ].get(
             tier,
             ISLAND_PANEL_PRICING["end_panel_per_sf"]["Stock"],
-        )
-        ep_inst = ISLAND_PANEL_PRICING["install_per_sf"]
+        ) + style_mat
+        ep_inst = ISLAND_PANEL_PRICING["install_per_sf"] + style_inst
         ep_sqft = round(island_end_panel_sqft, 2)
         ep_mat_total = round(ep_sqft * ep_mat, 2)
         ep_inst_total = round(ep_sqft * ep_inst, 2)
         line_items.append(LineItem(
             description=(
-                f"Island End Panel - {tier} (Material)"
+                f"Island End Panel - {tier}{style_label} (Material)"
             ),
             quantity=ep_sqft,
             unit="SF",
@@ -1388,10 +1422,10 @@ def calculate_estimate(
             material_share=MATERIAL_SHARE["cabinet_supply"],
             category="supply",
             location="island",
-            notes="Finished panel to match cabinet",
+            notes=style_note,
         ))
         line_items.append(LineItem(
-            description="Island End Panel Installation",
+            description=f"Island End Panel{style_label} Installation",
             quantity=ep_sqft,
             unit="SF",
             unit_price=ep_inst,
@@ -1407,14 +1441,14 @@ def calculate_estimate(
         ].get(
             tier,
             ISLAND_PANEL_PRICING["back_panel_per_sf"]["Stock"],
-        )
-        bp_inst = ISLAND_PANEL_PRICING["install_per_sf"]
+        ) + style_mat
+        bp_inst = ISLAND_PANEL_PRICING["install_per_sf"] + style_inst
         bp_sqft = round(island_back_panel_sqft, 2)
         bp_mat_total = round(bp_sqft * bp_mat, 2)
         bp_inst_total = round(bp_sqft * bp_inst, 2)
         line_items.append(LineItem(
             description=(
-                f"Island Back Panel - {tier} "
+                f"Island Back Panel - {tier}{style_label} "
                 f"(Material)"
             ),
             quantity=bp_sqft,
@@ -1424,11 +1458,11 @@ def calculate_estimate(
             material_share=MATERIAL_SHARE["cabinet_supply"],
             category="supply",
             location="island",
-            notes="Finished panel to match cabinet",
+            notes=style_note,
         ))
         line_items.append(LineItem(
             description=(
-                "Island Back Panel Installation"
+                f"Island Back Panel{style_label} Installation"
             ),
             quantity=bp_sqft,
             unit="SF",
@@ -1437,6 +1471,59 @@ def calculate_estimate(
             material_share=MATERIAL_SHARE["cabinet_install"],
             category="install",
             location="island",
+        ))
+
+    # Decorative posts (pilasters) at the island's corners, and between
+    # its back panels when asked.
+    if (not is_prefab and island_boxes and island_posts in ISLAND_POST_LABELS
+            and island_post_count and island_post_count > 0):
+        post_mat = ISLAND_POST_PRICING.get(tier, ISLAND_POST_PRICING["Stock"])
+        post_inst = ISLAND_POST_PRICING["install_each"]
+        line_items.append(LineItem(
+            description=f"Island Decorative Post (Pilaster) - {tier} (Material)",
+            quantity=island_post_count,
+            unit="EA",
+            unit_price=post_mat,
+            total=round(island_post_count * post_mat, 2),
+            material_share=MATERIAL_SHARE["cabinet_supply"],
+            category="supply",
+            location="island",
+            notes=(
+                f"34.5\" tall, finished to match cabinet, "
+                f"{ISLAND_POST_LABELS[island_posts]}"
+            ),
+        ))
+        line_items.append(LineItem(
+            description="Island Decorative Post Installation",
+            quantity=island_post_count,
+            unit="EA",
+            unit_price=post_inst,
+            total=round(island_post_count * post_inst, 2),
+            material_share=MATERIAL_SHARE["cabinet_install"],
+            category="install",
+            location="island",
+        ))
+
+    # A clipped island corner: the cabinets' corner is cut at 45°, framed
+    # and the angled face finished (its panel is in the end panel SF).
+    if (not is_prefab and island_boxes and island_countertop_clipped_corners
+            and island_countertop_clipped_corners > 0):
+        cc_mat = ANGLED_JOINT_PRICING.get(tier, ANGLED_JOINT_PRICING["Stock"])
+        cc_inst = ANGLED_JOINT_PRICING["install_each"]
+        cc_unit = round(cc_mat + cc_inst, 2)
+        line_items.append(LineItem(
+            description=f"Island Clipped Corner - Angled Framing + Fitting - {tier}",
+            quantity=island_countertop_clipped_corners,
+            unit="EA",
+            unit_price=cc_unit,
+            total=round(island_countertop_clipped_corners * cc_unit, 2),
+            material_share=round(cc_mat / cc_unit, 4) if cc_unit else 0.0,
+            category="premium",
+            location="island",
+            notes=(
+                "The island's corner cut at 45°: angled blocking and filler, "
+                "the panel on the cut face is in the end panel SF"
+            ),
         ))
 
     # A peninsula: perimeter bases with no wall behind them show their
@@ -2133,6 +2220,34 @@ def calculate_estimate(
             notes=ict_note,
         ))
 
+    # ── 8b1. Island top corners cut at 45° or rounded ──
+    # The top stays priced as the full rectangle (the slab is bought that
+    # way); each shaped corner is a fabrication fee.
+    if include_countertop and island_countertop_sqft and not is_prefab:
+        corner_mat = island_countertop_material or countertop_material or "Laminate"
+        corner_rate = COUNTERTOP_SHAPED_CORNER_EACH.get(
+            corner_mat, COUNTERTOP_SHAPED_CORNER_EACH["Laminate"],
+        )
+        for count, what, note in (
+            (island_countertop_clipped_corners, "Clipped Corner (45°)",
+             "A corner cut at 45° to follow the island; the top is priced as the full rectangle"),
+            (island_countertop_rounded_corners, "Rounded Corner",
+             "A corner cut to a radius; the top is priced as the full rectangle"),
+        ):
+            if not count or count <= 0:
+                continue
+            line_items.append(LineItem(
+                description=f"Island Countertop {what} - {corner_mat}",
+                quantity=count,
+                unit="EA",
+                unit_price=corner_rate,
+                total=round(count * corner_rate, 2),
+                material_share=0.0,
+                category="countertop",
+                location="island",
+                notes=note,
+            ))
+
     # ── 8b2. Island top overhang supports ──
     # A seating overhang past what the top can carry on its own needs steel
     # brackets or corbels under it, set before the top is templated.
@@ -2759,6 +2874,22 @@ def calculate_estimate(
             f"Island panels: "
             f"end {island_end_panel_sqft} SF, "
             f"back {island_back_panel_sqft} SF"
+        )
+    if not is_prefab and island_boxes and (style != "flat" or (
+            island_posts in ISLAND_POST_LABELS and island_post_count)):
+        methodology_lines.append(
+            f"Island finish: {ISLAND_PANEL_STYLE_LABELS[style]} back and ends"
+            + (
+                f", {island_post_count} decorative posts "
+                f"{ISLAND_POST_LABELS[island_posts]}"
+                if island_posts in ISLAND_POST_LABELS and island_post_count else ""
+            )
+        )
+    if include_countertop and (island_countertop_clipped_corners or island_countertop_rounded_corners):
+        methodology_lines.append(
+            f"Island top corners: {island_countertop_clipped_corners or 0} "
+            f"clipped, {island_countertop_rounded_corners or 0} rounded "
+            f"(a fee each; the top priced as the full rectangle)"
         )
     if peninsula_back_panel_sqft:
         methodology_lines.append(

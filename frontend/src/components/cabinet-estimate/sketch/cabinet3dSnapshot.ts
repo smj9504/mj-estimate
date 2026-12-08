@@ -10,8 +10,7 @@ import {
   applianceExtent,
   applianceSolids,
   cabinetSolids,
-  islandFillerSolids,
-  islandTopSlabs,
+  islandModel,
   mainFacing,
   perimeterTopSlabs,
   modelBounds,
@@ -68,8 +67,12 @@ export async function renderKitchenViews(
     presets,
     scale
   );
-  const island = islandTopSlabs(solids, perimeter.appliances, appliances, walls, presets, scale, input.islandSeatingIn);
-  const applianceModels = island.appliances;
+  // The island cut at its clipped corners, its top in one piece (a dishwasher under it lays none), its panels and posts.
+  const isle = islandModel(perimeter.solids, perimeter.appliances, appliances, walls, presets, scale, {
+    ...input.island,
+    seatingIn: input.islandSeatingIn,
+  });
+  const applianceModels = isle.appliances;
   // The backsplash, on along the perimeter top where it carries on past the cabinets, and the
   // wall behind the hood where the estimate tiles that too (the backsplash 18" high, as the Edit tab starts it).
   const splashPieceList = splashPieces(solids, applianceModels, wallModels);
@@ -102,9 +105,10 @@ export async function renderKitchenViews(
   setLook({ renderer, scene, environment, ...lights }, realistic);
   const { center, reach } = fitSunShadow(lights.sun, overall);
 
-  const content = buildCabinetScene(perimeter.solids, wallModels, NOTHING_SELECTED, {
-    counters: [...perimeter.slabs, ...island.slabs],
-    fillers: islandFillerSolids(solids, scale),
+  const content = buildCabinetScene(isle.solids, wallModels, NOTHING_SELECTED, {
+    counters: [...perimeter.slabs, ...isle.slabs],
+    fillers: isle.fillers,
+    decor: isle.decor,
     appliances: applianceModels,
     finish: realistic ? input.finish : null,
     surfaces,

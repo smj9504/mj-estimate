@@ -224,6 +224,11 @@ class CabinetEstimateBase(BaseModel):
     peninsula_back_panel_sqft: Optional[float] = 0
     # Cabinets on both long sides, back to back: no back panel, no seating side
     island_two_sided: bool = False
+    # flat / shaker / beadboard: the island's back and ends
+    island_panel_style: Optional[str] = Field("flat", max_length=20)
+    # none / corners / corners_between, and how many posts
+    island_posts: Optional[str] = Field("none", max_length=20)
+    island_post_count: Optional[int] = Field(0, ge=0, le=60)
     countertop_material: Optional[str] = None
     countertop_sqft: Optional[float] = None
     countertop_angled_corners: Optional[int] = Field(0, ge=0, le=20)
@@ -232,6 +237,8 @@ class CabinetEstimateBase(BaseModel):
     island_countertop_material: Optional[str] = None
     island_countertop_sqft: Optional[float] = None
     island_countertop_angled_corners: Optional[int] = Field(0, ge=0, le=20)
+    island_countertop_clipped_corners: Optional[int] = Field(0, ge=0, le=20)
+    island_countertop_rounded_corners: Optional[int] = Field(0, ge=0, le=20)
     overview_text: Optional[str] = None
     target_total: Optional[float] = None
     overhead_pct: float = 0.15
@@ -308,6 +315,9 @@ class CabinetEstimateUpdate(BaseModel):
     island_back_panel_sqft: Optional[float] = None
     peninsula_back_panel_sqft: Optional[float] = None
     island_two_sided: Optional[bool] = None
+    island_panel_style: Optional[str] = Field(None, max_length=20)
+    island_posts: Optional[str] = Field(None, max_length=20)
+    island_post_count: Optional[int] = Field(None, ge=0, le=60)
     countertop_material: Optional[str] = None
     countertop_sqft: Optional[float] = None
     countertop_angled_corners: Optional[int] = Field(None, ge=0, le=20)
@@ -316,6 +326,8 @@ class CabinetEstimateUpdate(BaseModel):
     island_countertop_material: Optional[str] = None
     island_countertop_sqft: Optional[float] = None
     island_countertop_angled_corners: Optional[int] = Field(None, ge=0, le=20)
+    island_countertop_clipped_corners: Optional[int] = Field(None, ge=0, le=20)
+    island_countertop_rounded_corners: Optional[int] = Field(None, ge=0, le=20)
     overview_text: Optional[str] = None
     target_total: Optional[float] = None
     overhead_pct: Optional[float] = None
@@ -429,6 +441,9 @@ class CabinetEstimateResponse(BaseModel):
     island_back_panel_sqft: float = 0
     peninsula_back_panel_sqft: Optional[float] = 0
     island_two_sided: Optional[bool] = False
+    island_panel_style: Optional[str] = "flat"
+    island_posts: Optional[str] = "none"
+    island_post_count: Optional[int] = 0
     countertop_material: Optional[str] = None
     countertop_sqft: Optional[float] = None
     countertop_angled_corners: Optional[int] = 0
@@ -437,6 +452,8 @@ class CabinetEstimateResponse(BaseModel):
     island_countertop_material: Optional[str] = None
     island_countertop_sqft: Optional[float] = None
     island_countertop_angled_corners: Optional[int] = 0
+    island_countertop_clipped_corners: Optional[int] = 0
+    island_countertop_rounded_corners: Optional[int] = 0
     overview_text: Optional[str] = None
     target_total: Optional[float] = None
     subtotal: float = 0
@@ -530,6 +547,9 @@ class PricingInfoResponse(BaseModel):
     glass_door_premiums: Dict[str, float]
     crown_molding_pricing: Dict[str, float]
     island_panel_pricing: Dict[str, Any]
+    # The island's finish: shaker / beadboard premiums over the panel rate,
+    # posts by tier, and the fee per clipped or rounded top corner.
+    island_finish_pricing: Dict[str, Any] = Field(default_factory=dict)
     prefab_island_pricing: Dict[str, Any]
     prefab_island_install: Dict[str, float]
     tall_cabinet_types: Dict[str, Dict[str, float]]

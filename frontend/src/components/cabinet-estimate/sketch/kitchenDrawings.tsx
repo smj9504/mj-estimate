@@ -27,6 +27,8 @@ import { drawingInput, planFrame, wallLengthPlace } from './kitchenDrawingModel'
 import type { KitchenDrawingInput, PlanFrame } from './kitchenDrawingModel';
 import { applianceSpec, sinkSpan } from './sketchAppliances';
 import { islandTop, perimeterTop } from './cabinetCountertop';
+import { cutOutline, islandShape } from './islandFinish';
+import IslandFinishShapes from './IslandFinishShapes';
 
 /** Picture sizes, px, for a letter page's 7.3" column: at these a 10-11px label prints near 7-8pt. */
 const PLAN_MAX_WIDTH = 720;
@@ -67,11 +69,13 @@ const PlanPicture = React.forwardRef<Konva.Stage, { input: KitchenDrawingInput; 
 ) {
   const { cabinets, walls, appliances, scalePixelsPerFoot: scale, sinkBowls } = input;
   const { zoom } = frame;
+  // The island as the Sketch finishes it: its corners cut, its finished sides and posts.
+  const isle = islandShape(cabinets, scale, input.island, {
+    walls,
+    top: islandTop(cabinets, appliances, walls, CABINET_PRESETS, scale, input.islandSeatingIn).outline,
+  });
   // The countertops as the Sketch shades them: the perimeter's, cut to its runs and corners, and the island's.
-  const outline = [
-    ...perimeterTop(cabinets, appliances, walls, CABINET_PRESETS, scale).outline,
-    ...islandTop(cabinets, appliances, walls, CABINET_PRESETS, scale, input.islandSeatingIn).outline,
-  ];
+  const outline = [...perimeterTop(cabinets, appliances, walls, CABINET_PRESETS, scale).outline, ...isle.top];
   const fillers = islandJointFillers(cabinets, scale).map((f) => f.wedge);
   const sinks = cabinets.flatMap((c) => {
     const { width, depth } = cabinetSizeIn(c, CABINET_PRESETS, scale);
@@ -89,6 +93,7 @@ const PlanPicture = React.forwardRef<Konva.Stage, { input: KitchenDrawingInput; 
       onDragEnd={noop}
       zoom={zoom}
       corner={cornerFootprint(cabinet, CABINET_PRESETS, scale)}
+      cut={cabinet.location === 'island' ? cutOutline(cabinet, isle.cuts)?.flatMap((p) => [p.x, p.y]) : null}
     />
   );
   const applianceShape = (appliance: KitchenDrawingInput['appliances'][number]) => (
@@ -150,6 +155,7 @@ const PlanPicture = React.forwardRef<Konva.Stage, { input: KitchenDrawingInput; 
           />
         ))}
         {cabinets.filter((c) => c.cab_type !== 'wall').map(cabinetShape)}
+        <IslandFinishShapes shape={isle} style={input.island.style} zoom={zoom} />
         {sinks.map((sink) => (
           <SinkShape key={`sink-${sink.cabinet.id}`} bowls={sinkBowls} {...sink} />
         ))}

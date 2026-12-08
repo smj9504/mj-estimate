@@ -77,6 +77,18 @@ class CabinetSketchFinish(BaseModel):
     floor: str = "light_oak"
 
 
+class CabinetSketchIslandCorner(BaseModel):
+    """An island corner cut at 45° (clip: the cabinets and the top) or rounded (the top only).
+
+    A corner of one island cabinet, as seen from its doors; see the frontend's islandFinish.ts.
+    """
+
+    cabinet_id: str
+    corner: str                # back_left / back_right / front_right / front_left
+    kind: str                  # clip / round
+    size_in: float = Field(..., gt=0, le=48)
+
+
 class CabinetSketchOverlayData(BaseModel):
     walls: List[CabinetSketchWall] = Field(default_factory=list)
     cabinets: List[CabinetSketchCabinet] = Field(default_factory=list)
@@ -95,6 +107,8 @@ class CabinetSketchOverlayData(BaseModel):
     # Inches a face's backsplash stops short of its [left, right] end, as
     # you face that wall.
     backsplash_trim: Optional[Dict[str, List[float]]] = None
+    # The island's corners cut at 45° or rounded.
+    island_corners: Optional[List[CabinetSketchIslandCorner]] = None
 
 
 class CabinetSketchResponse(BaseModel):

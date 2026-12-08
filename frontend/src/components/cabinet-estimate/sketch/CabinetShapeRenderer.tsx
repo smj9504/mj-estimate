@@ -111,6 +111,11 @@ export interface CabinetShapeRendererProps {
   corner?: CornerShape | null;
   /** A blind corner with its sink in the open part: the code goes on the blind part, clear of the sink. */
   labelOnBlind?: boolean;
+  /**
+   * Its outline with an island's clipped corner cut off (own frame, flat x, y
+   * list; islandFinish.cutOutline), drawn in place of its box.
+   */
+  cut?: number[] | null;
 }
 
 const CabinetShapeRenderer: React.FC<CabinetShapeRendererProps> = ({
@@ -123,6 +128,7 @@ const CabinetShapeRenderer: React.FC<CabinetShapeRendererProps> = ({
   zoom = 1,
   corner,
   labelOnBlind = false,
+  cut = null,
   onContextMenu,
   handles = true,
 }) => {
@@ -276,7 +282,7 @@ const CabinetShapeRenderer: React.FC<CabinetShapeRendererProps> = ({
   // unclickable) as the Transformer's frame. A blind corner keeps the box
   // and shades the end the other run covers.
   const shaped = corner ? cornerOutline(corner, width, height) : null;
-  const outline = shaped?.outline ?? null;
+  const outline = cut ?? shaped?.outline ?? null;
   const blind = corner?.kind === 'blind' ? corner : null;
   const blindX = blind ? (blind.side === 'left' ? 0 : width - blind.blind) : 0;
   // The stretch of the width the code is centred in.

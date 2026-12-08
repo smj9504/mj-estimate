@@ -107,6 +107,17 @@ import { settleBlindEnds, withPatches } from './blindCornerEnd';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS, takeoffTrim } from './cabinetTrimTakeoff';
 import { ISLAND_SEATING_OPTIONS, islandTop as islandTopOf, perimeterTop } from './cabinetCountertop';
 import { planTakeoffOf, type PlanTakeoff } from './cabinetPlanTakeoff';
+import {
+  cutOutline,
+  islandCornerSpots,
+  islandShape,
+  type IslandCornerCut,
+  type IslandDesign,
+  type IslandPanelStyle,
+  type IslandPostRule,
+  type PlanIslandFinish,
+} from './islandFinish';
+import IslandFinishShapes from './IslandFinishShapes';
 import { applianceSolids, cabinetSolids, toPlanIn, wallSolids } from './cabinet3dModel';
 import {
   backsplashLayout,
@@ -146,6 +157,7 @@ const sectionOf = (cabinet: CabinetSketchCabinet): SectionType =>
 const NO_APPLIANCES: CabinetSketchAppliance[] = [];
 const NO_LIST: { type: string; qty: number }[] = [];
 const NO_HOOD_WALLS: HoodWall[] = [];
+const NO_CORNERS: IslandCornerCut[] = [];
 
 /**
  * View transform of the plan stage. Canvas coordinates are saved at the
@@ -240,6 +252,17 @@ export interface CabinetSketchEditorProps {
   islandTwoSided?: boolean;
   /** "Use in estimate" on the plan's island top — set the Edit tab's island countertop SF, and its angled corners, to it. */
   onApplyIslandTopSf?: (sf: number, angledCorners: number) => void;
+  /** The Edit tab's island finish: what its back and ends are finished in, and where its decorative posts stand. */
+  islandPanelStyle?: IslandPanelStyle;
+  islandPosts?: IslandPostRule;
+  /**
+   * The island's clipped and rounded corners and its posts as drawn, once
+   * the sketch is open and whenever they change: the Edit tab's counts
+   * follow them. null while no island cabinet is drawn, so they are typed in.
+   */
+  onIslandFinish?: (finish: PlanIslandFinish | null) => void;
+  /** "Use in estimate" on the plan's island back and ends — set the Edit tab's island back and end panels from these linear feet. */
+  onApplyIslandPanels?: (lf: { back: number; end: number }) => void;
   /** "Use in estimate" on the plan's perimeter countertop — set the Edit tab's countertop SF, and its angled corners, to it. */
   onApplyCountertop?: (top: { sf: number; angledCorners: number }) => void;
   /**
@@ -318,6 +341,10 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   islandSeatingIn = 0,
   islandTwoSided = false,
   onApplyIslandTopSf,
+  islandPanelStyle = 'flat',
+  islandPosts = 'none',
+  onIslandFinish,
+  onApplyIslandPanels,
   onApplyCountertop,
   onPlanTakeoff,
   applianceList = NO_LIST,
@@ -413,6 +440,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     syncAppliances,
     setFinish,
     setBacksplash,
+    setIslandCorners,
     loadOverlayData,
     markSaved,
     undo,
@@ -933,6 +961,47 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   useEffect(() => {
     if (loaded) onPlanTakeoffRef.current?.(JSON.parse(takeoffKey) as PlanTakeoff | null);
   }, [loaded, takeoffKey]);
+
+  // The island finished as the estimate says: its corners cut as the sketch has them, the sides that show, the posts.
+  const islandCorners = state.overlayData.island_corners ?? NO_CORNERS;
+  const islandDesign = useMemo<IslandDesign>(
+    () => ({ seatingIn: islandSeatingIn, corners: islandCorners, style: islandPanelStyle, posts: islandPosts }),
+    [islandSeatingIn, islandCorners, islandPanelStyle, islandPosts]
+  );
+  const islandFinish = useMemo(
+    () => islandShape(cabinets, scalePixelsPerFoot, islandDesign, { walls, top: islandTop.outline }),
+    [cabinets, scalePixelsPerFoot, islandDesign, walls, islandTop.outline]
+  );
+  const cornerSpots = useMemo(
+    () => islandCornerSpots(cabinets, scalePixelsPerFoot, islandSeatingIn, { walls, top: islandTop.outline }),
+    [cabinets, scalePixelsPerFoot, islandSeatingIn, walls, islandTop.outline]
+  );
+  // Each island cabinet a clipped corner cuts into, drawn cut.
+  const islandCuts = useMemo(() => {
+    const cut = new Map<string, number[]>();
+    for (const c of cabinets) {
+      const outline = c.location === 'island' ? cutOutline(c, islandFinish.cuts) : null;
+      if (outline) cut.set(c.id, outline.flatMap((p) => [p.x, p.y]));
+    }
+    return cut;
+  }, [cabinets, islandFinish.cuts]);
+  // Its cut corners and posts, to the Edit tab as they change; null while no island is drawn.
+  const onIslandFinishRef = useRef(onIslandFinish);
+  onIslandFinishRef.current = onIslandFinish;
+  const islandDrawn = cabinets.some((c) => c.location === 'island' && c.cab_type !== 'wall');
+  const postCount = islandFinish.posts.length;
+  useEffect(() => {
+    if (!loaded) return;
+    onIslandFinishRef.current?.(
+      islandDrawn ? { clipped: islandFinish.clipped, rounded: islandFinish.rounded, posts: postCount } : null
+    );
+  }, [loaded, islandDrawn, islandFinish.clipped, islandFinish.rounded, postCount]);
+  const cornerControls = (c: CabinetSketchCabinet) => {
+    const spots = c.location === 'island' ? cornerSpots.filter((s) => s.cabinet_id === c.id) : [];
+    return spots.length > 0
+      ? { spots, cuts: islandCorners, onChange: (cuts: IslandCornerCut[]) => setIslandCorners(cuts) }
+      : undefined;
+  };
 
   // The right-click panel: the cabinet it edits, and where it opened in the plan's frame.
   const [editPanel, setEditPanel] = useState<{ id: string; left: number; top: number } | null>(null);
@@ -1864,13 +1933,30 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       ? [{
           key: 'island',
           label: 'Island top',
-          value: `${islandTop.sf} SF${islandTop.angledCorners > 0 ? `, ${islandTop.angledCorners} angled` : ''}`,
+          value: `${islandTop.sf} SF${islandTop.angledCorners > 0 ? `, ${islandTop.angledCorners} angled` : ''}${
+            islandFinish.clipped > 0 ? `, ${islandFinish.clipped} clipped` : ''
+          }${islandFinish.rounded > 0 ? `, ${islandFinish.rounded} rounded` : ''}`,
           tip: `The island countertop as drawn (shaded under the island): ${TOP_EDGE_OVERHANG_IN}" past every front, end and back${
             islandSeatingIn > 0 ? `, ${islandSeatingIn}" behind the backs for seating` : ''
           }, with the wedges of angled joints filled. The seating overhang is set with the island.${
             islandTop.angledCorners > 0 ? ' An angled top gets 20% more slab in the estimate, said on the PDF.' : ''
-          }`,
+          } The SF is the top before its corners are clipped or rounded, as the slab is bought; each such corner is a fee of its own, counted for the estimate as you cut them (right-click an island cabinet).`,
           use: onApplyIslandTopSf ? () => onApplyIslandTopSf(islandTop.sf, islandTop.angledCorners) : undefined,
+        }]
+      : []),
+    ...(islandFinish.backLf + islandFinish.endLf > 0
+      ? [{
+          key: 'island-panels',
+          label: 'Island back & ends',
+          value: `${islandFinish.backLf} + ${islandFinish.endLf} LF${postCount > 0 ? `, ${postCount} posts` : ''}`,
+          tip: `The island's sides that show, each taking a finished panel (${
+            islandPanelStyle === 'shaker' ? 'shaker frames' : islandPanelStyle === 'beadboard' ? 'beadboard' : 'flat'
+          }): ${islandFinish.backLf} LF of back and ${islandFinish.endLf} LF of ends, a clipped corner's angled face among the ends. ${
+            postCount > 0 ? `${postCount} decorative posts stand at its corners${islandPosts === 'corners_between' ? ' and between the back panels' : ''}; the estimate counts them as drawn. ` : ''
+          }Use in estimate sets the Island Panels from these LF.`,
+          use: onApplyIslandPanels
+            ? () => onApplyIslandPanels({ back: islandFinish.backLf, end: islandFinish.endLf })
+            : undefined,
         }]
       : []),
     ...(cabinets.length > 0
@@ -2090,6 +2176,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
               onChange={(change) => editCabinet(one, change)}
               cornerSide={one.corner_side}
               onCornerSide={(side) => updateCabinet({ id: one.id, corner_side: side })}
+              islandCorners={cornerControls(one)}
               onClose={deselect}
             />
           </>
@@ -2484,12 +2571,12 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                   />
                 )}
                 {/* The island top, under its cabinets, as one outlined piece: shows the overhang and closes the wedges of angled joints. */}
-                {islandTop.outline.length > 0 && (
+                {islandFinish.top.length > 0 && (
                   <Shape
                     sceneFunc={(ctx, shape) => {
                       // Holes wind the other way, so the nonzero fill leaves them open.
                       ctx.beginPath();
-                      for (const loop of islandTop.outline) {
+                      for (const loop of islandFinish.top) {
                         loop.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
                         ctx.closePath();
                       }
@@ -2535,8 +2622,11 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                       zoom={viewport.zoom}
                       corner={cornerShapes.get(cabinet.id)}
                       labelOnBlind={CABINET_PRESETS[cabinet.preset_code]?.specialty === 'blind_corner_sink'}
+                      cut={islandCuts.get(cabinet.id)}
                     />
                   ))}
+                {/* The island's finished back and ends, and its posts. */}
+                <IslandFinishShapes shape={islandFinish} style={islandPanelStyle} zoom={viewport.zoom} />
                 {sinks.map((sink) => (
                   <SinkShape key={`sink-${sink.cabinet.id}`} bowls={sinkBowls} {...sink} />
                 ))}
@@ -2695,6 +2785,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                 onChange={(change) => editCabinet(editedCabinet, change)}
                 cornerSide={editedCabinet.corner_side}
                 onCornerSide={(side) => updateCabinet({ id: editedCabinet.id, corner_side: side })}
+                islandCorners={cornerControls(editedCabinet)}
                 onClose={closeEditPanel}
                 style={{ left: editPanel.left, top: editPanel.top }}
               />
@@ -2740,6 +2831,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                 scalePixelsPerFoot={scalePixelsPerFoot}
                 height={canvasHeight}
                 islandSeatingIn={islandSeatingIn}
+                island={islandDesign}
                 finish={realistic ? drawnFinish : null}
                 surfaces={realistic ? look.surfaces : null}
                 crownMolding={crownMolding}

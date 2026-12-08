@@ -385,6 +385,14 @@ class CabinetEstimateService:
                     getattr(estimate, 'island_countertop_angled_corners', 0)
                     or 0
                 ),
+                island_countertop_clipped_corners=(
+                    getattr(estimate, 'island_countertop_clipped_corners', 0)
+                    or 0
+                ),
+                island_countertop_rounded_corners=(
+                    getattr(estimate, 'island_countertop_rounded_corners', 0)
+                    or 0
+                ),
                 include_drywall_repair=(
                     getattr(estimate, 'include_drywall_repair', False)
                     or False
@@ -476,6 +484,13 @@ class CabinetEstimateService:
                 ) or 0,
                 island_two_sided=bool(
                     getattr(estimate, 'island_two_sided', False)
+                ),
+                island_panel_style=(
+                    getattr(estimate, 'island_panel_style', None) or 'flat'
+                ),
+                island_posts=getattr(estimate, 'island_posts', None) or 'none',
+                island_post_count=(
+                    getattr(estimate, 'island_post_count', 0) or 0
                 ),
                 overhead_pct=(
                     estimate.overhead_pct

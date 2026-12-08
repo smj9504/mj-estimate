@@ -40,12 +40,12 @@ import type {
   CabinetSketchWall,
 } from '../../../types/cabinetSketch';
 import type { PresetCatalog } from './cabinetSketchLayout';
+import { PLAIN_ISLAND, type IslandDesign } from './islandFinish';
 import {
   applianceExtent,
   applianceSolids,
   cabinetSolids,
-  islandFillerSolids,
-  islandTopSlabs,
+  islandModel,
   perimeterTopSlabs,
   mainFacing,
   modelBounds,
@@ -263,6 +263,8 @@ export interface Cabinet3DViewProps {
   height: number;
   /** The Edit tab's island seating overhang, inches, for the island top. */
   islandSeatingIn?: number;
+  /** The island's cut corners, finished back and ends, and posts (islandFinish.ts); its seatingIn is islandSeatingIn's. */
+  island?: IslandDesign;
   /** Draw the realistic look, in this finish; absent for the drawing look. */
   finish?: CabinetSketchFinish | null;
   /** An option's chosen products over the finish, in the realistic look (productLook.ts). */
@@ -297,6 +299,7 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
     scalePixelsPerFoot,
     height,
     islandSeatingIn = 0,
+    island = PLAIN_ISLAND,
     finish = null,
     surfaces = null,
     crownMolding = false,
@@ -349,16 +352,21 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
       presets,
       scalePixelsPerFoot
     );
-    const island = islandTopSlabs(solids, perimeter.appliances, appliances, walls, presets, scalePixelsPerFoot, islandSeatingIn);
+    // The island: cut at its clipped corners, its top in one piece (a dishwasher under it lays none), its panels and posts.
+    const isle = islandModel(perimeter.solids, perimeter.appliances, appliances, walls, presets, scalePixelsPerFoot, {
+      ...island,
+      seatingIn: islandSeatingIn,
+    });
     return {
-      sceneSolids: perimeter.solids,
+      sceneSolids: isle.solids,
       extras: {
-        counters: [...perimeter.slabs, ...island.slabs],
-        fillers: islandFillerSolids(solids, scalePixelsPerFoot),
-        appliances: island.appliances,
+        counters: [...perimeter.slabs, ...isle.slabs],
+        fillers: isle.fillers,
+        decor: isle.decor,
+        appliances: isle.appliances,
       },
     };
-  }, [solids, scalePixelsPerFoot, islandSeatingIn, appliances, cabinets, presets, walls]);
+  }, [solids, scalePixelsPerFoot, islandSeatingIn, island, appliances, cabinets, presets, walls]);
 
   const frameView = useCallback(() => {
     const stage = stageRef.current;

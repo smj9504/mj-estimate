@@ -189,6 +189,14 @@ class CabinetEstimate(Base, BaseModel):
     # Cabinets on both long sides of the island, back to back: no back
     # panel, no seating side, and the Sketch lays the island out in two rows.
     island_two_sided = Column(Boolean, default=False)
+    # What the island's back and ends are finished in: flat (a plain
+    # finished panel), shaker (frames applied to it) or beadboard.
+    island_panel_style = Column(String(20), default="flat")
+    # Decorative posts (pilasters) on the island: where they stand (none /
+    # corners / corners_between, the back panels' breaks too) and how many;
+    # the Sketch counts them.
+    island_posts = Column(String(20), default="none")
+    island_post_count = Column(Integer, default=0)
 
     # Countertop (perimeter)
     countertop_material = Column(String(100), nullable=True)
@@ -212,6 +220,10 @@ class CabinetEstimate(Base, BaseModel):
         Float, nullable=True,
     )
     island_countertop_angled_corners = Column(Integer, default=0)
+    # Island top corners cut at 45° or rounded, each a fabrication fee; a
+    # clipped corner cuts the island under it too (angled framing).
+    island_countertop_clipped_corners = Column(Integer, default=0)
+    island_countertop_rounded_corners = Column(Integer, default=0)
 
     # Overview text for PDF
     overview_text = Column(Text, nullable=True)

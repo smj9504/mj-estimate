@@ -7,6 +7,7 @@
  */
 
 import type { CabinetLocation, CabType, DoorPattern } from './cabinetEstimate';
+import type { IslandCornerCut } from '../components/cabinet-estimate/sketch/islandFinish';
 
 export interface CabinetSketchWall {
   id: string;
@@ -115,6 +116,8 @@ export interface CabinetSketchOverlayData {
   backsplash_on?: string[] | null;
   /** Inches a face's backsplash stops short of its [left, right] end, as you face that wall. */
   backsplash_trim?: Record<string, number[]> | null;
+  /** The island's corners cut at 45° (cabinets and top) or rounded (top only): see islandFinish.ts. */
+  island_corners?: IslandCornerCut[] | null;
 }
 
 export interface CabinetSketch {

@@ -19,6 +19,7 @@ import type {
   CabinetSketchSelection,
 } from '../types/cabinetSketch';
 import { EMPTY_CABINET_OVERLAY_DATA } from '../types/cabinetSketch';
+import type { IslandCornerCut } from '../components/cabinet-estimate/sketch/islandFinish';
 
 /** The sketch's backsplash choices, any of them, set together. */
 type BacksplashChoices = Partial<
@@ -64,6 +65,7 @@ type CabinetSketchAction =
   | { type: 'SYNC_APPLIANCES'; payload: CabinetSketchAppliance[] }
   | { type: 'SET_FINISH'; payload: CabinetSketchFinish }
   | { type: 'SET_BACKSPLASH'; payload: BacksplashChoices }
+  | { type: 'SET_ISLAND_CORNERS'; payload: IslandCornerCut[] }
   | { type: 'LOAD_OVERLAY_DATA'; payload: CabinetSketchOverlayData }
   | { type: 'MARK_SAVED' }
   | { type: 'UNDO' }
@@ -429,6 +431,18 @@ function cabinetSketchReducer(
       };
     }
 
+    // The island's cut corners, as one undo step; none left is no list.
+    case 'SET_ISLAND_CORNERS': {
+      const { undoStack, redoStack } = pushUndo(state);
+      return {
+        ...state,
+        undoStack,
+        redoStack,
+        isDirty: true,
+        overlayData: { ...state.overlayData, island_corners: action.payload.length ? action.payload : null },
+      };
+    }
+
     case 'LOAD_OVERLAY_DATA':
       return {
         ...state,
@@ -523,6 +537,8 @@ export interface CabinetSketchStateReturn {
   setFinish: (finish: CabinetSketchFinish) => void;
   /** Which wall faces have backsplash and where it stops short (splashFaceKey keys, cabinetBacksplash.ts). */
   setBacksplash: (choices: BacksplashChoices) => void;
+  /** The island's corners cut at 45° or rounded (islandFinish.ts). */
+  setIslandCorners: (corners: IslandCornerCut[]) => void;
   loadOverlayData: (data: CabinetSketchOverlayData) => void;
   markSaved: () => void;
 
@@ -621,6 +637,10 @@ export function useCabinetSketchState(
     (choices: BacksplashChoices) => dispatch({ type: 'SET_BACKSPLASH', payload: choices }),
     []
   );
+  const setIslandCorners = useCallback(
+    (corners: IslandCornerCut[]) => dispatch({ type: 'SET_ISLAND_CORNERS', payload: corners }),
+    []
+  );
   const loadOverlayData = useCallback(
     (data: CabinetSketchOverlayData) => dispatch({ type: 'LOAD_OVERLAY_DATA', payload: data }),
     []
@@ -660,6 +680,7 @@ export function useCabinetSketchState(
     syncAppliances,
     setFinish,
     setBacksplash,
+    setIslandCorners,
     loadOverlayData,
     markSaved,
     undo,

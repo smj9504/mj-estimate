@@ -35,7 +35,7 @@ import {
 import type { DoorDesign, Face } from './cabinetFronts';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { WALL_HEIGHT_IN, applianceExtent, inPolygon, modelBounds, toPlan } from './cabinet3dModel';
-import type { ApplianceSolid, CabinetSolid, CounterSlab, FillerSolid, FrontRun, Pt2, WallSolid } from './cabinet3dModel';
+import type { ApplianceSolid, CabinetSolid, CounterSlab, DecorPrism, FillerSolid, FrontRun, Pt2, WallSolid } from './cabinet3dModel';
 import { COUNTER_SPLASH_IN, againstWall, applianceSplash, keptPart, splashPieces, splashSides, topSplashPieces } from './cabinetBacksplash';
 import type { BacksplashSpec, FaceKeep, HoodWall } from './cabinetBacksplash';
 import { finishMaterials } from './finishMaterials';
@@ -1047,6 +1047,12 @@ function fillerObject(filler: FillerSolid, paint: Paint): THREE.Group {
   return group;
 }
 
+/** A piece of the island's finish (islandDecor), in plan coordinates: a panel, a frame, a groove, a post. */
+function decorObject(piece: DecorPrism, paint: Paint): THREE.Mesh {
+  const mesh = new THREE.Mesh(prism(piece.outline, piece.y0, piece.y1), paint.mat(piece.surface));
+  return piece.edges === false ? mesh : paint.outline(mesh, COLORS.faceEdge);
+}
+
 /**
  * A wall. In the drawing look it is see-through, so the cabinets stay in
  * view from any side; in the realistic look it is solid, and remembers
@@ -1085,6 +1091,7 @@ export function buildCabinetScene(
   {
     counters = [],
     fillers = [],
+    decor = [],
     appliances = [],
     finish = null,
     surfaces = null,
@@ -1094,6 +1101,8 @@ export function buildCabinetScene(
   }: {
     counters?: CounterSlab[];
     fillers?: FillerSolid[];
+    /** The island's finished panels and posts (islandDecor). */
+    decor?: DecorPrism[];
     appliances?: ApplianceSolid[];
     /** Draw the realistic look, in this finish; absent for the drawing look. */
     finish?: CabinetSketchFinish | null;
@@ -1171,6 +1180,7 @@ export function buildCabinetScene(
     }
   }
   for (const filler of fillers) root.add(fillerObject(filler, paint));
+  for (const piece of decor) root.add(decorObject(piece, paint));
   for (const a of appliances) {
     root.add(applianceObject(a, !!a.hostId && selectedIds.has(a.hostId), paint, walls, splash));
   }

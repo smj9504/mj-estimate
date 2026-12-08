@@ -31,6 +31,14 @@ import {
   type Catalog,
 } from '../cabinetBoxChoices';
 import { cornerKind } from './cabinetSketchLayout';
+import {
+  CLIP_DEFAULT_IN,
+  CORNER_LABELS,
+  ROUND_DEFAULT_IN,
+  type IslandCornerCut,
+  type IslandCornerKind,
+  type IslandCornerSpot,
+} from './islandFinish';
 
 const { Text } = Typography;
 
@@ -49,6 +57,15 @@ export interface CabinetEditPanelProps {
   /** Which end of a blind corner is blind, seen from the front; with onCornerSide, the panel lets it be changed. */
   cornerSide?: 'left' | 'right';
   onCornerSide?: (side: 'left' | 'right') => void;
+  /**
+   * An island cabinet's outside corners (islandCornerSpots), the island's cut
+   * corners and how to change them: the panel offers Square / Clip / Round on each.
+   */
+  islandCorners?: {
+    spots: IslandCornerSpot[];
+    cuts: IslandCornerCut[];
+    onChange: (cuts: IslandCornerCut[]) => void;
+  };
   onClose: () => void;
   style?: React.CSSProperties;
   /**
@@ -71,6 +88,7 @@ const CabinetEditPanel: React.FC<CabinetEditPanelProps> = ({
   onChange,
   cornerSide = 'left',
   onCornerSide,
+  islandCorners,
   onClose,
   style,
   docked = false,
@@ -299,6 +317,65 @@ const CabinetEditPanel: React.FC<CabinetEditPanelProps> = ({
             />
           </Tooltip>
         )}
+
+      {islandCorners &&
+        islandCorners.spots.map((spot) => {
+          const cut = islandCorners.cuts.find((c) => c.cabinet_id === spot.cabinet_id && c.corner === spot.corner);
+          const kind: IslandCornerKind | 'square' = cut?.kind ?? 'square';
+          const others = islandCorners.cuts.filter((c) => c !== cut);
+          const max = kind === 'clip' ? spot.maxClipIn : spot.maxRoundIn;
+          const set = (next: IslandCornerKind | 'square', size?: number) => {
+            if (next === 'square') return islandCorners.onChange(others);
+            const limit = next === 'clip' ? spot.maxClipIn : spot.maxRoundIn;
+            const wanted = size ?? (cut?.kind === next ? cut.size_in : next === 'clip' ? CLIP_DEFAULT_IN : ROUND_DEFAULT_IN);
+            islandCorners.onChange([
+              ...others,
+              { cabinet_id: spot.cabinet_id, corner: spot.corner, kind: next, size_in: Math.max(1, Math.min(wanted, limit)) },
+            ]);
+          };
+          return (
+            <React.Fragment key={spot.corner}>
+              {field(
+                CORNER_LABELS[spot.corner],
+                <Tooltip
+                  title={
+                    spot.clip
+                      ? "Clip cuts the island's corner at 45° (cabinets, panels and top); Round rounds the countertop corner only. Each is a fee on the top, priced as the full rectangle."
+                      : 'Doors or a wall on one side of this corner: the countertop corner can be rounded, not clipped.'
+                  }
+                >
+                  <Segmented<IslandCornerKind | 'square'>
+                    size={size}
+                    aria-label={`${CORNER_LABELS[spot.corner]} corner`}
+                    value={kind}
+                    options={[
+                      { label: 'Square', value: 'square' },
+                      { label: 'Clip', value: 'clip', disabled: !spot.clip || spot.maxClipIn < 1 },
+                      { label: 'Round', value: 'round', disabled: spot.maxRoundIn < 1 },
+                    ]}
+                    onChange={(v) => set(v)}
+                  />
+                </Tooltip>
+              )}
+              {/* How far the cut runs back along each side, or the top's radius: a row of its own, under its corner. */}
+              {cut &&
+                field(
+                  kind === 'clip' ? 'Cut back' : 'Radius',
+                  <InputNumber
+                    size={size}
+                    aria-label={`${CORNER_LABELS[spot.corner]} ${kind === 'clip' ? 'cut back' : 'radius'}`}
+                    style={{ width: 110 }}
+                    min={1}
+                    max={max}
+                    step={0.5}
+                    addonAfter='"'
+                    value={cut.size_in}
+                    onChange={(v) => v && set(cut.kind, v)}
+                  />
+                )}
+            </React.Fragment>
+          );
+        })}
 
       {docked ? (
         <p className="ce-hint-text">{note}</p>

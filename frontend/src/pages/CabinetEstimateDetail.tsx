@@ -54,7 +54,15 @@ import { boxKey } from '../components/cabinet-estimate/sketch/cabinetSketchLayou
 import { SINK_SPECIALTIES } from '../components/cabinet-estimate/sketch/sketchAppliances';
 import { ovenDetachReset } from '../components/cabinet-estimate/ovenDetachReset';
 import { planTakeoff, planTakeoffFields, type PlanTakeoff } from '../components/cabinet-estimate/sketch/cabinetPlanTakeoff';
-import { ISLAND_SEATING_OPTIONS } from '../components/cabinet-estimate/sketch/cabinetCountertop';
+import { ISLAND_SEATING_OPTIONS, islandTop } from '../components/cabinet-estimate/sketch/cabinetCountertop';
+import {
+  ISLAND_PANEL_STYLES,
+  ISLAND_POST_RULES,
+  planIslandFinish,
+  type IslandPanelStyle,
+  type IslandPostRule,
+  type PlanIslandFinish,
+} from '../components/cabinet-estimate/sketch/islandFinish';
 import { cabinetSketchService } from '../services/cabinetSketchService';
 import type { BoxFields } from '../components/cabinet-estimate/cabinetBoxChoices';
 import type { CabinetBoxCreate, CabinetEstimate, CabinetEstimateUpdate, CabinetLocation } from '../types/cabinetEstimate';
@@ -387,6 +395,9 @@ const CabinetEstimateDetail: React.FC = () => {
   const finishName: string | undefined = Form.useWatch('finish', { form, preserve: true });
   const overlayStyle: string | undefined = Form.useWatch('overlay_style', { form, preserve: true });
   const islandType: string | undefined = Form.useWatch('island_type', { form, preserve: true });
+  // The island's finish (saved with the estimate): its back and ends' panels, and where decorative posts stand.
+  const islandPanelStyle: IslandPanelStyle = Form.useWatch('island_panel_style', { form, preserve: true }) ?? 'flat';
+  const islandPosts: IslandPostRule = Form.useWatch('island_posts', { form, preserve: true }) ?? 'none';
 
   // Watch island panel SF values for reactive LF display
   const endPanelSf = Form.useWatch('island_end_panel_sqft', form) || 0;
@@ -577,12 +588,17 @@ const CabinetEstimateDetail: React.FC = () => {
         island_back_panel_sqft: estimate.island_back_panel_sqft || 0,
         peninsula_back_panel_sqft: estimate.peninsula_back_panel_sqft || 0,
         island_two_sided: estimate.island_two_sided ?? false,
+        island_panel_style: estimate.island_panel_style ?? 'flat',
+        island_posts: estimate.island_posts ?? 'none',
+        island_post_count: estimate.island_post_count ?? 0,
         countertop_material: estimate.countertop_material,
         countertop_sqft: estimate.countertop_sqft,
         countertop_angled_corners: estimate.countertop_angled_corners ?? 0,
         island_countertop_material: estimate.island_countertop_material,
         island_countertop_sqft: estimate.island_countertop_sqft,
         island_countertop_angled_corners: estimate.island_countertop_angled_corners ?? 0,
+        island_countertop_clipped_corners: estimate.island_countertop_clipped_corners ?? 0,
+        island_countertop_rounded_corners: estimate.island_countertop_rounded_corners ?? 0,
         overview_text: estimate.overview_text,
         target_total: estimate.target_total || null,
         overhead_pct: (estimate.overhead_pct ?? 0.15) * 100,
@@ -662,6 +678,34 @@ const CabinetEstimateDetail: React.FC = () => {
     );
     if (Object.keys(patch).length > 0) form.setFieldsValue(patch);
   }, [estimate, plan, form]);
+
+  // The island's clipped and rounded corners and its posts follow the plan the same way. The
+  // Sketch says null once no island cabinet is drawn there, and the counts are typed in again.
+  const [liveIsland, setLiveIsland] = useState<PlanIslandFinish | null | undefined>(undefined);
+  const savedIsland = useMemo(() => {
+    const od = savedSketch?.overlay_data;
+    if (!od) return null;
+    const scale = savedSketch.scale_pixels_per_foot ?? 20;
+    const cabinets = od.cabinets ?? [];
+    const walls = od.walls ?? [];
+    return planIslandFinish(
+      cabinets,
+      scale,
+      { seatingIn: islandSeatingIn, corners: od.island_corners ?? [], style: islandPanelStyle, posts: islandPosts },
+      { walls, top: islandTop(cabinets, od.appliances ?? [], walls, CABINET_PRESETS, scale, islandSeatingIn).outline }
+    );
+  }, [savedSketch, islandSeatingIn, islandPanelStyle, islandPosts]);
+  const planIsland = liveIsland !== undefined ? liveIsland : savedIsland;
+  useEffect(() => {
+    if (!estimate || !planIsland) return;
+    const want: Record<string, number> = {
+      island_countertop_clipped_corners: planIsland.clipped,
+      island_countertop_rounded_corners: planIsland.rounded,
+      island_post_count: planIsland.posts,
+    };
+    const patch = Object.fromEntries(Object.entries(want).filter(([name, n]) => (form.getFieldValue(name) ?? 0) !== n));
+    if (Object.keys(patch).length > 0) form.setFieldsValue(patch);
+  }, [estimate, planIsland, form]);
 
   // ── Mutations ──
   const saveMutation = useMutation({
@@ -1245,6 +1289,16 @@ const CabinetEstimateDetail: React.FC = () => {
           message.success(`Island countertop set to ${sf} SF${corners}${onEditTab} — Save or Save & Calculate to price it`);
         }}
         onPlanTakeoff={setLivePlan}
+        islandPanelStyle={islandPanelStyle}
+        islandPosts={islandPosts}
+        onIslandFinish={setLiveIsland}
+        onApplyIslandPanels={({ back, end }) => {
+          const backSf = islandTwoSided ? 0 : Math.round(back * backPanelHeight * 10) / 10;
+          const endSf = Math.round(end * endPanelHeight * 10) / 10;
+          form.setFieldsValue({ island_back_panel_sqft: backSf, island_end_panel_sqft: endSf });
+          const backText = islandTwoSided ? '' : `back ${backSf} SF (${back} LF) and `;
+          message.success(`Island panels set to ${backText}ends ${endSf} SF (${end} LF)${onEditTab} — Save or Save & Calculate to price it`, 6);
+        }}
         onApplyCountertop={({ sf, angledCorners }) => {
           form.setFieldsValue({ countertop_sqft: sf, countertop_angled_corners: angledCorners });
           const corners = angledCorners > 0 ? ` with ${angledCorners} angled corner${angledCorners === 1 ? '' : 's'}` : '';
@@ -2154,18 +2208,77 @@ const CabinetEstimateDetail: React.FC = () => {
                         )}
                       </Col>
                     </Row>
-                    {pricingInfo && form.getFieldValue('tier') && (
+                    {/* What the back and ends are finished in, and the decorative posts at its corners. */}
+                    <Row gutter={8} style={{ marginTop: 8 }}>
+                      <Col xs={24} sm={9}>
+                        <Form.Item
+                          name="island_panel_style"
+                          label="Finish"
+                          preserve
+                          style={{ marginBottom: 4 }}
+                          tooltip="What the island's back and ends are finished in, one finish for all of them: a flat panel matching the cabinets, applied shaker frames, or beadboard. Shaker and beadboard add to each panel SF, and the Sketch and 3D draw them."
+                        >
+                          <Select options={ISLAND_PANEL_STYLES} />
+                        </Form.Item>
+                      </Col>
+                      <Col xs={14} sm={9}>
+                        <Form.Item
+                          name="island_posts"
+                          label="Decorative posts"
+                          preserve
+                          style={{ marginBottom: 4 }}
+                          tooltip="Posts (pilasters, also called legs or columns) stand at the island's outside corners, and between its back panels if chosen. The Sketch places and counts them."
+                        >
+                          <Select
+                            options={ISLAND_POST_RULES}
+                            onChange={(rule: IslandPostRule) => {
+                              // Typed in by hand: a straight island has four outside corners.
+                              if (!planIsland && rule !== 'none' && !form.getFieldValue('island_post_count')) {
+                                form.setFieldsValue({ island_post_count: 4 });
+                              }
+                            }}
+                          />
+                        </Form.Item>
+                      </Col>
+                      <Col xs={10} sm={6}>
+                        <Form.Item
+                          name="island_post_count"
+                          label="Posts"
+                          preserve
+                          style={{ marginBottom: 4 }}
+                          extra={planIsland && islandPosts !== 'none' ? 'From the Sketch' : undefined}
+                        >
+                          <InputNumber min={0} max={60} style={{ width: '100%' }} disabled={!!planIsland || islandPosts === 'none'} />
+                        </Form.Item>
+                      </Col>
+                    </Row>
+                    {pricingInfo && tier && (
                       <div style={{ marginTop: 4 }}>
                         <Text type="secondary" style={{ fontSize: 12 }}>
-                          End: ${pricingInfo.island_panel_pricing?.end_panel_per_sf?.[form.getFieldValue('tier') as string] || '—'}/SF
+                          End: ${pricingInfo.island_panel_pricing?.end_panel_per_sf?.[tier] || '—'}/SF
                           {!islandTwoSided && (
                             <>
                               {' | '}
-                              Back: ${pricingInfo.island_panel_pricing?.back_panel_per_sf?.[form.getFieldValue('tier') as string] || '—'}/SF
+                              Back: ${pricingInfo.island_panel_pricing?.back_panel_per_sf?.[tier] || '—'}/SF
                             </>
                           )}
                           {' + $'}
                           {pricingInfo.island_panel_pricing?.install_per_sf || '—'}/SF install
+                          {islandPanelStyle !== 'flat' && (
+                            <>
+                              {' | '}
+                              {islandPanelStyle === 'shaker' ? 'Shaker' : 'Beadboard'}: +$
+                              {pricingInfo.island_finish_pricing?.style_premium?.[`${islandPanelStyle}_per_sf`]?.[tier] ?? '—'}/SF + $
+                              {pricingInfo.island_finish_pricing?.style_premium?.[`${islandPanelStyle}_install_per_sf`] ?? '—'}/SF install
+                            </>
+                          )}
+                          {islandPosts !== 'none' && (
+                            <>
+                              {' | '}
+                              Posts: ${pricingInfo.island_finish_pricing?.posts?.[tier] ?? '—'} + $
+                              {pricingInfo.island_finish_pricing?.posts?.install_each ?? '—'} install each
+                            </>
+                          )}
                         </Text>
                       </div>
                     )}
@@ -2201,6 +2314,12 @@ const CabinetEstimateDetail: React.FC = () => {
                       const topDepthIn = 24 * rows + 1.5 + Math.max(1.5, islandSeatingIn);
                       const suggestedSf =
                         islandBaseLf > 0 ? Math.round(((topLengthIn * topDepthIn) / 144) * 10) / 10 : 0;
+                      // A clipped or rounded corner's fee, for the top's material.
+                      const cornerMaterial: string | undefined =
+                        getFieldValue('island_countertop_material') || getFieldValue('countertop_material');
+                      const cornerRate = cornerMaterial
+                        ? pricingInfo?.island_finish_pricing?.shaped_corner?.[cornerMaterial]
+                        : undefined;
                       return (
                         <div style={{ borderTop: '1px solid #f0f0f0', margin: '16px 0', paddingTop: 12 }}>
                           <Text strong style={{ fontSize: 12, display: 'block', marginBottom: 8 }}>Island Countertop</Text>
@@ -2227,6 +2346,30 @@ const CabinetEstimateDetail: React.FC = () => {
                               >
                                 <InputNumber min={0} max={20} style={{ width: '100%' }} disabled={!!planCorners} />
                               </Form.Item>
+                              <Row gutter={8}>
+                                <Col xs={12}>
+                                  <Form.Item
+                                    name="island_countertop_clipped_corners"
+                                    label="Clipped"
+                                    preserve
+                                    tooltip={`Island corners cut off at 45°: the cabinets, a finished panel on the cut and the top all follow it. The top is priced as the full rectangle plus a fee a corner${cornerRate ? ` ($${cornerRate} in ${cornerMaterial})` : ''}, and each adds angled framing. Set on the corner in the Sketch (right-click an island cabinet); counted from there once island cabinets are drawn.`}
+                                    extra={planIsland ? 'From the Sketch' : undefined}
+                                  >
+                                    <InputNumber min={0} max={20} style={{ width: '100%' }} disabled={!!planIsland} />
+                                  </Form.Item>
+                                </Col>
+                                <Col xs={12}>
+                                  <Form.Item
+                                    name="island_countertop_rounded_corners"
+                                    label="Rounded"
+                                    preserve
+                                    tooltip={`Island top corners cut to a radius; the cabinets under them stay square. A fee a corner${cornerRate ? ` ($${cornerRate} in ${cornerMaterial})` : ''} for the cut and polish. Set on the corner in the Sketch (right-click an island cabinet); counted from there once island cabinets are drawn.`}
+                                    extra={planIsland ? 'From the Sketch' : undefined}
+                                  >
+                                    <InputNumber min={0} max={20} style={{ width: '100%' }} disabled={!!planIsland} />
+                                  </Form.Item>
+                                </Col>
+                              </Row>
                               {suggestedSf > 0 && (
                                 <Space size={4} wrap>
                                   <Text type="secondary" style={{ fontSize: 12 }}>

@@ -2,6 +2,7 @@
  * Cabinet Estimate types
  */
 
+import type { IslandPanelStyle, IslandPostRule } from '../components/cabinet-estimate/sketch/islandFinish';
 import type { ProductSnapshot } from './productLibrary';
 import type { PriceBookSummary } from './unitPrices';
 
@@ -177,6 +178,11 @@ export interface CabinetEstimate {
   peninsula_back_panel_sqft?: number;
   /** Cabinets on both long sides, back to back: no back panel, no seating side; the Sketch lays the island in two rows. */
   island_two_sided?: boolean | null;
+  /** flat / shaker / beadboard: what the island's back and ends are finished in. */
+  island_panel_style?: IslandPanelStyle | null;
+  /** Where decorative posts stand on the island (none / corners / corners_between), and how many. */
+  island_posts?: IslandPostRule | null;
+  island_post_count?: number | null;
   countertop_material?: string;
   countertop_sqft?: number;
   /** Places the perimeter top turns at an angle other than 90°: priced on 20% more slab. */
@@ -186,6 +192,9 @@ export interface CabinetEstimate {
   island_countertop_material?: string;
   island_countertop_sqft?: number;
   island_countertop_angled_corners?: number;
+  /** Island top corners cut at 45° (the island under them too) or rounded: a fee each. */
+  island_countertop_clipped_corners?: number;
+  island_countertop_rounded_corners?: number;
   overview_text?: string;
   target_total?: number | null;
   subtotal: number;
@@ -320,6 +329,11 @@ export interface CabinetEstimateCreate {
   island_back_panel_sqft?: number;
   peninsula_back_panel_sqft?: number;
   island_two_sided?: boolean;
+  /** flat / shaker / beadboard: what the island's back and ends are finished in. */
+  island_panel_style?: IslandPanelStyle | null;
+  /** Where decorative posts stand on the island (none / corners / corners_between), and how many. */
+  island_posts?: IslandPostRule | null;
+  island_post_count?: number | null;
   countertop_material?: string;
   countertop_sqft?: number;
   /** Places the perimeter top turns at an angle other than 90°: priced on 20% more slab. */
@@ -329,6 +343,9 @@ export interface CabinetEstimateCreate {
   island_countertop_material?: string;
   island_countertop_sqft?: number;
   island_countertop_angled_corners?: number;
+  /** Island top corners cut at 45° (the island under them too) or rounded: a fee each. */
+  island_countertop_clipped_corners?: number;
+  island_countertop_rounded_corners?: number;
   overview_text?: string;
   target_total?: number | null;
   overhead_pct?: number;
@@ -401,6 +418,11 @@ export interface CabinetEstimateUpdate {
   island_back_panel_sqft?: number;
   peninsula_back_panel_sqft?: number;
   island_two_sided?: boolean;
+  /** flat / shaker / beadboard: what the island's back and ends are finished in. */
+  island_panel_style?: IslandPanelStyle | null;
+  /** Where decorative posts stand on the island (none / corners / corners_between), and how many. */
+  island_posts?: IslandPostRule | null;
+  island_post_count?: number | null;
   countertop_material?: string;
   countertop_sqft?: number;
   /** Places the perimeter top turns at an angle other than 90°: priced on 20% more slab. */
@@ -410,6 +432,9 @@ export interface CabinetEstimateUpdate {
   island_countertop_material?: string;
   island_countertop_sqft?: number;
   island_countertop_angled_corners?: number;
+  /** Island top corners cut at 45° (the island under them too) or rounded: a fee each. */
+  island_countertop_clipped_corners?: number;
+  island_countertop_rounded_corners?: number;
   overview_text?: string;
   target_total?: number | null;
   overhead_pct?: number;
@@ -486,6 +511,12 @@ export interface PricingInfo {
   glass_door_premiums: Record<string, number>;
   crown_molding_pricing: Record<string, number>;
   island_panel_pricing: Record<string, any>;
+  /** The island's finish: shaker / beadboard premiums over the panel rate, posts by tier, the fee per shaped top corner. */
+  island_finish_pricing?: {
+    style_premium: Record<string, any>;
+    posts: Record<string, number>;
+    shaped_corner: Record<string, number>;
+  };
   prefab_island_pricing: Record<string, any>;
   prefab_island_install: Record<string, number>;
   tall_cabinet_types: Record<string, Record<string, number>>;

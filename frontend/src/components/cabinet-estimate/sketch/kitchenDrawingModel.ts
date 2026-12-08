@@ -21,6 +21,7 @@ import { finishOf } from './kitchenFinish';
 import { productLook } from './productLook';
 import type { ProductSurfaces } from './productLook';
 import { reconcileAppliances } from './sketchAppliances';
+import type { IslandDesign, IslandPanelStyle, IslandPostRule } from './islandFinish';
 
 export interface KitchenDrawingInput {
   cabinets: CabinetSketchCabinet[];
@@ -31,6 +32,8 @@ export interface KitchenDrawingInput {
   crownMolding: boolean;
   archedDoors: boolean;
   islandSeatingIn: number;
+  /** The island's cut corners (saved with the sketch), and its back, ends and posts as the estimate has them. */
+  island: IslandDesign;
   /** The finish the realistic 3D look draws, with the products' surfaces over it. */
   finish: CabinetSketchFinish;
   surfaces: ProductSurfaces;
@@ -85,6 +88,8 @@ export function drawingInput(
     | 'appliance_list'
     | 'island_seating_overhang_in'
     | 'island_two_sided'
+    | 'island_panel_style'
+    | 'island_posts'
   > &
     Partial<Pick<CabinetEstimate, 'include_backsplash' | 'include_hood_wall_tile'>>,
   presets: PresetCatalog
@@ -116,6 +121,12 @@ export function drawingInput(
     archedDoors: finish.door_style === 'arched',
     // Back to back, neither side of the island is free for seating.
     islandSeatingIn: twoSided ? 0 : estimate.island_seating_overhang_in ?? 0,
+    island: {
+      seatingIn: twoSided ? 0 : estimate.island_seating_overhang_in ?? 0,
+      corners: overlay.island_corners ?? [],
+      style: (estimate.island_panel_style ?? 'flat') as IslandPanelStyle,
+      posts: (estimate.island_posts ?? 'none') as IslandPostRule,
+    },
     finish,
     surfaces: look.surfaces,
     backsplash: { off: overlay.backsplash_off, on: overlay.backsplash_on, trim: overlay.backsplash_trim },
