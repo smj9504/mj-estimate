@@ -214,4 +214,36 @@ test.describe('a range between angled walls, and a blind corner sink base', () =
     await page.getByText('Front', { exact: true }).click();
     await page.locator('.ce-stage').first().screenshot({ path: testInfo.outputPath('blind-left-front.png') });
   });
+
+  test('dragged to the end of the run on a side wall, it joins that run in an L instead of turning onto the B36', async ({ page }, testInfo) => {
+    // A west wall (face x = 40) with a B36 backed onto it, y 80-140; the
+    // SBBC54 out in the room, its back to the south, x 310-400, y 220-260.
+    const server = await start(page, [box('SBBC54', 54, 'blind_corner_sink', 0), box('B36', 36, null, 1)], {
+      walls: [wall('w', 40 - HALF, 0, 40 - HALF, 200)],
+      appliances: [],
+      element_order: [],
+      cabinets: [cab('s', 'B36', 40, 140, 36, 270), cab('bc', 'SBBC54', 400, 260, 54, 180)],
+    });
+    const plan = page.locator('.konvajs-content').first();
+
+    // Its middle (355, 240) to below the B36's end, its left end on the wall: x 40-130, y 140-180.
+    const from = await onScreen(page, 355, 240);
+    const to = await onScreen(page, 87, 162);
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(to.x, to.y, { steps: 12 });
+    await page.mouse.up();
+
+    // It stays as the drag showed it: turned the same way, its front against the B36's end.
+    const pose = (id: string) => {
+      const c = server.overlay.cabinets.find(k => k.id === id) as unknown as { x: number; y: number; rotation: number };
+      return [c.x, c.y, c.rotation].map(v => Math.round(v * 1000) / 1000);
+    };
+    await expect.poll(() => pose('bc')).toEqual([130, 180, 180]);
+    expect(pose('s')).toEqual([40, 140, 270]);
+    // The B36 covers its end by the wall: that end is blind.
+    await expect.poll(() => server.overlay.cabinets.find(c => c.id === 'bc')?.corner_side).toBe('right');
+    await page.keyboard.press('Escape');
+    await plan.screenshot({ path: testInfo.outputPath('blind-l-off-the-run.png') });
+  });
 });

@@ -482,6 +482,40 @@ describe('snapCabinetToNeighbors', () => {
     expect(placed.y).toBeCloseTo(90);
   });
 
+  // Vertical wall at x = 100 (face x = 102); a B36 backed onto it spans y 80–140.
+  const leftWall = [wall(100, 0, 100, 400)];
+  const b36OnWall = b30({ id: 'b36', x: 102, y: 140, width: 60, rotation: 270 });
+
+  it('keeps the L a long cabinet was dragged into when turning it onto the wall would land it on the run', () => {
+    // A 54" blind corner sink base below the B36's end, its end on the wall and its front against the B36's end.
+    const sbbc = b30({ id: 'sbbc', x: 192, y: 180, width: 90, rotation: 180 });
+    // Turned onto the wall about its middle (y 205 up to 115) it would cover the B36's last 15".
+    const turned = snapCabinetToWall(sbbc, leftWall, SCALE);
+    expect([turned?.x, turned?.y, turned?.rotation].map((v) => Math.round(v ?? NaN))).toEqual([102, 205, -90]);
+    const placed = snapDroppedCabinet(sbbc, [b36OnWall], leftWall, SCALE);
+    expect(placed.rotation).toBe(180);
+    expect(placed.x).toBeCloseTo(192);
+    expect(placed.y).toBeCloseTo(180);
+  });
+
+  it('slides a cabinet dropped on one already on the wall clear of it, to the nearer end', () => {
+    // A B30 let go on the wall over the B36's lower 24" (y 100–150).
+    const placed = snapDroppedCabinet(b30({ x: 102, y: 150, rotation: 270 }), [b36OnWall], leftWall, SCALE);
+    expect(placed.rotation).toBe(270);
+    expect(placed.x).toBeCloseTo(102);
+    // Below the B36: y 140–190.
+    expect(placed.y).toBeCloseTo(190);
+  });
+
+  it('never slides a cabinet through a wall to clear the run', () => {
+    // A wall across the bottom at y = 170 blocks the way down; the B30 goes above the B36 instead (y 30–80).
+    const walls = [...leftWall, wall(100, 170, 300, 170)];
+    const placed = snapDroppedCabinet(b30({ x: 102, y: 150, rotation: 270 }), [b36OnWall], walls, SCALE);
+    expect(placed.rotation).toBe(270);
+    expect(placed.x).toBeCloseTo(102);
+    expect(placed.y).toBeCloseTo(80);
+  });
+
   it('keeps the drop as is when nothing is close', () => {
     expect(snapDroppedCabinet(b18(300, 300), [b30()], [], SCALE)).toEqual({ x: 300, y: 300, rotation: 0 });
   });

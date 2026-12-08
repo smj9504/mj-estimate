@@ -109,6 +109,8 @@ export interface CabinetShapeRendererProps {
   zoom?: number;
   /** Set for a corner unit, which draws its real footprint instead of a box. */
   corner?: CornerShape | null;
+  /** A blind corner with its sink in the open part: the code goes on the blind part, clear of the sink. */
+  labelOnBlind?: boolean;
 }
 
 const CabinetShapeRenderer: React.FC<CabinetShapeRendererProps> = ({
@@ -120,6 +122,7 @@ const CabinetShapeRenderer: React.FC<CabinetShapeRendererProps> = ({
   onTransformEnd,
   zoom = 1,
   corner,
+  labelOnBlind = false,
   onContextMenu,
   handles = true,
 }) => {
@@ -268,7 +271,6 @@ const CabinetShapeRenderer: React.FC<CabinetShapeRendererProps> = ({
   const look = FILL_BY_TYPE[cabinet.cab_type] ?? FILL_BY_TYPE.base;
   // Label metrics are in screen pixels, converted to canvas units.
   const px = 1 / zoom;
-  const showLabel = labelText.length > 0 && width * zoom > 20 && height * zoom > 12;
 
   // An L or diagonal corner draws its real outline; the Rect stays (unseen,
   // unclickable) as the Transformer's frame. A blind corner keeps the box
@@ -277,6 +279,10 @@ const CabinetShapeRenderer: React.FC<CabinetShapeRendererProps> = ({
   const outline = shaped?.outline ?? null;
   const blind = corner?.kind === 'blind' ? corner : null;
   const blindX = blind ? (blind.side === 'left' ? 0 : width - blind.blind) : 0;
+  // The stretch of the width the code is centred in.
+  const [labelFrom, labelTo] = blind && labelOnBlind ? [blindX, blindX + blind.blind] : [0, width];
+  const labelWidth = labelTo - labelFrom - 4 * px;
+  const showLabel = labelText.length > 0 && (labelTo - labelFrom) * zoom > 20 && height * zoom > 12;
   // Door side: the inside faces of an L/diagonal, the cut face of an angle end, the open part of a blind corner.
   const front = shaped
     ? shaped.front
@@ -385,12 +391,12 @@ const CabinetShapeRenderer: React.FC<CabinetShapeRendererProps> = ({
           <Text
             // Turned about its own middle when the cabinet is more than a
             // quarter turn round, so the code never reads upside down.
-            x={width / 2}
+            x={(labelFrom + labelTo) / 2}
             y={(isUpper ? 2 * px : Math.max(labelBand / 2 - 7 * px, labelBand - 16 * px)) + 5.5 * px}
-            offsetX={width / 2 - 2 * px}
+            offsetX={labelWidth / 2}
             offsetY={5.5 * px}
             rotation={labelUpsideDown ? 180 : 0}
-            width={width - 4 * px}
+            width={labelWidth}
             text={labelText}
             fontSize={11 * px}
             fontStyle="bold"

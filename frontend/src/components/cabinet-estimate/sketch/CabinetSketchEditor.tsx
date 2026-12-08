@@ -2389,6 +2389,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                       handles={!multi}
                       zoom={viewport.zoom}
                       corner={cornerShapes.get(cabinet.id)}
+                      labelOnBlind={CABINET_PRESETS[cabinet.preset_code]?.specialty === 'blind_corner_sink'}
                     />
                   ))}
                 {sinks.map((sink) => (

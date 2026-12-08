@@ -1220,12 +1220,99 @@ function placeOnIslandSide(
   return setOnIsland(rows, shape, t, rows.backLine, turned);
 }
 
+/** Two footprints closer than this (inches) still only touch: snapped neighbours, rounding. */
+const OVERLAP_TOLERANCE_IN = 0.5;
+
+type Footprint = Pick<CabinetSketchCabinet, 'x' | 'y' | 'width' | 'height' | 'rotation'>;
+
+function footprintCorners(c: Footprint): Pt[] {
+  const { ux, back } = axes(c.rotation);
+  const backLeft = { x: c.x, y: c.y };
+  const front = scale(back, -c.height);
+  const across = scale(ux, c.width);
+  return [backLeft, add(backLeft, across), add(add(backLeft, across), front), add(backLeft, front)];
+}
+
+/** Where a footprint lies along a direction: [from, to]. */
+function extentAlong(corners: Pt[], dir: Pt): [number, number] {
+  const d = corners.map((p) => dot(p, dir));
+  return [Math.min(...d), Math.max(...d)];
+}
+
+/** How far two extents overlap; ≤ 0 when they are apart or only touch. */
+const overlapOf = ([a0, a1]: [number, number], [b0, b1]: [number, number]) => Math.min(a1, b1) - Math.max(a0, b0);
+
+/** Whether two footprints overlap by more than `tol` across every side of both (they are boxes, so that settles it). */
+function footprintsOverlap(a: Footprint, b: Footprint, tol: number): boolean {
+  const [ca, cb] = [footprintCorners(a), footprintCorners(b)];
+  const dirs = [axes(a.rotation), axes(b.rotation)].flatMap(({ ux, back }) => [ux, back]);
+  return dirs.every((dir) => overlapOf(extentAlong(ca, dir), extentAlong(cb, dir)) > tol);
+}
+
+/** The cabinets at the dropped one's height (see sharesHeight) whose footprint it lies on. */
+function landsOn(cabinet: DroppedCabinet, cabinets: CabinetSketchCabinet[], scalePixelsPerFoot: number) {
+  const tol = inToPx(OVERLAP_TOLERANCE_IN, scalePixelsPerFoot);
+  return cabinets.filter((n) => n.id !== cabinet.id && sharesHeight(cabinet, n) && footprintsOverlap(cabinet, n, tol));
+}
+
+/** A wall's footprint, as thick as it is drawn. */
+function wallFootprint(w: CabinetSketchWall): Footprint {
+  const rotation = (Math.atan2(w.end_y - w.start_y, w.end_x - w.start_x) * 180) / Math.PI;
+  const half = scale(axes(rotation).back, (w.thickness || 0) / 2);
+  return { x: w.start_x + half.x, y: w.start_y + half.y, width: Math.hypot(w.end_x - w.start_x, w.end_y - w.start_y), height: w.thickness || 0, rotation };
+}
+
+/**
+ * The nearest place along its own run (its back line kept) where a cabinet
+ * lies on none of the cabinets at its height and through no wall: past the
+ * end of one it is on, or of one beside it there. `null` when it lies on
+ * none, or no such place is found.
+ */
+function slideClear(
+  cabinet: DroppedCabinet,
+  cabinets: CabinetSketchCabinet[],
+  walls: CabinetSketchWall[],
+  scalePixelsPerFoot: number
+): CabinetPose | null {
+  if (landsOn(cabinet, cabinets, scalePixelsPerFoot).length === 0) return null;
+  const tol = inToPx(OVERLAP_TOLERANCE_IN, scalePixelsPerFoot);
+  const wallPrints = walls.map(wallFootprint);
+  const { ux, back } = axes(cabinet.rotation);
+  const mine = footprintCorners(cabinet);
+  const [t0, t1] = extentAlong(mine, ux);
+  const band = extentAlong(mine, back);
+  // Every end, along the run, of the cabinets in its depth: one of them is where it fits.
+  const shifts = cabinets
+    .filter((n) => n.id !== cabinet.id && sharesHeight(cabinet, n))
+    .map(footprintCorners)
+    .filter((corners) => overlapOf(extentAlong(corners, back), band) > tol)
+    .flatMap((corners) => {
+      const [n0, n1] = extentAlong(corners, ux);
+      return [n1 - t0, n0 - t1];
+    })
+    .sort((a, b) => Math.abs(a) - Math.abs(b));
+  for (const dt of shifts) {
+    const moved = { ...cabinet, x: cabinet.x + ux.x * dt, y: cabinet.y + ux.y * dt };
+    const clear =
+      landsOn(moved, cabinets, scalePixelsPerFoot).length === 0 &&
+      !wallPrints.some((w) => footprintsOverlap(moved, w, tol));
+    if (clear) return { x: moved.x, y: moved.y, rotation: cabinet.rotation };
+  }
+  return null;
+}
+
 /**
  * Where a dropped cabinet lands. By another cabinet, it lines up with it
  * (checked first, so a cabinet slid to the end of a run near a corner
  * joins the run instead of turning onto the side wall). Otherwise, near a
  * wall, it backs onto the wall — and then lines up with any cabinet
  * already on that wall. Unchanged when nothing is close.
+ *
+ * Turned onto a wall about its middle, a long cabinet can swing onto one
+ * already on the wall: one with its end on the wall and its side against
+ * that run's end (an L, a peninsula off the run's end) does. Then it
+ * keeps the right-angle join it was dragged into, as the drag showed it;
+ * with none, it slides along the wall clear of what it would lie on.
  */
 export function snapDroppedCabinet(
   cabinet: DroppedCabinet,
@@ -1238,7 +1325,17 @@ export function snapDroppedCabinet(
   const beside = snapCabinetToNeighbors(cabinet, cabinets, scalePixelsPerFoot, { sameFacingOnly: true });
   if (beside) return beside;
   const onWall = snapCabinetToWall(cabinet, walls, scalePixelsPerFoot);
-  if (onWall) return snapCabinetToNeighbors({ ...cabinet, ...onWall }, cabinets, scalePixelsPerFoot) ?? onWall;
+  if (onWall) {
+    const placed = snapCabinetToNeighbors({ ...cabinet, ...onWall }, cabinets, scalePixelsPerFoot) ?? onWall;
+    const clearOf = (pose: CabinetPose | null) =>
+      pose && landsOn({ ...cabinet, ...pose }, cabinets, scalePixelsPerFoot).length === 0 ? pose : null;
+    if (clearOf(placed)) return placed;
+    const joined = clearOf(snapCabinetToNeighbors(cabinet, cabinets, scalePixelsPerFoot));
+    if (joined) return joined;
+    const slid = slideClear({ ...cabinet, ...onWall }, cabinets, walls, scalePixelsPerFoot);
+    if (slid) return clearOf(snapCabinetToNeighbors({ ...cabinet, ...slid }, cabinets, scalePixelsPerFoot)) ?? slid;
+    return placed;
+  }
   return (
     snapCabinetToNeighbors(cabinet, cabinets, scalePixelsPerFoot) ?? {
       x: cabinet.x,
