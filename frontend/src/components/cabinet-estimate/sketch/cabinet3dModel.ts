@@ -256,6 +256,7 @@ export interface ApplianceSolid {
   back: number;
   depth: number;
   bottom: number;
+  /** How tall it stands; a chimney hood's takes in its chimney cover. */
   height: number;
   /** The cabinet it sits in or on: picking the appliance picks that cabinet. */
   hostId: string | null;
@@ -270,11 +271,14 @@ export interface ApplianceSolid {
 /** Tops of an OTR microwave and of a hood with no upper over them: 30" over the cooktop, and under a standard 18" upper. */
 const MICROWAVE_TOP_IN = 66;
 const HOOD_TOP_IN = 72;
+/** Walls are drawn to the 8 ft ceiling the Front view uses; a chimney hood's cover runs up to it. */
+export const WALL_HEIGHT_IN = 96;
 
 /**
  * The detach & reset appliances in 3D: a range on the floor (in its range
  * base if it has one), a hood or OTR microwave hung under the upper over
- * it, an oven in its cabinet's opening, a refrigerator under its upper or
+ * it (a chimney hood on the wall, its cover up to the ceiling), an oven in
+ * its cabinet's opening, a refrigerator under its upper or
  * in its cabinet, a cooktop on the counter, a disposal under the sink.
  */
 export function applianceSolids(
@@ -311,6 +315,12 @@ export function applianceSolids(
         back = cabinetSizeIn(host, presets, scalePixelsPerFoot).depth + 0.3;
         depth = 1.2;
       }
+    } else if (spec.model === 'chimney_hood') {
+      // On the wall 30" over the cooktop (lower if an upper over it leaves no
+      // room), its chimney cover on up to the ceiling or to that upper.
+      const ceiling = upperBottom ?? WALL_HEIGHT_IN;
+      bottom = Math.min(COUNTER_TOP_IN + 30, ceiling - spec.height);
+      height = ceiling - bottom;
     } else if (spec.mount === 'hung') {
       // A big wood hood starts 30" over the cooktop; the rest hang under the upper over them.
       const top = upperBottom ?? (spec.model === 'microwave' ? MICROWAVE_TOP_IN : HOOD_TOP_IN);

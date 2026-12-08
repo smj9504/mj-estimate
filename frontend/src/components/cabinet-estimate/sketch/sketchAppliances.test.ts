@@ -215,4 +215,18 @@ describe('sinks and appliances in 3D', () => {
     expect(solids.cooktop_gas.bottom).toBe(36);
     expect(applianceSpec('steam_oven').code).toBe('STEA');
   });
+
+  it('hangs a chimney hood 30" over the cooktop, its cover up to the ceiling or to an upper over it', () => {
+    const kitchen = [cab('w1', 'W3030', -30), cab('range', 'RB30S', 0), cab('w2', 'W3030', 30)];
+    const apps = sync([], [{ type: 'hood_chimney', qty: 1 }], kitchen)!;
+    expect(apps[0].host_id).toBe('range');
+    // Uppers either side of it, none over it: canopy from 66", cover on up to the 96" ceiling.
+    const [open] = applianceSolids(apps, kitchen, PRESETS, SCALE);
+    expect(open).toMatchObject({ bottom: 66, height: 30, hostId: 'range' });
+    // A short upper over the range (its top lined up with the 30" ones' at 84"): the cover stops under it.
+    const under = [...kitchen, cab('over', 'W3015', 0)];
+    const [capped] = applianceSolids(apps, under, PRESETS, SCALE);
+    expect(capped.bottom).toBe(57);
+    expect(capped.bottom + capped.height).toBeCloseTo(69);
+  });
 });

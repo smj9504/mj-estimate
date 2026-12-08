@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import * as THREE from 'three';
-import { cabinetSolids, type Pt2 } from './cabinet3dModel';
+import { WALL_HEIGHT_IN, applianceSolids, cabinetSolids, type Pt2 } from './cabinet3dModel';
 import { buildCabinetScene, crownBand } from './cabinet3dScene';
 import { reconcileCabinets, type PresetCatalog } from './cabinetSketchLayout';
 import { CROWN_BANDS } from './cabinetFronts';
@@ -75,5 +75,26 @@ describe('crown molding in the scene', () => {
       expect(box.min.x).toBeCloseTo(solid.x); // the side leg's back
       expect(box.min.z).toBeCloseTo(solid.z); // its own back
     }
+  });
+});
+
+describe('a chimney hood in the scene', () => {
+  it('tapers from a canopy the hood\'s width to a cover at the wall that runs to the ceiling', () => {
+    const appliance = { id: 'h', type: 'hood_chimney', host_id: null, x: 0, y: 0, width: 50, height: (20 / 12) * SCALE, rotation: 0 };
+    const [hood] = applianceSolids([appliance], [], PRESETS, SCALE);
+    const root = buildCabinetScene([], [], new Set(), { appliances: [hood] });
+    root.updateMatrixWorld(true);
+    const group = root.children.find((c) => c.children.length === 3)!;
+    const boxes = group.children.map((m) => new THREE.Box3().setFromObject(m));
+    const whole = boxes.reduce((all, b) => all.union(b), new THREE.Box3());
+    expect(whole.min.y).toBeCloseTo(66);
+    expect(whole.max.y).toBeCloseTo(WALL_HEIGHT_IN);
+    expect(whole.max.x - whole.min.x).toBeCloseTo(30);
+    expect(whole.max.z - whole.min.z).toBeCloseTo(20);
+    // The cover, the topmost piece: narrower and shallower than the canopy, against the wall.
+    const cover = boxes.reduce((a, b) => (b.max.y > a.max.y || (b.max.y === a.max.y && b.min.y > a.min.y) ? b : a));
+    expect(cover.max.x - cover.min.x).toBeLessThan(15);
+    expect(cover.min.z).toBeCloseTo(0);
+    expect(cover.max.z).toBeCloseTo(10);
   });
 });

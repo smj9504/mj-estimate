@@ -95,6 +95,11 @@ XACTIMATE_DR_PROXY: Dict[str, tuple] = {
     "refrigerator_builtin": (
         "refrigerator", 2.60, "panel removal, half-day job",
     ),
+    # Xactimate's stainless (chimney) hood, APPHDSS, offers no D&R of its
+    # own; HDRS is the plain hood's.
+    "hood_chimney": (
+        "hood_vent", 1.50, "chimney cover off, canopy lifted off its wall bracket",
+    ),
 }
 
 
@@ -125,6 +130,9 @@ APPLIANCE_HOURS: Dict[str, float] = {
     # Sits in a cut cabinet; more trim and fitting work on reset.
     "range_dropin": 1.9,
     "hood_vent": 2.2,
+    # A wall-mount chimney hood: the chimney cover comes off first, and the
+    # canopy is a two-person lift off its wall bracket.
+    "hood_chimney": 3.2,
     # Large wood hoods need trim and scribe work on reset.
     "hood_wood_42": 4.4,
     # Panel-ready built-ins are a half-day job with the panels off.
@@ -145,6 +153,7 @@ APPLIANCE_LABELS: Dict[str, str] = {
     "wall_oven": "Wall Oven",
     "range_dropin": "Range - Drop-in",
     "hood_vent": "Range Hood",
+    "hood_chimney": "Range Hood - Wall Chimney",
     "hood_wood_42": "Wood Range Hood (42\"+)",
     "refrigerator_builtin": "Refrigerator - Built-in / Panel-ready",
 }

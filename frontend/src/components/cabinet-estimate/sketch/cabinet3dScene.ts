@@ -33,7 +33,8 @@ import {
   doorDesign,
 } from './cabinetFronts';
 import type { DoorDesign, Face } from './cabinetFronts';
-import { applianceExtent, inPolygon, modelBounds, toPlan } from './cabinet3dModel';
+import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
+import { WALL_HEIGHT_IN, applianceExtent, inPolygon, modelBounds, toPlan } from './cabinet3dModel';
 import type { ApplianceSolid, CabinetSolid, CounterSlab, FillerSolid, FrontRun, Pt2, WallSolid } from './cabinet3dModel';
 import { COUNTER_SPLASH_IN, againstWall, applianceSplash, keptPart, splashSides } from './cabinetBacksplash';
 import type { BacksplashSpec, FaceKeep } from './cabinetBacksplash';
@@ -42,8 +43,7 @@ import type { FinishMaterials } from './finishMaterials';
 import type { ProductSurfaces } from './productLook';
 import type { LocalRect } from './sketchAppliances';
 
-/** Walls are drawn to the 8 ft ceiling the Front view uses. */
-export const WALL_HEIGHT_IN = 96;
+export { WALL_HEIGHT_IN };
 /** Thickness of a door or drawer front, inches. */
 const FACE_THICK_IN = 0.75;
 /** An appliance opening is a panel set nearly flush with the box. */
@@ -486,6 +486,65 @@ const rectPoints = ([x0, z0, x1, z1]: LocalRect): Pt2[] => [
   [x1, z1],
   [x0, z1],
 ];
+
+/** A rectangle's outline (local x, z) with its two front corners (at z1) rounded to radius r. */
+function roundedFront([x0, z0, x1, z1]: LocalRect, r: number): Pt2[] {
+  const arc = (cx: number, cz: number, from: number): Pt2[] =>
+    Array.from({ length: 5 }, (_, i) => {
+      const t = from + (i / 4) * (Math.PI / 2);
+      return [cx + r * Math.cos(t), cz + r * Math.sin(t)];
+    });
+  return [[x0, z0], [x1, z0], ...arc(x1 - r, z1 - r, 0), ...arc(x0 + r, z1 - r, Math.PI / 2)];
+}
+
+/**
+ * A solid tapering from one plan outline at height y0 to another at y1 (the
+ * hull of the two; both convex). UVs in inches, each face's from the plane
+ * it mostly lies in.
+ */
+function taper(bottom: Pt2[], y0: number, top: Pt2[], y1: number): THREE.BufferGeometry {
+  const geometry = new ConvexGeometry([
+    ...bottom.map(([x, z]) => new THREE.Vector3(x, y0, z)),
+    ...top.map(([x, z]) => new THREE.Vector3(x, y1, z)),
+  ]);
+  const pos = geometry.attributes.position;
+  const normal = geometry.attributes.normal;
+  const uv = new Float32Array(pos.count * 2);
+  for (let i = 0; i < pos.count; i++) {
+    const [nx, ny, nz] = [Math.abs(normal.getX(i)), Math.abs(normal.getY(i)), Math.abs(normal.getZ(i))];
+    const [u, v] =
+      ny >= nx && ny >= nz ? [pos.getX(i), pos.getZ(i)] : nx >= nz ? [pos.getZ(i), pos.getY(i)] : [pos.getX(i), pos.getY(i)];
+    uv[i * 2] = u;
+    uv[i * 2 + 1] = v;
+  }
+  geometry.setAttribute('uv', new THREE.BufferAttribute(uv, 2));
+  return geometry;
+}
+
+/** A chimney hood's band: how tall, and how round its front corners are. */
+const HOOD_BAND_IN = 3;
+const HOOD_CORNER_IN = 2;
+
+/**
+ * A wall-mount chimney hood in its own frame: a steel band with rounded
+ * front corners, the canopy tapering up from it to the chimney cover at the
+ * wall, and the cover on up to the top of `a.height`.
+ */
+function chimneyHood(a: ApplianceSolid, edge: string, paint: Paint): THREE.Mesh[] {
+  const { width: w, back: b, depth: d, height: h } = a;
+  const canopy = Math.min(a.spec.height, h);
+  const band = Math.min(HOOD_BAND_IN, canopy / 3);
+  // The cover: about a third of the hood's width, half its depth, against the wall.
+  const coverW = Math.min(Math.max(w * 0.36, 9), w);
+  const cover: LocalRect = [(w - coverW) / 2, b, (w + coverW) / 2, b + Math.min(10, d / 2)];
+  const foot = roundedFront([0, b, w, b + d], Math.min(HOOD_CORNER_IN, w / 4, d / 4));
+  const meshes = [
+    paint.outline(new THREE.Mesh(prism(foot, 0, band), paint.mat('steel')), edge),
+    paint.outline(new THREE.Mesh(taper(foot, band, rectPoints(cover), canopy), paint.mat('steel')), edge),
+  ];
+  if (h > canopy + 0.5) meshes.push(block(cover, canopy, h, 'steel', edge, paint));
+  return meshes;
+}
 
 /** A box between local x0..x1, z0..z1 and heights y0..y1, outlined. */
 function block(rect: LocalRect, y0: number, y1: number, surface: Surface, edge: string, paint: Paint): THREE.Mesh {
@@ -940,6 +999,9 @@ function applianceObject(a: ApplianceSolid, selected: boolean, paint: Paint, wal
       break;
     case 'hood':
       group.add(body(h > 12 ? 'wood' : 'steel'));
+      break;
+    case 'chimney_hood':
+      group.add(...chimneyHood(a, edge, paint));
       break;
     case 'disposal':
       group.add(post(w / 2, b + a.depth / 2, (Math.min(w, a.depth) / 2) * 0.9, 0, h, 'dark', paint));

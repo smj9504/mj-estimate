@@ -37,7 +37,7 @@ export interface ApplianceSpec {
   /** In a host, it takes the host's width (a range fills its opening). */
   fillsHost?: boolean;
   /** How the 3D view draws it. */
-  model: 'fridge' | 'dishwasher' | 'range' | 'cooktop' | 'oven' | 'microwave' | 'hood' | 'disposal';
+  model: 'fridge' | 'dishwasher' | 'range' | 'cooktop' | 'oven' | 'microwave' | 'hood' | 'chimney_hood' | 'disposal';
 }
 
 const RANGE_BASES: SpecialtyType[] = ['range_base_slide_in', 'range_base_drop_in'];
@@ -136,6 +136,19 @@ export const APPLIANCE_SPECS: Record<string, ApplianceSpec> = {
     hosts: RANGE_BASES,
     fillsHost: true,
     model: 'hood',
+  },
+  // A wall-mount chimney hood: a steel canopy tapering up into the chimney
+  // cover that runs on up the wall. `height` is the canopy's, band and taper.
+  hood_chimney: {
+    code: 'HOOD',
+    label: 'Chimney Range Hood',
+    width: 30,
+    depth: 20,
+    height: 12,
+    mount: 'hung',
+    hosts: RANGE_BASES,
+    fillsHost: true,
+    model: 'chimney_hood',
   },
   hood_wood_42: {
     code: 'HOOD',

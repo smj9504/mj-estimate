@@ -139,6 +139,7 @@ const FALLBACK_APPLIANCES: ApplianceOption[] = [
   { type: 'wall_oven', label: 'Wall Oven', cost: 167 },
   { type: 'microwave_otr', label: 'Microwave (Over-the-Range)', cost: 94 },
   { type: 'hood_vent', label: 'Range Hood', cost: 202 },
+  { type: 'hood_chimney', label: 'Range Hood - Wall Chimney', cost: 185.14 },
   { type: 'hood_wood_42', label: 'Wood Range Hood (42"+)', cost: 526 },
   { type: 'garbage_disposal', label: 'Garbage Disposal', cost: 305 },
 ];
