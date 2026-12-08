@@ -106,7 +106,7 @@ const OVERLAY = {
   ],
 };
 
-async function start(page: Page) {
+async function start(page: Page, { estimate = ESTIMATE, openSketch = true }: { estimate?: object; openSketch?: boolean } = {}) {
   const sketch = {
     id: 'sketch-1',
     estimate_id: ID,
@@ -129,15 +129,28 @@ async function start(page: Page) {
     if (path === '/api/auth/me') return json({ id: 'u1', username: 'admin', role: 'admin', is_active: true });
     if (path === '/api/cabinet-estimates') return json({ items: [], total: 0 });
     if (path.startsWith(`/api/cabinet-estimates/${ID}/sketch`)) return json(sketch);
-    if (path === `/api/cabinet-estimates/${ID}`) return json(ESTIMATE);
+    if (path === `/api/cabinet-estimates/${ID}`) return json(estimate);
     return json([]);
   });
 
   await page.goto(`/cabinet-estimates/${ID}`);
+  if (!openSketch) return;
   await page.getByRole('tab', { name: 'Sketch' }).click({ timeout: 90_000 });
   await page.locator('.konvajs-content').first().waitFor();
   await page.getByRole('button', { name: 'Fit the drawing to the view' }).click();
 }
+
+/** Where a plan point is on the page. */
+const onScreen = (page: Page, x: number, y: number) =>
+  page.evaluate(
+    ([x, y]) => {
+      const stage = (window as any).Konva.stages.find((s: any) => s.container().isConnected);
+      const { left, top } = stage.container().getBoundingClientRect();
+      const p = stage.getAbsoluteTransform().point({ x, y });
+      return { x: left + p.x, y: top + p.y };
+    },
+    [x, y]
+  );
 
 /** A plan count's value, from the bar under the drawing. */
 const countValue = (page: Page, label: string) =>
@@ -169,5 +182,29 @@ test.describe('a countertop drawn to angled walls and a peninsula', () => {
     await expect(page.locator('#countertop_angled_corners')).toHaveValue('1');
     // 36" of back, 34.5" high.
     await expect(page.locator('#peninsula_back_panel_sqft')).toHaveValue('8.6');
+  });
+
+  test('ticking Include Countertop brings the angled corner the plan has, and it follows the plan', async ({ page }, testInfo) => {
+    // Never priced with a countertop, and the Sketch not opened yet.
+    await start(page, { estimate: { ...ESTIMATE, include_countertop: false }, openSketch: false });
+    await page.getByRole('checkbox', { name: 'Include Countertop' }).check({ timeout: 90_000 });
+    const corners = page.locator('#countertop_angled_corners');
+    await expect(corners).toHaveValue('1');
+    await expect(corners).toBeDisabled();
+    await expect(page.getByText('From the Sketch').first()).toBeVisible();
+    await page.locator('.ant-card').filter({ has: page.getByRole('checkbox', { name: 'Include Countertop' }) }).screenshot({ path: testInfo.outputPath('angled-corners.png') });
+
+    // Take out the DB15 that turns with the angled wall: the top has no angled corner left.
+    await page.getByRole('tab', { name: 'Sketch' }).click();
+    await page.locator('.konvajs-content').first().waitFor();
+    await page.getByRole('button', { name: 'Fit the drawing to the view' }).click();
+    await expect(countValue(page, 'Countertop')).toHaveText(/, 1 angled$/);
+    const db15 = await onScreen(page, DB15.x - 7.5 * S, DB15.y + 32.5 * S);
+    await page.mouse.click(db15.x, db15.y);
+    await page.keyboard.press('Delete');
+    await expect(countValue(page, 'Countertop')).toHaveText(/^[\d.]+ SF$/);
+
+    await page.getByRole('tab', { name: 'Edit' }).click();
+    await expect(corners).toHaveValue('0');
   });
 });

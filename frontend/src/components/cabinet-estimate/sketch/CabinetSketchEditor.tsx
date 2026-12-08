@@ -109,7 +109,7 @@ import {
 } from './sketchAppliances';
 import { settleBlindEnds, withPatches } from './blindCornerEnd';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS, takeoffTrim, type TrimCounts } from './cabinetTrimTakeoff';
-import { perimeterTop } from './cabinetCountertop';
+import { perimeterTop, type PlanAngledCorners } from './cabinetCountertop';
 import { applianceSolids, cabinetSolids, wallSolids } from './cabinet3dModel';
 import { backsplashLayout, faceKeeps, splashOnRun, splashPieces, type BacksplashSpec, type SplashFace, type SplashSpan } from './cabinetBacksplash';
 import { pxToIn } from './cabinetSketchLayout';
@@ -227,6 +227,12 @@ export interface CabinetSketchEditorProps {
   onApplyIslandTopSf?: (sf: number, angledCorners: number) => void;
   /** "Use in estimate" on the plan's perimeter countertop — set the Edit tab's countertop SF, and its angled corners, to it. */
   onApplyCountertop?: (top: { sf: number; angledCorners: number }) => void;
+  /**
+   * The angled corners of the perimeter and island tops as drawn, once the
+   * sketch is open with cabinets in it and whenever they change: the Edit
+   * tab's Angled corners follow them.
+   */
+  onAngledCorners?: (corners: PlanAngledCorners) => void;
   /** "Use in estimate" on the plan's peninsula back — set the Edit tab's Peninsula Back Panel SF to it. */
   onApplyPeninsulaBack?: (sf: number) => void;
   /** "Use in estimate" on the plan's trim count — set the Edit tab's Trim & Finished Panels to it. */
@@ -296,6 +302,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   islandTwoSided = false,
   onApplyIslandTopSf,
   onApplyCountertop,
+  onAngledCorners,
   onApplyPeninsulaBack,
   onApplyTrim,
   applianceList = NO_LIST,
@@ -895,6 +902,14 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     () => perimeterTop(cabinets, appliances, walls, CABINET_PRESETS, scalePixelsPerFoot),
     [cabinets, appliances, walls, scalePixelsPerFoot]
   );
+  // Both tops' angled corners, to the Edit tab as they change; nothing while nothing is drawn.
+  const onAngledCornersRef = useRef(onAngledCorners);
+  onAngledCornersRef.current = onAngledCorners;
+  const drawn = cabinets.length > 0;
+  useEffect(() => {
+    if (!loaded || !drawn) return;
+    onAngledCornersRef.current?.({ perimeter: counterTop.angledCorners, island: islandTop.angledCorners });
+  }, [loaded, drawn, counterTop.angledCorners, islandTop.angledCorners]);
 
   // The right-click panel: the cabinet it edits, and where it opened in the plan's frame.
   const [editPanel, setEditPanel] = useState<{ id: string; left: number; top: number } | null>(null);

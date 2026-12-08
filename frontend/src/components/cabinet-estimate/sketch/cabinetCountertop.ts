@@ -30,6 +30,7 @@ import {
   cabinetSizeIn,
   cornerFootprint,
   inToPx,
+  islandTopAngledCorners,
   pointOnCabinet,
   polygonUnion,
   pxToIn,
@@ -325,5 +326,30 @@ export function perimeterTop(
     openBacks: openBacks.map((b) => b.ends),
     openBackLf: Math.round((openBacks.reduce((sum, b) => sum + b.lengthIn, 0) / 12) * 10) / 10,
     openBackSf: Math.round((openBacks.reduce((sum, b) => sum + b.lengthIn * b.heightIn, 0) / 144) * 10) / 10,
+  };
+}
+
+/** The angled corners the plan's countertops have, each a cut templated on site. */
+export interface PlanAngledCorners {
+  perimeter: number;
+  island: number;
+}
+
+/**
+ * How many angled corners the perimeter top and the island top have, as
+ * drawn: what the Edit tab's two Angled corners hold. `null` with no
+ * cabinets drawn, so a count typed in by hand stays.
+ */
+export function planAngledCorners(
+  cabinets: CabinetSketchCabinet[],
+  appliances: CabinetSketchAppliance[],
+  walls: CabinetSketchWall[],
+  presets: PresetCatalog,
+  scalePx: number
+): PlanAngledCorners | null {
+  if (cabinets.length === 0) return null;
+  return {
+    perimeter: perimeterTop(cabinets, appliances, walls, presets, scalePx).angledCorners,
+    island: islandTopAngledCorners(cabinets, scalePx),
   };
 }

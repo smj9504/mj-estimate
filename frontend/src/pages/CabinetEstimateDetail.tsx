@@ -53,6 +53,8 @@ import KitchenSelections from '../components/cabinet-estimate/KitchenSelections'
 import { boxKey } from '../components/cabinet-estimate/sketch/cabinetSketchLayout';
 import { SINK_SPECIALTIES } from '../components/cabinet-estimate/sketch/sketchAppliances';
 import { ovenDetachReset } from '../components/cabinet-estimate/ovenDetachReset';
+import { planAngledCorners, type PlanAngledCorners } from '../components/cabinet-estimate/sketch/cabinetCountertop';
+import { cabinetSketchService } from '../services/cabinetSketchService';
 import type { BoxFields } from '../components/cabinet-estimate/cabinetBoxChoices';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS } from '../components/cabinet-estimate/sketch/cabinetTrimTakeoff';
 import type { CabinetBoxCreate, CabinetEstimate, CabinetEstimateUpdate } from '../types/cabinetEstimate';
@@ -621,6 +623,37 @@ const CabinetEstimateDetail: React.FC = () => {
     if (patch) form.setFieldsValue(patch);
   }, [perimeterBoxes, islandBoxes, form]);
 
+  // The countertops' angled corners follow the plan: counted from the saved
+  // sketch when the page opens, then live from the Sketch once it is open.
+  // With nothing drawn, they are typed in by hand.
+  const [liveCorners, setLiveCorners] = useState<PlanAngledCorners | null>(null);
+  const { data: savedSketch } = useQuery({
+    queryKey: ['cabinet-sketch-corners', id],
+    queryFn: () => cabinetSketchService.getSketch(id!),
+    enabled: !!id && !sketchMounted,
+    staleTime: Infinity,
+    gcTime: 0,
+  });
+  const savedCorners = useMemo(() => {
+    const od = savedSketch?.overlay_data;
+    if (!od) return null;
+    const scale = savedSketch.scale_pixels_per_foot ?? 20;
+    return planAngledCorners(od.cabinets ?? [], od.appliances ?? [], od.walls ?? [], CABINET_PRESETS, scale);
+  }, [savedSketch]);
+  const planCorners = liveCorners ?? savedCorners;
+  // After the form is filled from the estimate (above), so a fresh copy of it doesn't put the saved count back.
+  useEffect(() => {
+    if (!estimate || !planCorners) return;
+    const patch: { countertop_angled_corners?: number; island_countertop_angled_corners?: number } = {};
+    if ((form.getFieldValue('countertop_angled_corners') ?? 0) !== planCorners.perimeter) {
+      patch.countertop_angled_corners = planCorners.perimeter;
+    }
+    if ((form.getFieldValue('island_countertop_angled_corners') ?? 0) !== planCorners.island) {
+      patch.island_countertop_angled_corners = planCorners.island;
+    }
+    if (Object.keys(patch).length > 0) form.setFieldsValue(patch);
+  }, [estimate, planCorners, form]);
+
   // ── Mutations ──
   const saveMutation = useMutation({
     mutationFn: (payload: CabinetEstimateUpdate) =>
@@ -1162,6 +1195,7 @@ const CabinetEstimateDetail: React.FC = () => {
           const corners = angledCorners > 0 ? ` with ${angledCorners} angled corner${angledCorners === 1 ? '' : 's'}` : '';
           message.success(`Island countertop set to ${sf} SF${corners}${onEditTab} — Save or Save & Calculate to price it`);
         }}
+        onAngledCorners={setLiveCorners}
         onApplyCountertop={({ sf, angledCorners }) => {
           form.setFieldsValue({ countertop_sqft: sf, countertop_angled_corners: angledCorners });
           const corners = angledCorners > 0 ? ` with ${angledCorners} angled corner${angledCorners === 1 ? '' : 's'}` : '';
@@ -2149,9 +2183,10 @@ const CabinetEstimateDetail: React.FC = () => {
                                 name="island_countertop_angled_corners"
                                 label="Angled corners"
                                 preserve
-                                tooltip="Places the island top turns at an angle other than 90°. A top with any is templated on site and priced on 20% more slab, said on the PDF. The Sketch counts them: Island top → Use in estimate."
+                                tooltip="Places the island top turns at an angle other than 90°. A top with any is templated on site and priced on 20% more slab, said on the PDF. Counted from the Sketch once cabinets are drawn there; typed in by hand until then."
+                                extra={planCorners ? 'From the Sketch' : undefined}
                               >
-                                <InputNumber min={0} max={20} style={{ width: '100%' }} />
+                                <InputNumber min={0} max={20} style={{ width: '100%' }} disabled={!!planCorners} />
                               </Form.Item>
                               {suggestedSf > 0 && (
                                 <Space size={4} wrap>
@@ -2562,9 +2597,10 @@ const CabinetEstimateDetail: React.FC = () => {
                               name="countertop_angled_corners"
                               label="Angled corners"
                               preserve
-                              tooltip="Places the top turns at an angle other than 90° (walls that aren't square). A top with any is templated on site and priced on 20% more slab, and the PDF's countertop line says so. The Sketch counts them: Countertop → Use in estimate."
+                              tooltip="Places the top turns at an angle other than 90° (walls that aren't square). A top with any is templated on site and priced on 20% more slab, and the PDF's countertop line says so. Counted from the Sketch once cabinets are drawn there; typed in by hand until then."
+                              extra={planCorners ? 'From the Sketch' : undefined}
                             >
-                              <InputNumber min={0} max={20} style={{ width: '100%' }} />
+                              <InputNumber min={0} max={20} style={{ width: '100%' }} disabled={!!planCorners} />
                             </Form.Item>
                             {suggestedSf > 0 && (
                               <Space size={4}>
