@@ -14,7 +14,7 @@ export type CabType = 'base' | 'wall' | 'tall' | 'specialty';
 export type CabinetLocation = 'perimeter' | 'island';
 export type EstimateStatus = 'draft' | 'calculated' | 'approved' | 'exported';
 export type SpecialtyType =
-  | 'sink_base' | 'lazy_susan' | 'blind_corner' | 'drawer_base'
+  | 'sink_base' | 'lazy_susan' | 'blind_corner' | 'blind_corner_sink' | 'drawer_base'
   | 'angle_end_base' | 'diagonal_corner_base'
   | 'diagonal_corner_wall' | 'blind_corner_wall' | 'easy_reach_corner_wall'
   | 'three_door_corner_wall' | 'angle_end_wall' | 'two_door_angle_end_wall' | 'three_door_angle_end_wall'
@@ -58,8 +58,6 @@ export interface CabinetBox {
   /** Finished end panels flanking a slide-in range opening (0-2). */
   range_panel_count?: number | null;
   door_pattern?: DoorPattern | null;
-  /** A blind corner base with the sink set in its open part. */
-  has_sink?: boolean | null;
   qty: number;
   display_order: number;
   created_at?: string;
@@ -77,8 +75,6 @@ export interface CabinetBoxCreate {
   /** Finished end panels flanking a slide-in range opening (0-2). */
   range_panel_count?: number | null;
   door_pattern?: DoorPattern | null;
-  /** A blind corner base with the sink set in its open part. */
-  has_sink?: boolean | null;
   qty: number;
   display_order?: number;
 }

@@ -100,13 +100,11 @@ class BoxInput:
     range_panel_count: Optional[int] = None
     # A pattern in the doors' frames: see DOOR_PATTERN_PREMIUM.
     door_pattern: Optional[str] = None
-    # A blind corner base with the sink set in its open part.
-    has_sink: bool = False
 
 
 # The length of a blind corner base's end that the other run covers: that
-# run's depth (blindLengthIn in the Sketch). Its door, and a sink set in it,
-# are in the rest.
+# run's depth (blindLengthIn in the Sketch). Its door, or a blind corner sink
+# base's sink, is in the rest.
 BLIND_CORNER_COVERED_IN = 24
 
 # Boxes with no door to put a pattern in: all drawers, or an open bay.
@@ -149,7 +147,7 @@ def _door_count(box: BoxInput) -> int:
         return 1
     if sp in ("easy_reach_corner_wall", "two_door_angle_end_wall"):
         return 2
-    if sp in ("blind_corner", "blind_corner_wall"):
+    if sp in ("blind_corner", "blind_corner_sink", "blind_corner_wall"):
         # Only the part the other run doesn't cover opens.
         covered = BLIND_CORNER_COVERED_IN if box.cab_type == "base" else 12
         return _plain_door_count(box.width_inches - covered)
@@ -365,7 +363,7 @@ def _calc_location_cabinets(
     base_by_std: dict[tuple[bool, Optional[str]], float] = {}
     base_boxes_by_std: dict[tuple[bool, Optional[str]], List[BoxInput]] = {}
     for b in base_boxes:
-        key = (is_standard_width(b.width_inches), _cheaper_box(b))
+        key = (is_standard_width(b.width_inches, b.specialty_type), _cheaper_box(b))
         base_by_std[key] = base_by_std.get(key, 0) + (
             b.width_inches * b.qty
         ) / 12
@@ -466,7 +464,7 @@ def _calc_location_cabinets(
         # 3" lineup rather than the multiplier table, which lists only the
         # few sizes the curve is calibrated on.
         nonstd_mult = 1.0
-        if not is_standard_width(box.width_inches):
+        if not is_standard_width(box.width_inches, box.specialty_type):
             nonstd_mult = NON_STANDARD_WIDTH_MULTIPLIER
             warnings.append(
                 f"{box.code}: {box.width_inches}\"W is off the standard 3\" "
@@ -828,6 +826,9 @@ def _calc_location_cabinets(
             elif b.specialty_type == "blind_corner":
                 # 1 door + 1 drawer
                 openings = 2
+            elif b.specialty_type == "blind_corner_sink":
+                # The open part is a sink base: a false front over its doors
+                openings = 1 + _door_count(b)
             elif b.specialty_type == "range_base_slide_in":
                 # No cabinet under a slide-in: the flanking bases are
                 # simply spaced apart and the range fills the gap, so
@@ -1577,7 +1578,7 @@ def calculate_estimate(
         # ── Sinks, sized off their base cabinets ──
         # A sink is bought to fit its base (width - ~3"), so group the
         # sink bases by width and quote the matching sink for each. A blind
-        # corner base can hold one too, in the open part beside the corner:
+        # corner sink base holds one in the open part beside the corner:
         # that part's width sizes it. Each fit: (sink width, single $,
         # double $, how many, what it's sized for).
         sink_bases: dict[int, int] = {}
@@ -1587,7 +1588,7 @@ def calculate_estimate(
                 sink_bases[b.width_inches] = (
                     sink_bases.get(b.width_inches, 0) + b.qty
                 )
-            elif b.specialty_type == "blind_corner" and b.has_sink:
+            elif b.specialty_type == "blind_corner_sink":
                 open_w = max(b.width_inches - BLIND_CORNER_COVERED_IN, 0)
                 key = (b.width_inches, open_w)
                 corner_sinks[key] = corner_sinks.get(key, 0) + b.qty
@@ -1609,7 +1610,7 @@ def calculate_estimate(
                 # A stock sink no wider than the open part takes.
                 min(sink_w, max(open_w - 3, 0)), single_price, double_price,
                 corner_sinks[(box_w, open_w)],
-                f"{open_w}\" open part of a {box_w}\"W blind corner base",
+                f"{open_w}\" open part of a {box_w}\"W blind corner sink base",
             ))
 
         sink_count = sum(fit[3] for fit in sink_fits)

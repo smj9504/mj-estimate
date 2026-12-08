@@ -3,6 +3,8 @@ import { ARCH_MIN_DOOR_IN, GLASS_STILE_IN, LATTICE_BAR_IN, REVEAL_IN, archOutlin
 import {
   bayFront,
   boxKey,
+  cabinetKey,
+  cornerFootprint,
   cornerKind,
   footprintDepthIn,
   reconcileCabinets,
@@ -219,11 +221,11 @@ describe('archOutline', () => {
   });
 });
 
-describe('a blind corner base with the sink in it', () => {
-  it("shows the sink base's false front over the open part on the Front view, the blind end as before", () => {
-    const plain = facesFor('base', 'blind_corner', 45, 34.5, 'left');
-    const sink = facesFor('base', 'blind_corner', 45, 34.5, 'left', null, true);
-    expect(drawers(plain)).toHaveLength(1);
+describe('a blind corner sink base', () => {
+  it("shows the sink base's false front over the open part on the Front view, the blind end as a blind corner's", () => {
+    const plain = facesFor('base', 'blind_corner', 54, 34.5, 'left');
+    const sink = facesFor('base', 'blind_corner_sink', 54, 34.5, 'left');
+    expect(drawers(plain).length).toBeGreaterThan(0);
     expect(drawers(sink)).toHaveLength(0);
     const front = sink.find((f) => f.label === 'SINK')!;
     expect(front.x).toBeGreaterThan(24);
@@ -231,15 +233,23 @@ describe('a blind corner base with the sink in it', () => {
     expect(doors(sink)).toEqual(doors(plain));
   });
 
-  it('is its own box in the list, so a plain one and one with a sink each get their shape', () => {
+  it('turns with its blind end: on the right, the sink is on the left', () => {
+    const right = facesFor('base', 'blind_corner_sink', 54, 34.5, 'right');
+    const blind = right.find((f) => f.label === 'BLIND')!;
+    const front = right.find((f) => f.label === 'SINK')!;
+    expect(blind.x).toBeGreaterThan(54 - 24 - 1);
+    expect(front.x + front.w).toBeLessThan(54 - 24 + 1);
+  });
+
+  it('gets a blind corner shape in the plan', () => {
     const base: SketchBoxSource = {
-      code: 'BBC45', cab_type: 'base', location: 'perimeter', width_inches: 45, height_inches: 34.5,
-      specialty_type: 'blind_corner', qty: 1,
+      code: 'SBBC54', cab_type: 'base', location: 'perimeter', width_inches: 54, height_inches: 34.5,
+      specialty_type: 'blind_corner_sink', qty: 1,
     };
-    expect(boxKey({ ...base, has_sink: true })).toBe(`${boxKey(base)}|sink`);
-    const presets: PresetCatalog = { BBC45: { width: 45, height: 34.5, specialty: 'blind_corner' } };
-    const shapes = reconcileCabinets([], [base, { ...base, has_sink: true }], [], presets, 20)!;
-    expect(shapes.map((c) => !!c.has_sink).sort()).toEqual([false, true]);
+    const presets: PresetCatalog = { SBBC54: { width: 54, height: 34.5, specialty: 'blind_corner_sink' } };
+    const [shape] = reconcileCabinets([], [base], [], presets, 20)!;
+    expect(cornerFootprint(shape, presets, 20)).toMatchObject({ kind: 'blind', side: 'left', blind: 40 });
+    expect(boxKey(base)).toBe(cabinetKey(shape, presets, 20));
   });
 });
 

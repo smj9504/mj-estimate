@@ -11,8 +11,10 @@
  * aren't square, the top carries on into the corner: the two runs' edges
  * run on until they meet, into the wall corner when the backs are on the
  * walls, to a mitred point at the front when the fronts are apart (cut
- * straight across when the turn is too sharp for a point). Each such turn
- * is an angled corner, templated on site and cut from more slab.
+ * straight across when the turn is too sharp for a point). A range standing
+ * at such a turn is one side of it: the top fills the corner up to the
+ * range's side, never over the range. Each such turn is an angled corner,
+ * templated on site and cut from more slab.
  *
  * With no walls drawn every back counts as on its wall, as the backsplash
  * takes it, so a peninsula shows once its walls are drawn.
@@ -247,7 +249,19 @@ export function perimeterTop(
   }
 
   // Ends joined to the next run at an angle: the corner piece covers them.
-  const joints = angledJointsAmong(tops, scalePx);
+  // A range in the run (a range base, or a range standing on its own) is the
+  // other side of a turn too, though no top lies over it.
+  const asRun = (a: CabinetSketchAppliance) =>
+    ({ id: a.id, x: a.x, y: a.y, width: a.width, height: a.height, rotation: a.rotation }) as CabinetSketchCabinet;
+  const ranges = [
+    ...floorCabinets.filter((c) => c.location !== 'island' && RANGE_BASES.has(presets[c.preset_code]?.specialty ?? '')),
+    ...freeOnFloor.filter((a) => applianceSpec(a.type).model === 'range').map(asRun),
+  ];
+  const underIds = new Set(under.map((u) => u.id));
+  const dishwashers = freeOnFloor.filter((a) => underIds.has(a.id)).map(asRun);
+  const joints = angledJointsAmong([...tops, ...dishwashers, ...ranges], scalePx).filter(
+    (j) => underIds.has(j.a.id) || underIds.has(j.b.id)
+  );
   const joinedAt = new Map<string, number[]>();
   for (const j of joints) {
     joinedAt.set(j.a.id, [...(joinedAt.get(j.a.id) ?? []), j.aEnd]);

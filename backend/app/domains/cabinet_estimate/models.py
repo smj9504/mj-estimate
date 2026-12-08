@@ -284,7 +284,7 @@ class CabinetBox(Base, BaseModel):
     height_inches = Column(Float, nullable=False)
     is_specialty = Column(Boolean, default=False)
     specialty_type = Column(String(50), nullable=True)
-    # sink_base / lazy_susan / blind_corner / drawer_base / diagonal_corner_wall
+    # sink_base / lazy_susan / blind_corner / blind_corner_sink / drawer_base / diagonal_corner_wall
     # / three_door_corner_wall / angle_end_wall / two_door_angle_end_wall
     # / three_door_angle_end_wall
     # / oven_cabinet / refrigerator_cabinet
@@ -295,8 +295,6 @@ class CabinetBox(Base, BaseModel):
     range_panel_count = Column(Integer, nullable=True)
     # lattice / lattice_band / mullion; NULL is a plain door in the job's door style.
     door_pattern = Column(String(30), nullable=True)
-    # A blind corner base with the sink set in its open part.
-    has_sink = Column(Boolean, default=False)
     qty = Column(Integer, default=1, nullable=False)
     display_order = Column(Integer, default=0)
 

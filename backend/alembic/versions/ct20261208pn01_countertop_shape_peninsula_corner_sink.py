@@ -1,4 +1,4 @@
-"""kitchen countertop cut to angled walls, peninsula back panel, sink in a blind corner
+"""kitchen countertop cut to angled walls, peninsula back panel
 
 cabinet_estimates.countertop_angled_corners,
 cabinet_estimates.island_countertop_angled_corners: places the perimeter / island
@@ -7,8 +7,6 @@ any is priced on 20% more slab and the PDF says why.
 
 cabinet_estimates.peninsula_back_panel_sqft: the finished panel on the open back
 of perimeter bases with no wall behind them (a peninsula).
-
-cabinet_boxes.has_sink: a blind corner base with the sink set in its open part.
 
 Revision ID: ct20261208pn01
 Revises: dp20261130iv01
@@ -27,7 +25,6 @@ COLUMNS = [
     ("cabinet_estimates", sa.Column("countertop_angled_corners", sa.Integer(), nullable=True, server_default="0")),
     ("cabinet_estimates", sa.Column("island_countertop_angled_corners", sa.Integer(), nullable=True, server_default="0")),
     ("cabinet_estimates", sa.Column("peninsula_back_panel_sqft", sa.Float(), nullable=True, server_default="0")),
-    ("cabinet_boxes", sa.Column("has_sink", sa.Boolean(), nullable=True, server_default=sa.false())),
 ]
 
 

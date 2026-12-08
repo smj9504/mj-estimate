@@ -1,5 +1,5 @@
 """A countertop cut to walls that aren't square, a peninsula's open back, and a
-sink in a blind corner base: priced, explained on the line, and carried from
+blind corner sink base: priced, explained on the line, and carried from
 saving the estimate through its calculation, purchase order and PDF."""
 
 from pathlib import Path
@@ -26,7 +26,6 @@ from app.domains.cabinet_estimate.models import (  # noqa: E402
 from app.domains.cabinet_estimate.schemas import CabinetBoxCreate, CabinetEstimateCreate  # noqa: E402
 from app.domains.cabinet_estimate.service import CabinetEstimateService  # noqa: E402
 from app.domains.cabinet_estimate.sketch_models import CabinetSketch  # noqa: E402
-from app.domains.cabinet_estimate.sketch_schemas import CabinetSketchCabinet  # noqa: E402
 from app.domains.client.models import Claim, Client  # noqa: E402
 from app.domains.product_library.models import Product  # noqa: E402
 
@@ -101,23 +100,30 @@ def test_a_peninsula_back_takes_a_finished_panel_and_the_top_runs_past_it():
     assert not [li for li in _estimate().line_items if "Peninsula" in li.description]
 
 
-def test_a_sink_in_a_blind_corner_is_sized_to_its_open_part():
+def test_a_blind_corner_sink_base_sizes_its_sink_to_the_open_part():
     r = _estimate(
-        [_box("BBC45", 45, "blind_corner", has_sink=True), _box("SB36", 36, "sink_base")],
+        [_box("SBBC54", 54, "blind_corner_sink"), _box("SB36", 36, "sink_base")],
         include_plumbing=True,
     )
     sinks = [li for li in r.line_items if "Undermount SS" in li.description]
     assert [s.description for s in sinks] == [
         'Undermount SS Single Bowl Sink 33" - supply only',
-        'Undermount SS Single Bowl Sink 18" - supply only',
+        'Undermount SS Single Bowl Sink 27" - supply only',
     ]
-    assert sinks[1].notes.endswith('sized for the 21" open part of a 45"W blind corner base')
+    assert sinks[1].notes.endswith('sized for the 30" open part of a 54"W blind corner sink base')
     # Two sinks: the second one's hookup, and a faucet each.
     assert _line(r, "Additional Sink Hookup").quantity == 1
     assert _line(r, "Pull-Down Kitchen Faucet").quantity == 2
 
 
-def test_a_blind_corner_without_its_sink_ticked_quotes_none():
+def test_a_blind_corner_sink_base_is_a_catalog_size_on_its_own_supply_line():
+    r = _estimate([_box("SBBC57", 57, "blind_corner_sink"), _box("B57", 57)])
+    supply = [li.description for li in r.line_items if "Base Cabinets" in li.description]
+    # A plain 57" base is a custom box; the sink corner is made at 57".
+    assert supply == ["Base Cabinets - Blind Corner Sink - Stock", "Base Cabinets - Stock (Non-Standard Width)"]
+
+
+def test_a_plain_blind_corner_quotes_no_sink():
     r = _estimate([_box("BBC45", 45, "blind_corner")], include_plumbing=True)
     # Only the fallback sink, as for a kitchen with no sink base drawn.
     assert [li.description for li in r.line_items if "Undermount SS" in li.description] == [
@@ -149,8 +155,8 @@ def new_job(service):
         include_countertop=True, countertop_material="Quartz", countertop_sqft=42, countertop_angled_corners=3,
         peninsula_back_panel_sqft=14.4, include_plumbing=True,
         boxes=[
-            CabinetBoxCreate(code="BBC45", cab_type="base", width_inches=45, height_inches=34.5,
-                             is_specialty=True, specialty_type="blind_corner", has_sink=True),
+            CabinetBoxCreate(code="SBBC54", cab_type="base", width_inches=54, height_inches=34.5,
+                             is_specialty=True, specialty_type="blind_corner_sink"),
             CabinetBoxCreate(code="BBC45", cab_type="base", width_inches=45, height_inches=34.5,
                              is_specialty=True, specialty_type="blind_corner"),
             CabinetBoxCreate(code="B36", cab_type="base", width_inches=36, height_inches=34.5),
@@ -162,23 +168,28 @@ def test_the_fields_are_saved_and_calculated(service):
     job = new_job(service)
     assert job["countertop_angled_corners"] == 3
     assert job["peninsula_back_panel_sqft"] == 14.4
-    assert sorted(bool(b["has_sink"]) for b in job["boxes"]) == [False, False, True]
+    assert sorted(b["code"] for b in job["boxes"]) == ["B36", "BBC45", "SBBC54"]
     names = {li["description"]: li for li in service.calculate(job["id"])["line_items"]}
     assert names["Countertop - Quartz (supply + install)"]["quantity"] == pytest.approx(50.4)
     assert "Peninsula Back Panel Installation" in names
-    assert 'Undermount SS Single Bowl Sink 18" - supply only' in names
+    assert 'Undermount SS Single Bowl Sink 27" - supply only' in names
 
 
 def test_an_upgrade_option_keeps_them(service):
     option = service.add_option(service.calculate(new_job(service)["id"])["id"])
     assert option["countertop_angled_corners"] == 3
-    assert sorted(bool(b["has_sink"]) for b in option["boxes"]) == [False, False, True]
+    assert "blind_corner_sink" in {b["specialty_type"] for b in option["boxes"]}
 
 
-def test_the_purchase_order_orders_the_sink_corner_on_its_own(service):
+def test_the_purchase_order_says_what_the_sink_corner_is(service):
     order = service.get_purchase_order(new_job(service)["id"])
     described = {(i["code"], i["description"], i["qty"]) for i in order["items"]}
-    assert ("BBC45", 'Base Cabinet BBC45 (45"W x 34.5"H) - Sink in the open part (false front, no drawer)', 1) in described
+    assert (
+        "SBBC54",
+        'Base Cabinet SBBC54 (54"W x 34.5"H) - Blind Corner Sink Base (24" blind end, the sink in the open part:'
+        ' false front, no drawer; order the blind end left or right)',
+        1,
+    ) in described
     assert ("BBC45", 'Base Cabinet BBC45 (45"W x 34.5"H)', 1) in described
 
 
@@ -192,10 +203,3 @@ def test_the_pdf_explains_the_angled_top(service):
     assert "Cut to the angled walls: 3 angled corners, templated on site" in text
     assert "20% extra slab for the angled pieces" in text
     assert "Peninsula Back Panel" in text
-
-
-def test_a_sketch_shape_keeps_its_sink():
-    shape = CabinetSketchCabinet(
-        id="a", preset_code="BBC45", cab_type="base", x=0, y=0, width=75, height=40, has_sink=True,
-    )
-    assert shape.model_dump()["has_sink"] is True

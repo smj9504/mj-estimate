@@ -2,8 +2,7 @@ import { test, expect as baseExpect, Page } from '@playwright/test';
 
 // A kitchen whose walls aren't square, with a peninsula: the Sketch draws
 // the countertop to the cabinets' shape, counts its angled corner and the
-// peninsula's open back, and "Use" puts them in the estimate. A blind corner
-// base with its sink ticked shows the sink in its open part. Runs against
+// peninsula's open back, and "Use" puts them in the estimate. Runs against
 // the dev server with /api answered here.
 
 const expect = baseExpect.configure({ timeout: 20_000 });
@@ -21,7 +20,6 @@ const box = (code: string, width: number, specialty: string | null, order: numbe
   is_specialty: !!specialty,
   specialty_type: specialty,
   has_glass_door: false,
-  has_sink: false,
   qty: 1,
   display_order: order,
   ...extra,
@@ -38,7 +36,7 @@ const ESTIMATE = {
   countertop_angled_corners: 0,
   peninsula_back_panel_sqft: 0,
   boxes: [
-    box('BBC45', 45, 'blind_corner', 0, { has_sink: true }),
+    box('BBC45', 45, 'blind_corner', 0),
     box('B36', 36, null, 1),
     box('RB36S', 36, 'range_base_slide_in', 2),
     box('B15', 15, null, 3),
@@ -99,7 +97,7 @@ const OVERLAY = {
   appliances: [],
   element_order: [],
   cabinets: [
-    cab('bc', 'BBC45', 40, 40, 45, 0, { has_sink: true }),
+    cab('bc', 'BBC45', 40, 40, 45, 0),
     cab('b36', 'B36', 115, 40, 36, 0),
     cab('range', 'RB36S', 175, 40, 36, 0),
     cab('b15', 'B15', 235, 40, 15, 0),

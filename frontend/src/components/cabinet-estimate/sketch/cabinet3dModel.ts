@@ -132,7 +132,7 @@ function cabinetSolid(
   const kind = cornerKind(specialty);
   const right = cabinet.corner_side === 'right';
   const leg = Math.min(cabinetDepthIn(cabinet.cab_type, specialty), w, d);
-  const faces = facesFor(cabinet.cab_type, specialty, w, height, cabinet.corner_side, cabinet.door_pattern, !!cabinet.has_sink);
+  const faces = facesFor(cabinet.cab_type, specialty, w, height, cabinet.corner_side, cabinet.door_pattern);
   const appliance = specialty === 'range_base_slide_in' || specialty === 'range_base_drop_in';
   const mirror = (pts: Pt2[]): Pt2[] => (right ? pts.map(([x, z]) => [w - x, z] as Pt2) : pts);
 

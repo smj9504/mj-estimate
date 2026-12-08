@@ -115,6 +115,46 @@ describe('perimeterTop', () => {
     expect(range.sf).toBeCloseTo((2 * 31.5 * 25.5) / 144, 1);
   });
 
+  it('fills the corner on each side of a range where the walls turn at an angle, up to the range', () => {
+    // The range on the north wall; a base on each wall turning 45° into the
+    // room, its front corner on the range's.
+    const r = cab('r', 'RB30S', 0, 0);
+    const back45 = { x: Math.SQRT1_2, y: -Math.SQRT1_2 };
+    const rightHinge = pointOnCabinet(r, r.width, r.height);
+    const b = cab('b', 'B30', rightHinge.x + back45.x * px(24), rightHinge.y + back45.y * px(24), 45);
+    // a is b mirrored about the range's middle: its right front corner on the range's left one.
+    const ux = { x: Math.SQRT1_2, y: -Math.SQRT1_2 };
+    const a = cab('a', 'B30', -ux.x * px(30) - Math.SQRT1_2 * px(24), r.height - ux.y * px(30) - Math.SQRT1_2 * px(24), -45);
+    expect(pointOnCabinet(a, a.width, a.height).x).toBeCloseTo(0);
+    expect(pointOnCabinet(a, a.width, a.height).y).toBeCloseTo(r.height);
+    const right = { x: b.x - b.y, y: 0 };
+    const left = { x: r.width - right.x, y: 0 };
+    const walls = [
+      wall('nw', left.x - 200, 200, left.x, left.y),
+      wall('n', left.x, left.y, right.x, right.y),
+      wall('ne', right.x, right.y, right.x + 200, right.y + 200),
+    ];
+    const t = top([a, r, b], walls);
+    expect(t.angledCorners).toBe(2);
+    // Two tops, one each side of the range, each into its wall corner.
+    expect(t.outline).toHaveLength(2);
+    expect(near(t.outline, left)).toBe(true);
+    expect(near(t.outline, right)).toBe(true);
+    // Neither runs over the range: past its corners only along its sides.
+    const onRange = t.outline.flat().filter((q) => q.x > 0.3 && q.x < r.width - 0.3 && q.y > 0.3 && q.y < r.height - 0.3);
+    expect(onRange).toEqual([]);
+    // Each base 30" x 25.5" with its free end past it, and the corner beside the range.
+    expect(t.sf).toBeGreaterThan((2 * 31.5 * 25.5) / 144);
+
+    // A range standing on its own takes the same tops.
+    const freestanding: CabinetSketchAppliance = {
+      id: 'fr', type: 'range_electric', x: 0, y: 0, width: r.width, height: r.height, rotation: 0, host_id: null,
+    };
+    const free = top([a, b], walls, [freestanding]);
+    expect(free.angledCorners).toBe(2);
+    expect(free.sf).toBeCloseTo(t.sf, 1);
+  });
+
   it('leaves out talls and the island, and takes a blind corner and the run it hides behind as one L', () => {
     const island = cab('i', 'B30', 0, 300, 0, { location: 'island' });
     const pantry = cab('t', 'P2484', px(60), 0);

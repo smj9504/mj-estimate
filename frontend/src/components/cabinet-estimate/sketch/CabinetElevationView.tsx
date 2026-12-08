@@ -194,7 +194,7 @@ const CabinetElevationView: React.FC<CabinetElevationViewProps> = ({
     const w = item.width_in * ppi;
     const h = item.height_in * ppi;
     const selected = selectedIds?.has(c.id);
-    const faces = facesFor(c.cab_type, specialty, item.width_in, item.height_in, c.corner_side, c.door_pattern, !!c.has_sink);
+    const faces = facesFor(c.cab_type, specialty, item.width_in, item.height_in, c.corner_side, c.door_pattern);
     const fx = (f: Face) => left + f.x * ppi;
     const fy = (f: Face) => y(item.bottom_in + f.y + f.h);
     // A point on a door, inches from its bottom-left corner, on the drawing.

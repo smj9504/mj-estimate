@@ -48,7 +48,7 @@ type CabinetSketchAction =
   | { type: 'ADD_WALL'; payload: CabinetSketchWall }
   | { type: 'UPDATE_WALL'; payload: Partial<CabinetSketchWall> & { id: string } }
   | { type: 'REMOVE_WALL'; payload: string }
-  | { type: 'ADD_CABINET'; payload: CabinetSketchCabinet }
+  | { type: 'ADD_CABINET'; payload: CabinetSketchCabinet; also?: (Partial<CabinetSketchCabinet> & { id: string })[] }
   | { type: 'UPDATE_CABINET'; payload: Partial<CabinetSketchCabinet> & { id: string } }
   | { type: 'UPDATE_CABINETS'; payload: (Partial<CabinetSketchCabinet> & { id: string })[] }
   | { type: 'UPDATE_ELEMENTS'; payload: ElementPatches }
@@ -173,6 +173,7 @@ function cabinetSketchReducer(
       };
     }
 
+    // A new cabinet, and what it changes in the others (a blind corner whose end it covers), as one undo step.
     case 'ADD_CABINET': {
       const { undoStack, redoStack } = pushUndo(state);
       return {
@@ -182,7 +183,10 @@ function cabinetSketchReducer(
         isDirty: true,
         overlayData: {
           ...state.overlayData,
-          cabinets: [...state.overlayData.cabinets, action.payload],
+          cabinets: (action.also ?? []).reduce(
+            (cabs, patch) => updateById(cabs, patch),
+            [...state.overlayData.cabinets, action.payload]
+          ),
         },
       };
     }
@@ -499,7 +503,7 @@ export interface CabinetSketchStateReturn {
   updateWall: (patch: Partial<CabinetSketchWall> & { id: string }) => void;
   removeWall: (id: string) => void;
 
-  addCabinet: (cabinet: CabinetSketchCabinet) => void;
+  addCabinet: (cabinet: CabinetSketchCabinet, also?: (Partial<CabinetSketchCabinet> & { id: string })[]) => void;
   updateCabinet: (patch: Partial<CabinetSketchCabinet> & { id: string }) => void;
   updateCabinets: (patches: (Partial<CabinetSketchCabinet> & { id: string })[]) => void;
   removeCabinet: (id: string) => void;
@@ -566,7 +570,8 @@ export function useCabinetSketchState(
   const removeWall = useCallback((id: string) => dispatch({ type: 'REMOVE_WALL', payload: id }), []);
 
   const addCabinet = useCallback(
-    (cabinet: CabinetSketchCabinet) => dispatch({ type: 'ADD_CABINET', payload: cabinet }),
+    (cabinet: CabinetSketchCabinet, also?: (Partial<CabinetSketchCabinet> & { id: string })[]) =>
+      dispatch({ type: 'ADD_CABINET', payload: cabinet, also }),
     []
   );
   const updateCabinet = useCallback(

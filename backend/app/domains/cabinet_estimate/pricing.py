@@ -180,8 +180,16 @@ MULTI_DIMENSION_UPCHARGE = {
 }
 
 
-def is_standard_width(width_inches: float) -> bool:
-    """True when a box width sits on the standard 3" cabinet grid."""
+# A blind corner sink base is a 24" blind end beside a sink base's opening
+# (24" to 36"), so its catalog sizes run past the plain grid.
+BLIND_CORNER_SINK_WIDTHS = {48, 51, 54, 57, 60}
+
+
+def is_standard_width(width_inches: float, specialty_type: Optional[str] = None) -> bool:
+    """True when a box width is one its line is made in: the standard 3"
+    cabinet grid, or a blind corner sink base's own sizes."""
+    if specialty_type == "blind_corner_sink":
+        return width_inches in BLIND_CORNER_SINK_WIDTHS
     return width_inches in STANDARD_WIDTHS
 
 
@@ -400,6 +408,10 @@ SPECIALTY_PREMIUM = {
     "lazy_susan": {33: 160, 36: 174},  # measured +$174.06 at 36"
     # Measured -$177 vs a standard base: see SPECIALTY_SUPPLY_MULTIPLIER.
     "blind_corner": {36: 0, 39: 0, 42: 0, 45: 0},
+    # Blind corner sink base: a 24" blind end and a sink base's open part.
+    # Not measured; billed like the two boxes it is made of, each cheaper
+    # than a plain base (see SPECIALTY_SUPPLY_MULTIPLIER), with no premium.
+    "blind_corner_sink": 0,
     # Measured +$162.89 at 24"; scaled by width off that anchor.
     "drawer_base": {
         12: 115, 15: 128, 18: 140, 21: 152,
@@ -522,6 +534,8 @@ SPECIALTY_PREMIUM = {
 SPECIALTY_SUPPLY_MULTIPLIER = {
     "sink_base": 0.75,
     "blind_corner": 0.75,
+    # A blind end and a sink base's open part, both 0.75 above (not measured).
+    "blind_corner_sink": 0.75,
     "blind_corner_wall": 0.86,
     "angle_end_base": 0.90,
 }

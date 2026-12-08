@@ -24,6 +24,7 @@ const PRESETS: PresetCatalog = {
   W3030: { width: 30, height: 30 },
   OC33: { width: 33, height: 84, specialty: 'oven_cabinet' },
   BBC45: { width: 45, height: 34.5, specialty: 'blind_corner' },
+  SBBC54: { width: 54, height: 34.5, specialty: 'blind_corner_sink' },
 };
 
 /** A cabinet in a north-backed run starting at x = 40 px, `at` inches along it. */
@@ -130,28 +131,28 @@ describe('reconcileAppliances', () => {
   });
 });
 
-describe('a sink in a blind corner base', () => {
-  const corner = (over: Partial<CabinetSketchCabinet> = {}) => cab('bc', 'BBC45', 0, { has_sink: true, ...over });
+describe('a blind corner sink base', () => {
+  const corner = (over: Partial<CabinetSketchCabinet> = {}) => cab('bc', 'SBBC54', 0, over);
 
-  it('sits in the open part, beside the corner end', () => {
-    expect(sinkSpan(corner(), PRESETS, 45)).toEqual([24, 45]);
-    expect(sinkSpan(corner({ corner_side: 'right' }), PRESETS, 45)).toEqual([0, 21]);
-    expect(sinkSpan(corner({ has_sink: false }), PRESETS, 45)).toBeNull();
+  it('has its sink in the open part, beside the blind end', () => {
+    expect(sinkSpan(corner(), PRESETS, 54)).toEqual([24, 54]);
+    expect(sinkSpan(corner({ corner_side: 'right' }), PRESETS, 54)).toEqual([0, 30]);
+    expect(sinkSpan(cab('p', 'BBC45', 0), PRESETS, 45)).toBeNull();
     expect(sinkSpan(cab('s', 'SB36', 0), PRESETS, 36)).toEqual([0, 36]);
     const [solid] = cabinetSolids([corner()], PRESETS, SCALE);
     const [x0, , x1] = solid.sink!.rim;
     expect(x0).toBeGreaterThan(24);
-    expect(x1).toBeLessThan(45);
-    expect(cabinetSolids([corner({ has_sink: false })], PRESETS, SCALE)[0].sink).toBeNull();
+    expect(x1).toBeLessThan(54);
+    expect(cabinetSolids([cab('p', 'BBC45', 0)], PRESETS, SCALE)[0].sink).toBeNull();
   });
 
   it('takes the disposal, under the middle of its open part, when there is no sink base', () => {
     const [disposal] = sync([], [{ type: 'garbage_disposal', qty: 1 }], [corner()])!;
     expect(disposal.host_id).toBe('bc');
-    expect(disposal.x + disposal.width / 2).toBeCloseTo(40 + px(24 + 21 / 2));
-    // A sink base comes first; a blind corner without its sink takes none.
-    expect(sync([], [{ type: 'garbage_disposal', qty: 1 }], [corner(), cab('s', 'SB36', 45)])![0].host_id).toBe('s');
-    expect(sync([], [{ type: 'garbage_disposal', qty: 1 }], [corner({ has_sink: false })])![0].host_id).toBeNull();
+    expect(disposal.x + disposal.width / 2).toBeCloseTo(40 + px(24 + 30 / 2));
+    // A sink base comes first; a plain blind corner takes none.
+    expect(sync([], [{ type: 'garbage_disposal', qty: 1 }], [corner(), cab('s', 'SB36', 54)])![0].host_id).toBe('s');
+    expect(sync([], [{ type: 'garbage_disposal', qty: 1 }], [cab('p', 'BBC45', 0)])![0].host_id).toBeNull();
   });
 });
 

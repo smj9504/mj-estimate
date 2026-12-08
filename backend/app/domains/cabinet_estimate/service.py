@@ -14,7 +14,7 @@ from app.core.interfaces import DatabaseSession
 from app.domains.unit_prices.service import UnitPriceService
 from app.domains.unit_prices.tables import use_prices
 
-from .calculator import BoxInput, calculate_estimate
+from .calculator import BLIND_CORNER_COVERED_IN, BoxInput, calculate_estimate
 from .pricing import DOOR_PATTERN_LABELS
 from .models import (
     CabinetBox,
@@ -275,7 +275,6 @@ class CabinetEstimateService:
                     b, 'range_panel_count', None,
                 ),
                 door_pattern=getattr(b, 'door_pattern', None),
-                has_sink=bool(getattr(b, 'has_sink', False)),
                 qty=b.qty,
             )
             for b in estimate.boxes
@@ -619,7 +618,6 @@ class CabinetEstimateService:
                 "has_glass_door": box.has_glass_door or False,
                 "range_panel_count": box.range_panel_count,
                 "door_pattern": box.door_pattern,
-                "has_sink": bool(box.has_sink),
                 "qty": box.qty,
                 "display_order": i,
             })
@@ -871,8 +869,7 @@ class CabinetEstimateService:
                 box, 'location', 'perimeter',
             ) or 'perimeter'
             pattern = getattr(box, 'door_pattern', None)
-            sink = bool(getattr(box, 'has_sink', False)) and box.specialty_type == "blind_corner"
-            key = f"{box.code}_{loc}_{pattern or ''}{'_sink' if sink else ''}"
+            key = f"{box.code}_{loc}_{pattern or ''}"
             if key in box_groups:
                 box_groups[key]["qty"] += box.qty
             else:
@@ -893,9 +890,12 @@ class CabinetEstimateService:
                         " - Three-Door Angle End (12\" deep, a door on the front,"
                         " the 45° cut and the end)"
                     ),
+                    "blind_corner_sink": (
+                        f" - Blind Corner Sink Base ({BLIND_CORNER_COVERED_IN}\" blind end,"
+                        " the sink in the open part: false front, no drawer;"
+                        " order the blind end left or right)"
+                    ),
                 }.get(box.specialty_type, "")
-                if sink:
-                    corner_label = " - Sink in the open part (false front, no drawer)"
                 pattern_label = (
                     f" - {DOOR_PATTERN_LABELS[pattern]} Doors"
                     if pattern in DOOR_PATTERN_LABELS else ""

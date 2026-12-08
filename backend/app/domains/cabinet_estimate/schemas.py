@@ -88,8 +88,6 @@ class CabinetBoxBase(BaseModel):
     has_glass_door: bool = False
     range_panel_count: Optional[int] = Field(None, ge=0, le=2)
     door_pattern: Optional[str] = Field(None, max_length=30)
-    # A blind corner base with the sink in its open part
-    has_sink: Optional[bool] = False
     qty: int = Field(1, ge=1)
     display_order: int = 0
 
@@ -109,7 +107,6 @@ class CabinetBoxUpdate(BaseModel):
     has_glass_door: Optional[bool] = None
     range_panel_count: Optional[int] = Field(None, ge=0, le=2)
     door_pattern: Optional[str] = Field(None, max_length=30)
-    has_sink: Optional[bool] = None
     qty: Optional[int] = Field(None, ge=1)
     display_order: Optional[int] = None
 

@@ -55,14 +55,25 @@ describe('boxChoices', () => {
   });
 });
 
-describe("changedBox: a blind corner's sink", () => {
-  it('is kept on a blind corner base and dropped when the box becomes something else', () => {
-    const corner = changedBox(box('BBC45'), { has_sink: true }, CABINET_PRESETS);
-    expect(corner.has_sink).toBe(true);
-    expect(changedBox(corner, { code: 'BBC42' }, CABINET_PRESETS).has_sink).toBe(true);
-    expect(changedBox(corner, { code: 'B36' }, CABINET_PRESETS).has_sink).toBe(false);
-    expect(changedBox(corner, { width: 40 }, CABINET_PRESETS).has_sink).toBe(false);
-    expect(changedBox(box('B36'), { has_sink: true }, CABINET_PRESETS).has_sink).toBe(false);
+describe('a blind corner sink base', () => {
+  it('is its own cabinet, in the sizes a 24" blind end and a sink base make', () => {
+    const c = boxChoices('SBBC54', CABINET_PRESETS)!;
+    expect(c.widths.map((w) => w.value)).toEqual([48, 51, 54, 57, 60]);
+    expect(c.specialties.map((s) => s.label)).toEqual(['Blind corner sink']);
+    expect(kindName(CABINET_PRESETS.SBBC54)).toBe('Blind Corner Sink Base');
+    expect(kindOf('SBBC54', CABINET_PRESETS)).not.toBe(kindOf('BBC45', CABINET_PRESETS));
+  });
+
+  it('is what a blind corner base becomes when its Cabinet is picked as one', () => {
+    const kinds = cabinetKinds([{ options: Object.keys(CABINET_PRESETS).map((value) => ({ value })) }], CABINET_PRESETS);
+    const sinkCorner = kinds.find((k) => k.label === 'Blind Corner Sink Base')!;
+    const code = codeForKind(sinkCorner.codes, box('BBC45'), CABINET_PRESETS);
+    expect(code).toBe('SBBC48');
+    expect(changedBox(box('BBC45'), { code }, CABINET_PRESETS)).toMatchObject({
+      width_inches: 48,
+      specialty_type: 'blind_corner_sink',
+      is_specialty: true,
+    });
   });
 });
 

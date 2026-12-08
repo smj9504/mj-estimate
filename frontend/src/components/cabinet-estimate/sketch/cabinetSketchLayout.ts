@@ -40,8 +40,6 @@ export interface SketchBoxSource {
   specialty_type?: SpecialtyType | null;
   has_glass_door?: boolean;
   door_pattern?: DoorPattern | null;
-  /** A blind corner base with the sink set in its open part. */
-  has_sink?: boolean | null;
   qty: number;
 }
 
@@ -109,7 +107,8 @@ export function cabinetDepthIn(cabType: CabType, specialty?: SpecialtyType | nul
  * How a corner cabinet's footprint differs from a plain box:
  * - 'l': lazy susan / easy-reach — an L, `width` along each wall;
  * - 'diagonal': the same reach with the inside corner cut on an angle;
- * - 'blind': a plain box whose corner end hides behind the other run;
+ * - 'blind': a plain box whose corner end hides behind the other run (a
+ *   blind corner sink base has the sink in the rest);
  * - 'angle_end': a run end cut back at 45°, full depth only at the end
  *   that joins the run;
  * - 'end_wrap': a plain box at the open end of a run, its outer front
@@ -138,6 +137,7 @@ export function cornerKind(specialty?: SpecialtyType | null): CornerKind | null 
     case 'angle_end_wall':
       return 'angle_end';
     case 'blind_corner':
+    case 'blind_corner_sink':
     case 'blind_corner_wall':
       return 'blind';
     default:
@@ -274,13 +274,12 @@ const fmt = (n: number) => String(Math.round(n * 100) / 100);
 export function boxKey(
   box: Pick<
     SketchBoxSource,
-    'location' | 'code' | 'cab_type' | 'width_inches' | 'height_inches' | 'has_glass_door' | 'door_pattern' | 'has_sink'
+    'location' | 'code' | 'cab_type' | 'width_inches' | 'height_inches' | 'has_glass_door' | 'door_pattern'
   >
 ) {
   const glass = box.has_glass_door ? '|glass' : '';
   const pattern = box.door_pattern ? `|${box.door_pattern}` : '';
-  const sink = box.has_sink ? '|sink' : '';
-  return `${box.location}|${box.code}|${box.cab_type}|${fmt(box.width_inches)}x${fmt(box.height_inches)}${glass}${pattern}${sink}`;
+  return `${box.location}|${box.code}|${box.cab_type}|${fmt(box.width_inches)}x${fmt(box.height_inches)}${glass}${pattern}`;
 }
 
 export function cabinetKey(cabinet: CabinetSketchCabinet, presets: PresetCatalog, scalePixelsPerFoot: number) {
@@ -293,7 +292,6 @@ export function cabinetKey(cabinet: CabinetSketchCabinet, presets: PresetCatalog
     height_inches: height,
     has_glass_door: !!cabinet.has_glass_door,
     door_pattern: cabinet.door_pattern,
-    has_sink: !!cabinet.has_sink,
   });
 }
 
@@ -406,7 +404,6 @@ export function reconcileCabinets(
       // Left off a plain cabinet, so its saved JSON stays as before.
       has_glass_door: box.has_glass_door ? true : undefined,
       door_pattern: box.door_pattern || undefined,
-      has_sink: box.has_sink ? true : undefined,
       width: inToPx(box.width_inches, scalePixelsPerFoot),
       height: inToPx(depth, scalePixelsPerFoot),
     };

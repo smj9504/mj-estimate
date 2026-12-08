@@ -51,6 +51,7 @@ import KitchenGroupBar from '../components/cabinet-estimate/KitchenGroupBar';
 import KitchenGroupCompareDrawer from '../components/cabinet-estimate/KitchenGroupCompareDrawer';
 import KitchenSelections from '../components/cabinet-estimate/KitchenSelections';
 import { boxKey } from '../components/cabinet-estimate/sketch/cabinetSketchLayout';
+import { SINK_SPECIALTIES } from '../components/cabinet-estimate/sketch/sketchAppliances';
 import type { BoxFields } from '../components/cabinet-estimate/cabinetBoxChoices';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS } from '../components/cabinet-estimate/sketch/cabinetTrimTakeoff';
 import type { CabinetBoxCreate, CabinetEstimate, CabinetEstimateUpdate } from '../types/cabinetEstimate';
@@ -586,7 +587,6 @@ const CabinetEstimateDetail: React.FC = () => {
         has_glass_door: b.has_glass_door || false,
         range_panel_count: b.range_panel_count ?? null,
         door_pattern: b.door_pattern ?? null,
-        has_sink: b.has_sink ?? false,
         qty: b.qty,
         display_order: b.display_order,
       }));
@@ -599,10 +599,10 @@ const CabinetEstimateDetail: React.FC = () => {
     }
   }, [estimate, form]);
 
-  // Auto-enable plumbing when sink_base exists
+  // Auto-enable plumbing when there is a sink base (a farmhouse or blind corner one too)
   useEffect(() => {
     const allBoxes = [...perimeterBoxes, ...islandBoxes];
-    const hasSink = allBoxes.some((b) => b.specialty_type === 'sink_base');
+    const hasSink = allBoxes.some((b) => !!b.specialty_type && SINK_SPECIALTIES.includes(b.specialty_type));
     if (hasSink && !form.getFieldValue('include_plumbing')) {
       form.setFieldsValue({ include_plumbing: true });
     }

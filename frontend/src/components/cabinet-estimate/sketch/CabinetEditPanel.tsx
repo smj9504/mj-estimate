@@ -1,15 +1,17 @@
 /**
  * One cabinet's settings: which cabinet it is, its specialty, width and
  * height, glass and door pattern, a slide-in range's finished end panels,
- * and a blind corner base's sink. Each pick changes the cabinet list's box at once (a row of several
- * splits this one off), so the panel only shows the box and reports the change.
+ * and which end of a blind corner is blind. Each pick but the last changes
+ * the cabinet list's box at once (a row of several splits this one off), so
+ * the panel only shows the box and reports the change; the blind end is
+ * this cabinet's own, in the plan.
  *
  * It floats on the plan where a cabinet was right-clicked, or, beside the
  * form (`docked`), it is the Inspect panel's view of the selected cabinet.
  */
 
 import React from 'react';
-import { Button, Checkbox, InputNumber, Select, Space, Tooltip, Typography } from 'antd';
+import { Button, Checkbox, InputNumber, Segmented, Select, Space, Tooltip, Typography } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
 import type { DoorPattern, SpecialtyType } from '../../../types/cabinetEstimate';
 import {
@@ -23,12 +25,12 @@ import {
   kindName,
   kindOf,
   specialtyName,
-  takesCornerSink,
   takesGlass,
   type BoxChange,
   type BoxFields,
   type Catalog,
 } from '../cabinetBoxChoices';
+import { cornerKind } from './cabinetSketchLayout';
 
 const { Text } = Typography;
 
@@ -44,6 +46,9 @@ export interface CabinetEditPanelProps {
   /** How many cabinets the list's row for it holds; more than one splits this one off. */
   rowQty: number;
   onChange: (change: BoxChange) => void;
+  /** Which end of a blind corner is blind, seen from the front; with onCornerSide, the panel lets it be changed. */
+  cornerSide?: 'left' | 'right';
+  onCornerSide?: (side: 'left' | 'right') => void;
   onClose: () => void;
   style?: React.CSSProperties;
   /**
@@ -64,6 +69,8 @@ const CabinetEditPanel: React.FC<CabinetEditPanelProps> = ({
   cabinetOptions,
   rowQty,
   onChange,
+  cornerSide = 'left',
+  onCornerSide,
   onClose,
   style,
   docked = false,
@@ -275,13 +282,21 @@ const CabinetEditPanel: React.FC<CabinetEditPanelProps> = ({
           </>
         )}
 
-      {takesCornerSink(box) &&
+      {onCornerSide &&
+        cornerKind(box.specialty_type) === 'blind' &&
         field(
-          'Sink',
-          <Tooltip title="The sink set in the open part, beside the corner end the other run covers: drawn there, and priced as a sink that fits that part">
-            <Checkbox checked={!!box.has_sink} onChange={(e) => onChange({ has_sink: e.target.checked })}>
-              Sink in the open part
-            </Checkbox>
+          'Blind end',
+          <Tooltip title="The end that hides behind the other run, seen from the front. The doors (or the sink) are in the rest. Blind corner cabinets are ordered left or right.">
+            <Segmented<'left' | 'right'>
+              size={size}
+              aria-label="Blind end"
+              value={cornerSide}
+              options={[
+                { label: 'Left', value: 'left' },
+                { label: 'Right', value: 'right' },
+              ]}
+              onChange={onCornerSide}
+            />
           </Tooltip>
         )}
 

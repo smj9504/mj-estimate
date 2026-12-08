@@ -154,7 +154,7 @@ export const APPLIANCE_SPECS: Record<string, ApplianceSpec> = {
     depth: 9,
     height: 13,
     mount: 'under_sink',
-    hosts: ['sink_base', 'farmhouse_sink_base'],
+    hosts: ['sink_base', 'farmhouse_sink_base', 'blind_corner_sink'],
     model: 'disposal',
   },
 };
@@ -175,25 +175,24 @@ export function applianceSpec(type: string): ApplianceSpec {
   );
 }
 
-export const SINK_SPECIALTIES: SpecialtyType[] = ['sink_base', 'farmhouse_sink_base'];
+/** Bases whose whole width holds the sink. */
+const FULL_WIDTH_SINKS: SpecialtyType[] = ['sink_base', 'farmhouse_sink_base'];
+/** Every base that holds a sink: those, and a blind corner sink base, its sink in the open part. */
+export const SINK_SPECIALTIES: SpecialtyType[] = [...FULL_WIDTH_SINKS, 'blind_corner_sink'];
 
-type SinkHost = Pick<CabinetSketchCabinet, 'preset_code'> & Partial<Pick<CabinetSketchCabinet, 'cab_type' | 'corner_side' | 'has_sink'>>;
-
-/** A blind corner base with the sink set in its open part. */
-export const isCornerSink = (c: SinkHost, presets: PresetCatalog) =>
-  !!c.has_sink && c.cab_type !== 'wall' && presets[c.preset_code]?.specialty === 'blind_corner';
+type SinkHost = Pick<CabinetSketchCabinet, 'preset_code'> & Partial<Pick<CabinetSketchCabinet, 'cab_type' | 'corner_side'>>;
 
 /**
  * The stretch of a base's width, local inches, that its sink sits in; null
- * for no sink. All of a sink base; for a blind corner base with a sink in
- * it, the open part beside the corner end the other run covers (as the
- * plan draws that end, cornerFootprint).
+ * for no sink. All of a sink base; for a blind corner sink base, the open
+ * part beside the blind end the other run covers (as the plan draws that
+ * end, cornerFootprint).
  */
 export function sinkSpan(c: SinkHost, presets: PresetCatalog, widthIn: number): [number, number] | null {
   if (c.cab_type === 'wall') return null;
   const specialty = presets[c.preset_code]?.specialty;
-  if (specialty && SINK_SPECIALTIES.includes(specialty)) return [0, widthIn];
-  if (!isCornerSink(c, presets)) return null;
+  if (specialty && FULL_WIDTH_SINKS.includes(specialty)) return [0, widthIn];
+  if (specialty !== 'blind_corner_sink') return null;
   const blind = Math.min(blindLengthIn('base'), widthIn * 0.75);
   return c.corner_side === 'right' ? [0, widthIn - blind] : [blind, widthIn];
 }
@@ -242,13 +241,11 @@ export function spanSinkLayout(
 }
 
 type Host = Pick<CabinetSketchCabinet, 'id' | 'preset_code' | 'x' | 'y' | 'width' | 'height' | 'rotation'> &
-  Partial<Pick<CabinetSketchCabinet, 'cab_type' | 'corner_side' | 'has_sink'>>;
+  Partial<Pick<CabinetSketchCabinet, 'cab_type' | 'corner_side'>>;
 
 const canHost = (spec: ApplianceSpec, cabinet: Host, presets: PresetCatalog) => {
   const specialty = presets[cabinet.preset_code]?.specialty;
-  if (specialty && spec.hosts.includes(specialty)) return true;
-  // A blind corner base with a sink in it holds what goes under a sink.
-  return spec.mount === 'under_sink' && isCornerSink(cabinet, presets);
+  return !!specialty && spec.hosts.includes(specialty);
 };
 
 /** A cabinet holds one appliance per place: a range base one range and one hood or microwave, a sink base one disposal. */
@@ -297,8 +294,6 @@ function freeHost(spec: ApplianceSpec, cabinets: Host[], presets: PresetCatalog,
     );
     if (host) return host;
   }
-  // Then a blind corner base with the sink in it.
-  if (spec.mount === 'under_sink') return cabinets.find((c) => isCornerSink(c, presets) && !taken.has(slotOf(c.id, spec)));
   return undefined;
 }
 

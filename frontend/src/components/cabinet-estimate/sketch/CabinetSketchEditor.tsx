@@ -48,7 +48,7 @@ import {
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 
 import { cabinetSketchService } from '../../../services/cabinetSketchService';
-import { useCabinetSketchState } from '../../../hooks/useCabinetSketchState';
+import { useCabinetSketchState, type ElementPatches } from '../../../hooks/useCabinetSketchState';
 import type {
   CabinetSketchAppliance,
   CabinetSketchCabinet,
@@ -107,6 +107,7 @@ import {
   placeDroppedAppliance,
   reconcileAppliances,
 } from './sketchAppliances';
+import { settleBlindEnds, withPatches } from './blindCornerEnd';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS, takeoffTrim, type TrimCounts } from './cabinetTrimTakeoff';
 import { perimeterTop } from './cabinetCountertop';
 import { applianceSolids, cabinetSolids, wallSolids } from './cabinet3dModel';
@@ -380,10 +381,10 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     selectedIds,
     addWall,
     removeWall,
-    addCabinet,
-    updateCabinet,
+    addCabinet: addCabinetRaw,
+    updateCabinet: updateCabinetRaw,
     removeCabinet,
-    updateElements,
+    updateElements: updateElementsRaw,
     syncCabinets,
     setIslandSides,
     updateAppliances,
@@ -430,6 +431,37 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   if (view === '3d' && !opened3d) setOpened3d(true);
   const appliances = state.overlayData.appliances ?? NO_APPLIANCES;
 
+  // A blind corner takes the end the other run covers whenever it, or what
+  // covers that end, is placed, moved, turned or changed (blindCornerEnd.ts),
+  // in the same undo step as the change.
+  const blindEnds = useCallback(
+    (after: CabinetSketchCabinet[]) => settleBlindEnds(cabinets, after, appliances, CABINET_PRESETS, scalePixelsPerFoot),
+    [cabinets, appliances, scalePixelsPerFoot]
+  );
+  const addCabinet = useCallback(
+    (cabinet: CabinetSketchCabinet) => {
+      const ends = blindEnds([...cabinets, cabinet]);
+      const own = ends.find((p) => p.id === cabinet.id);
+      addCabinetRaw(own ? { ...cabinet, ...own } : cabinet, ends.filter((p) => p.id !== cabinet.id));
+    },
+    [cabinets, blindEnds, addCabinetRaw]
+  );
+  const updateElements = useCallback(
+    (patches: ElementPatches) => {
+      const ends = patches.cabinets?.length ? blindEnds(withPatches(cabinets, patches.cabinets)) : [];
+      updateElementsRaw(ends.length ? { ...patches, cabinets: [...(patches.cabinets ?? []), ...ends] } : patches);
+    },
+    [cabinets, blindEnds, updateElementsRaw]
+  );
+  const updateCabinet = useCallback(
+    (patch: Partial<CabinetSketchCabinet> & { id: string }) => {
+      const ends = blindEnds(withPatches(cabinets, [patch]));
+      if (ends.length) updateElementsRaw({ cabinets: [patch, ...ends] });
+      else updateCabinetRaw(patch);
+    },
+    [cabinets, blindEnds, updateCabinetRaw, updateElementsRaw]
+  );
+
   // Keep the shapes in step with the Edit tab. Also re-runs after undo/redo,
   // which can bring back a shape whose box is gone (or drop one that has a box).
   // The appliances follow once the cabinets have settled, so a new range finds
@@ -455,7 +487,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     }
     const next = reconcileCabinets(cabinets, boxes, walls, CABINET_PRESETS, scalePixelsPerFoot, { islandTwoSided });
     if (next) {
-      syncCabinets(next);
+      syncCabinets(withPatches(next, blindEnds(next)));
       return;
     }
     const nextAppliances = reconcileAppliances(appliances, applianceList, cabinets, walls, CABINET_PRESETS, scalePixelsPerFoot);
@@ -471,6 +503,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     islandTwoSided,
     islandLaidTwoSided,
     syncCabinets,
+    blindEnds,
     setIslandSides,
     syncAppliances,
   ]);
@@ -1485,7 +1518,6 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       has_glass_door: !!cabinet.has_glass_door,
       door_pattern: cabinet.door_pattern ?? null,
       range_panel_count: rowOf(cabinet)?.range_panel_count ?? null,
-      has_sink: !!cabinet.has_sink,
     };
   };
 
@@ -1501,8 +1533,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       box.height_inches === before.height_inches &&
       box.has_glass_door === before.has_glass_door &&
       box.door_pattern === before.door_pattern &&
-      box.range_panel_count === before.range_panel_count &&
-      !!box.has_sink === !!before.has_sink
+      box.range_panel_count === before.range_panel_count
     ) {
       return;
     }
@@ -1523,7 +1554,6 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       height: inToPx(depthIn, scalePixelsPerFoot),
       has_glass_door: box.has_glass_door ? true : undefined,
       door_pattern: box.door_pattern || undefined,
-      has_sink: box.has_sink ? true : undefined,
     });
     onCabinetEdited?.(key, box);
   };
@@ -1917,6 +1947,8 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
               cabinetOptions={presetOptions[sectionOf(one)]}
               rowQty={rowOf(one)?.qty ?? 1}
               onChange={(change) => editCabinet(one, change)}
+              cornerSide={one.corner_side}
+              onCornerSide={(side) => updateCabinet({ id: one.id, corner_side: side })}
               onClose={deselect}
             />
           </>
@@ -2515,6 +2547,8 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                 cabinetOptions={presetOptions[sectionOf(editedCabinet)]}
                 rowQty={rowOf(editedCabinet)?.qty ?? 1}
                 onChange={(change) => editCabinet(editedCabinet, change)}
+                cornerSide={editedCabinet.corner_side}
+                onCornerSide={(side) => updateCabinet({ id: editedCabinet.id, corner_side: side })}
                 onClose={closeEditPanel}
                 style={{ left: editPanel.left, top: editPanel.top }}
               />
