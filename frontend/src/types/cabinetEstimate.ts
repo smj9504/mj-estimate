@@ -58,6 +58,8 @@ export interface CabinetBox {
   /** Finished end panels flanking a slide-in range opening (0-2). */
   range_panel_count?: number | null;
   door_pattern?: DoorPattern | null;
+  /** A blind corner base with the sink set in its open part. */
+  has_sink?: boolean | null;
   qty: number;
   display_order: number;
   created_at?: string;
@@ -75,6 +77,8 @@ export interface CabinetBoxCreate {
   /** Finished end panels flanking a slide-in range opening (0-2). */
   range_panel_count?: number | null;
   door_pattern?: DoorPattern | null;
+  /** A blind corner base with the sink set in its open part. */
+  has_sink?: boolean | null;
   qty: number;
   display_order?: number;
 }
@@ -170,14 +174,19 @@ export interface CabinetEstimate {
   island_prefab_price?: number;
   island_end_panel_sqft: number;
   island_back_panel_sqft: number;
+  /** Finished panel on a peninsula's open back. */
+  peninsula_back_panel_sqft?: number;
   /** Cabinets on both long sides, back to back: no back panel, no seating side; the Sketch lays the island in two rows. */
   island_two_sided?: boolean | null;
   countertop_material?: string;
   countertop_sqft?: number;
+  /** Places the perimeter top turns at an angle other than 90°: priced on 20% more slab. */
+  countertop_angled_corners?: number;
   include_countertop_backsplash?: boolean;
   countertop_backsplash_lf?: number;
   island_countertop_material?: string;
   island_countertop_sqft?: number;
+  island_countertop_angled_corners?: number;
   overview_text?: string;
   target_total?: number | null;
   subtotal: number;
@@ -308,13 +317,17 @@ export interface CabinetEstimateCreate {
   island_prefab_price?: number;
   island_end_panel_sqft?: number;
   island_back_panel_sqft?: number;
+  peninsula_back_panel_sqft?: number;
   island_two_sided?: boolean;
   countertop_material?: string;
   countertop_sqft?: number;
+  /** Places the perimeter top turns at an angle other than 90°: priced on 20% more slab. */
+  countertop_angled_corners?: number;
   include_countertop_backsplash?: boolean;
   countertop_backsplash_lf?: number;
   island_countertop_material?: string;
   island_countertop_sqft?: number;
+  island_countertop_angled_corners?: number;
   overview_text?: string;
   target_total?: number | null;
   overhead_pct?: number;
@@ -383,13 +396,17 @@ export interface CabinetEstimateUpdate {
   island_prefab_price?: number;
   island_end_panel_sqft?: number;
   island_back_panel_sqft?: number;
+  peninsula_back_panel_sqft?: number;
   island_two_sided?: boolean;
   countertop_material?: string;
   countertop_sqft?: number;
+  /** Places the perimeter top turns at an angle other than 90°: priced on 20% more slab. */
+  countertop_angled_corners?: number;
   include_countertop_backsplash?: boolean;
   countertop_backsplash_lf?: number;
   island_countertop_material?: string;
   island_countertop_sqft?: number;
+  island_countertop_angled_corners?: number;
   overview_text?: string;
   target_total?: number | null;
   overhead_pct?: number;

@@ -1,17 +1,19 @@
 import { describe, it, expect } from 'vitest';
 import {
+  applianceSolids,
   cabinetSolids,
   islandFillerSolids,
   islandTopSlabs,
   mainFacing,
   modelBounds,
+  perimeterTopSlabs,
   toPlan,
   wallSolids,
   type CabinetSolid,
   type FrontRun,
 } from './cabinet3dModel';
 import { reconcileCabinets, snapCabinetToNeighbors, type PresetCatalog, type SketchBoxSource } from './cabinetSketchLayout';
-import type { CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
+import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
 
 const SCALE = 20; // px per foot
 const PRESETS: PresetCatalog = {
@@ -338,6 +340,58 @@ describe('island top and fillers', () => {
     for (const [x, z] of filler.toeOutline!.slice(1)) expect(Math.hypot(x - hinge[0], z - hinge[1])).toBeCloseTo(21);
     // The top covers the joint in one piece.
     expect(islandTopSlabs(solids, SCALE)).toHaveLength(1);
+  });
+});
+
+describe('perimeter top', () => {
+  // Plan shapes at 20 px/ft: a 30" x 24" base is 50 x 40 px, backed on the wall at y = 40.
+  const base = (id: string, x: number, y = 40, rotation = 0, code = 'B30'): CabinetSketchCabinet => ({
+    id,
+    preset_code: code,
+    cab_type: 'base',
+    x,
+    y,
+    width: (PRESETS[code].width / 12) * SCALE,
+    height: 40,
+    rotation,
+    label: id,
+    location: 'perimeter',
+  });
+  const span = (pts: [number, number][], i: 0 | 1) => Math.max(...pts.map((p) => p[i])) - Math.min(...pts.map((p) => p[i]));
+  const slabsOf = (cabinets: CabinetSketchCabinet[], appliances: CabinetSketchAppliance[] = [], walls: CabinetSketchWall[] = []) =>
+    perimeterTopSlabs(solidsOf(cabinets), applianceSolids(appliances, cabinets, PRESETS, SCALE), appliances, walls, PRESETS, SCALE);
+
+  it('lays one top over a run and a dishwasher in it, in place of their own counters', () => {
+    const dw: CabinetSketchAppliance = { id: 'dw', type: 'dishwasher', x: 90, y: 40, width: 40, height: 40, rotation: 0, host_id: null };
+    const { slabs, solids, appliances } = slabsOf([base('a', 40), base('b', 130)], [dw]);
+    expect(slabs).toHaveLength(1);
+    // 30 + 24 + 30, and 1.5" past each free end; 24" deep and 1.5" past the doors.
+    expect(span(slabs[0].outline, 0)).toBeCloseTo(87);
+    expect(span(slabs[0].outline, 1)).toBeCloseTo(25.5);
+    expect(slabs[0].bottom).toBe(34.5);
+    expect(solids.every((s) => s.sharedTop && s.counter)).toBe(true);
+    expect(appliances[0]).toMatchObject({ counter: true, sharedTop: true });
+  });
+
+  it('carries the top into the corner where the run turns at an angle', () => {
+    // b turns 45° toward the room, its left front corner on a's right front corner.
+    const a = base('a', 40);
+    const b = base('b', 90 + 40 * Math.SQRT1_2, 80 - 40 * Math.SQRT1_2, 45);
+    const { slabs } = slabsOf([a, b]);
+    expect(slabs).toHaveLength(1);
+    // The backs' lines meet at the wall corner, which the top runs into.
+    const corner: [number, number] = [((b.x - (b.y - 40)) / SCALE) * 12, 24];
+    expect(slabs[0].outline.some(([x, z]) => Math.hypot(x - corner[0], z - corner[1]) < 0.2)).toBe(true);
+  });
+
+  it('leaves the island, a tall and a range base their own', () => {
+    const island: CabinetSketchCabinet = { ...base('i', 40, 300), location: 'island' };
+    const { slabs, solids } = slabsOf([base('a', 40), base('r', 90, 40, 0, 'RB30S'), base('b', 140), island, base('t', 190, 40, 0, 'T2484')]);
+    // Split at the range: one piece each side of it.
+    expect(slabs).toHaveLength(2);
+    const by = (id: string) => solids.find((s) => s.cabinet.id === id)!;
+    expect(by('a').sharedTop && by('b').sharedTop).toBe(true);
+    for (const id of ['r', 'i', 't']) expect(by(id).sharedTop).toBeFalsy();
   });
 });
 

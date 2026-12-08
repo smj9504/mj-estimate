@@ -79,7 +79,8 @@ function cornerFaces(
   side: 'left' | 'right',
   w: number,
   h: number,
-  pattern?: DoorPattern | null
+  pattern?: DoorPattern | null,
+  sink = false
 ): Face[] {
   const r = REVEAL_IN;
   const bottom = cabType === 'wall' ? r : TOE_KICK_IN + r;
@@ -114,8 +115,8 @@ function cornerFaces(
     kind === 'blind'
       ? [
           { x: r, y: bottom, w: cornerLen - r, h: h - r - bottom, kind: 'panel', label: 'BLIND' },
-          // The open part reads like a plain box of its width.
-          ...facesFor(cabType, undefined, openW, h, 'left', pattern).map((f) => ({ ...f, x: f.x + cornerLen })),
+          // The open part reads like a plain box of its width, or a sink base with the sink in it.
+          ...facesFor(cabType, sink ? 'sink_base' : undefined, openW, h, 'left', pattern).map((f) => ({ ...f, x: f.x + cornerLen })),
         ]
       : // One full-height door on the open leaf.
         doorRow(cornerLen, bottom, openW, h - r - bottom, 1);
@@ -129,13 +130,15 @@ export function facesFor(
   w: number,
   h: number,
   cornerSide: 'left' | 'right' = 'left',
-  pattern?: DoorPattern | null
+  pattern?: DoorPattern | null,
+  /** A blind corner base with the sink in its open part. */
+  sink = false
 ): Face[] {
   const inner = w - REVEAL_IN * 2;
   const r = REVEAL_IN;
 
   const corner = cornerKind(specialty);
-  if (corner && specialty) return cornerFaces(cabType, specialty, corner, cornerSide, w, h, pattern);
+  if (corner && specialty) return cornerFaces(cabType, specialty, corner, cornerSide, w, h, pattern, sink);
 
   // A lattice over a band is the whole front as one panel; on a tall, each row of doors.
   const doors = pattern === 'lattice_band' ? 1 : doorCount(w);

@@ -78,9 +78,10 @@ async function start(page: Page) {
 
 const row = (page: Page, code: string) => page.getByRole('row').filter({ hasText: code });
 const doorShown = (page: Page, code: string) => row(page, code).locator('.ant-select-selection-item').last();
-// The last list opened: the one before may still be fading out.
+// The list just opened. The one before may still be fading out, and the new
+// one may not be there yet: a fading list matched now hides, and the click waits on it for good.
 const option = (page: Page, label: string) =>
-  page.locator('.ant-select-dropdown:visible .ant-select-item-option-content', { hasText: label }).last();
+  page.locator('.ant-select-dropdown:not([class*="-leave"]):visible .ant-select-item-option-content', { hasText: label }).last();
 const save = (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click();
 const patternsIn = (saved: Saved) => saved.boxes?.map(b => [b.code, b.door_pattern ?? null]);
 

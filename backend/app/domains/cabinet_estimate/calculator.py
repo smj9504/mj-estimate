@@ -33,6 +33,7 @@ from .pricing import (
     BACKSPLASH_TYPES,
     BASE_RATES,
     COUNTERTOP_ANGLED_CUT_EACH,
+    COUNTERTOP_ANGLED_EXTRA_SLAB,
     COUNTERTOP_MATERIALS,
     COUNTERTOP_SUPPORT_PRICING,
     COUNTERTOP_SUPPORT_RULE,
@@ -99,7 +100,14 @@ class BoxInput:
     range_panel_count: Optional[int] = None
     # A pattern in the doors' frames: see DOOR_PATTERN_PREMIUM.
     door_pattern: Optional[str] = None
+    # A blind corner base with the sink set in its open part.
+    has_sink: bool = False
 
+
+# The length of a blind corner base's end that the other run covers: that
+# run's depth (blindLengthIn in the Sketch). Its door, and a sink set in it,
+# are in the rest.
+BLIND_CORNER_COVERED_IN = 24
 
 # Boxes with no door to put a pattern in: all drawers, or an open bay.
 _NO_DOOR_SPECIALTIES = {
@@ -143,7 +151,7 @@ def _door_count(box: BoxInput) -> int:
         return 2
     if sp in ("blind_corner", "blind_corner_wall"):
         # Only the part the other run doesn't cover opens.
-        covered = 24 if box.cab_type == "base" else 12
+        covered = BLIND_CORNER_COVERED_IN if box.cab_type == "base" else 12
         return _plain_door_count(box.width_inches - covered)
     return _plain_door_count(box.width_inches)
 
@@ -1095,6 +1103,10 @@ def calculate_estimate(
     countertop_backsplash_lf: Optional[float] = None,
     island_countertop_material: Optional[str] = None,
     island_countertop_sqft: Optional[float] = None,
+    # Places each top turns at an angle other than 90° (walls that aren't
+    # square): such a top is priced on COUNTERTOP_ANGLED_EXTRA_SLAB more SF.
+    countertop_angled_corners: int = 0,
+    island_countertop_angled_corners: int = 0,
     include_drywall_repair: bool = False,
     drywall_repair_type: Optional[str] = "patch",
     drywall_repair_sqft: Optional[float] = None,
@@ -1125,6 +1137,9 @@ def calculate_estimate(
     island_prefab_price: Optional[float] = None,
     island_end_panel_sqft: float = 0,
     island_back_panel_sqft: float = 0,
+    # Finished panel on the open back of perimeter bases with no wall
+    # behind them (a peninsula).
+    peninsula_back_panel_sqft: float = 0,
     # Cabinets on both long sides of the island, back to back.
     island_two_sided: bool = False,
     overhead_pct: float = DEFAULT_OVERHEAD_PCT,
@@ -1421,6 +1436,39 @@ def calculate_estimate(
             location="island",
         ))
 
+    # A peninsula: perimeter bases with no wall behind them show their
+    # backs, finished as an island's back is.
+    if peninsula_back_panel_sqft and peninsula_back_panel_sqft > 0:
+        pp_mat = ISLAND_PANEL_PRICING["back_panel_per_sf"].get(
+            tier, ISLAND_PANEL_PRICING["back_panel_per_sf"]["Stock"],
+        )
+        pp_inst = ISLAND_PANEL_PRICING["install_per_sf"]
+        pp_sqft = round(peninsula_back_panel_sqft, 2)
+        line_items.append(LineItem(
+            description=f"Peninsula Back Panel - {tier} (Material)",
+            quantity=pp_sqft,
+            unit="SF",
+            unit_price=pp_mat,
+            total=round(pp_sqft * pp_mat, 2),
+            material_share=MATERIAL_SHARE["cabinet_supply"],
+            category="supply",
+            location="perimeter",
+            notes=(
+                "Finished panel on the open back of the peninsula, "
+                "to match cabinet"
+            ),
+        ))
+        line_items.append(LineItem(
+            description="Peninsula Back Panel Installation",
+            quantity=pp_sqft,
+            unit="SF",
+            unit_price=pp_inst,
+            total=round(pp_sqft * pp_inst, 2),
+            material_share=MATERIAL_SHARE["cabinet_install"],
+            category="install",
+            location="perimeter",
+        ))
+
     # ── 6. Shared scope items ──
 
     # Demolition
@@ -1528,32 +1576,54 @@ def calculate_estimate(
 
         # ── Sinks, sized off their base cabinets ──
         # A sink is bought to fit its base (width - ~3"), so group the
-        # sink bases by width and quote the matching sink for each.
+        # sink bases by width and quote the matching sink for each. A blind
+        # corner base can hold one too, in the open part beside the corner:
+        # that part's width sizes it. Each fit: (sink width, single $,
+        # double $, how many, what it's sized for).
         sink_bases: dict[int, int] = {}
+        corner_sinks: dict[tuple, int] = {}
         for b in boxes:
             if b.specialty_type == "sink_base":
                 sink_bases[b.width_inches] = (
                     sink_bases.get(b.width_inches, 0) + b.qty
                 )
+            elif b.specialty_type == "blind_corner" and b.has_sink:
+                open_w = max(b.width_inches - BLIND_CORNER_COVERED_IN, 0)
+                key = (b.width_inches, open_w)
+                corner_sinks[key] = corner_sinks.get(key, 0) + b.qty
         # No sink base drawn: fall back to a single 30" base so the
         # plumbing scope still quotes a sink.
-        if not sink_bases:
+        if not sink_bases and not corner_sinks:
             sink_bases = {30: 1}
 
-        sink_count = sum(sink_bases.values())
+        sink_fits: list = []
+        for base_w in sorted(sink_bases):
+            sink_w, single_price, double_price = sink_for_base(base_w)
+            sink_fits.append((
+                sink_w, single_price, double_price, sink_bases[base_w],
+                f"{base_w}\"W sink base",
+            ))
+        for (box_w, open_w) in sorted(corner_sinks):
+            sink_w, single_price, double_price = sink_for_base(open_w)
+            sink_fits.append((
+                # A stock sink no wider than the open part takes.
+                min(sink_w, max(open_w - 3, 0)), single_price, double_price,
+                corner_sinks[(box_w, open_w)],
+                f"{open_w}\" open part of a {box_w}\"W blind corner base",
+            ))
+
+        sink_count = sum(fit[3] for fit in sink_fits)
         is_double = sink_type == "double"
         # Quoted with the other per-sink items so a base row with qty > 1
         # yields that many sinks, not one.
         sink_lines: list = []
 
-        for base_w in sorted(sink_bases):
-            qty = sink_bases[base_w]
-            sink_w, single_price, double_price = sink_for_base(base_w)
+        for sink_w, single_price, double_price, qty, fit in sink_fits:
             price = double_price if is_double else single_price
             bowl = "Double Bowl" if is_double else "Single Bowl"
             if is_double and sink_w < DOUBLE_BOWL_MIN_SINK_WIDTH:
                 warnings.append(
-                    f"{sink_w}\"W double bowl in a {base_w}\"W sink base: "
+                    f"{sink_w}\"W double bowl in the {fit}: "
                     f"bowls under {DOUBLE_BOWL_MIN_SINK_WIDTH}\" are "
                     f"cramped — a single bowl is usually the better fit"
                 )
@@ -1565,7 +1635,7 @@ def calculate_estimate(
                 1.0,
                 (
                     f"16-gauge stainless steel, sound-dampened; "
-                    f"sized for a {base_w}\"W sink base"
+                    f"sized for the {fit}"
                 ),
             ))
 
@@ -1581,20 +1651,19 @@ def calculate_estimate(
             else:
                 sink_lines = []
                 product_w = sink_product.get("width_in") or 0
-                for base_w in sorted(sink_bases):
-                    sink_w, _, _ = sink_for_base(base_w)
+                for sink_w, _, _, qty, fit in sink_fits:
                     if product_w and product_w > sink_w + 0.5:
                         warnings.append(
                             f"Sink: {product_name(sink_product)} is "
-                            f"{product_w:g}\"W; a {base_w}\"W sink base takes "
+                            f"{product_w:g}\"W; the {fit} takes "
                             f"about {sink_w}\" - check it fits."
                         )
                     sink_lines.append((
                         f"{product_name(sink_product)} - supply only",
                         with_handling(sink_each),
-                        sink_bases[base_w],
+                        qty,
                         1.0,
-                        product_note(sink_product, f"in the {base_w}\"W sink base"),
+                        product_note(sink_product, f"in the {fit}"),
                     ))
                 product_lines.append(f"Sink: {product_name(sink_product)}")
 
@@ -1894,7 +1963,31 @@ def calculate_estimate(
             f"the countertop stays at the table rate."
         )
 
-    def _product_countertop_line(sqft: float, table_material: Optional[str], loc: str) -> LineItem:
+    def _shaped_top(sqft: float, corners: int, loc: str) -> tuple:
+        """The SF a top is priced on, and what its line says about its
+        shape: one with angled corners is templated on site and cut from
+        COUNTERTOP_ANGLED_EXTRA_SLAB more slab; a perimeter top over a
+        peninsula runs past its open back."""
+        measured = round(sqft, 2)
+        qty = measured
+        notes = []
+        if corners and corners > 0:
+            qty = round(measured * (1 + COUNTERTOP_ANGLED_EXTRA_SLAB), 2)
+            where = "the angled walls" if loc == "perimeter" else "the island's angles"
+            notes.append(
+                f"Cut to {where}: {corners} angled "
+                f"corner{'' if corners == 1 else 's'}, templated on site; "
+                f"{COUNTERTOP_ANGLED_EXTRA_SLAB * 100:.0f}% extra slab for "
+                f"the angled pieces ({measured:g} SF measured + "
+                f"{round(qty - measured, 2):g} SF)"
+            )
+        if loc == "perimeter" and peninsula_back_panel_sqft and peninsula_back_panel_sqft > 0:
+            notes.append("Overhangs the open back of the peninsula 1.5\"")
+        return qty, "; ".join(notes) or None
+
+    def _product_countertop_line(
+        sqft: float, table_material: Optional[str], loc: str, shape_note: Optional[str] = None,
+    ) -> LineItem:
         mat = table_material or "Quartz"
         table_rate = COUNTERTOP_MATERIALS.get(mat, {"rate": 90})["rate"]
         table_share = price_share(
@@ -1915,16 +2008,23 @@ def calculate_estimate(
             material_share=round(material / unit, 4),
             category="countertop",
             location=loc,
-            notes=product_note(
-                countertop_product,
-                f"{(COUNTERTOP_OVERAGE - 1) * 100:.0f}% overage; our "
-                f"fabrication, template and install at ${labor:,.2f}/SF",
-            ),
+            notes="; ".join(filter(None, [
+                shape_note,
+                product_note(
+                    countertop_product,
+                    f"{(COUNTERTOP_OVERAGE - 1) * 100:.0f}% overage; our "
+                    f"fabrication, template and install at ${labor:,.2f}/SF",
+                ),
+            ])),
         )
 
+    if include_countertop and countertop_sqft:
+        ct_qty, ct_note = _shaped_top(
+            countertop_sqft, countertop_angled_corners, "perimeter",
+        )
     if include_countertop and countertop_sqft and ct_product_sf is not None:
         line_items.append(_product_countertop_line(
-            countertop_sqft, countertop_material, "perimeter",
+            ct_qty, countertop_material, "perimeter", ct_note,
         ))
         product_lines.append(
             f"Countertop: {product_name(countertop_product)} "
@@ -1937,14 +2037,13 @@ def calculate_estimate(
         )
         ct_rate = ct_info["rate"]
         ct_label = ct_info["label"]
-        ct_sqft = round(countertop_sqft, 2)
-        ct_total = round(ct_sqft * ct_rate, 2)
+        ct_total = round(ct_qty * ct_rate, 2)
         line_items.append(LineItem(
             description=(
                 f"Countertop - {ct_label} "
                 f"(supply + install)"
             ),
-            quantity=ct_sqft,
+            quantity=ct_qty,
             unit="SF",
             unit_price=ct_rate,
             total=ct_total,
@@ -1953,14 +2052,20 @@ def calculate_estimate(
             ),
             category="countertop",
             location="perimeter",
+            notes=ct_note,
         ))
 
     # ── 8b. Countertop (island, custom build only) ──
+    if include_countertop and island_countertop_sqft and not is_prefab:
+        ict_qty, ict_note = _shaped_top(
+            island_countertop_sqft, island_countertop_angled_corners, "island",
+        )
     if (include_countertop and island_countertop_sqft and not is_prefab
             and ct_product_sf is not None):
         line_items.append(_product_countertop_line(
-            island_countertop_sqft,
+            ict_qty,
             island_countertop_material or countertop_material, "island",
+            ict_note,
         ))
     elif include_countertop and island_countertop_sqft and not is_prefab:
         ict_mat = island_countertop_material or "Laminate"
@@ -1969,14 +2074,13 @@ def calculate_estimate(
         )
         ict_rate = ict_info["rate"]
         ict_label = ict_info["label"]
-        ict_sqft = round(island_countertop_sqft, 2)
-        ict_total = round(ict_sqft * ict_rate, 2)
+        ict_total = round(ict_qty * ict_rate, 2)
         line_items.append(LineItem(
             description=(
                 f"Island Countertop - {ict_label} "
                 f"(supply + install)"
             ),
-            quantity=ict_sqft,
+            quantity=ict_qty,
             unit="SF",
             unit_price=ict_rate,
             total=ict_total,
@@ -1985,6 +2089,7 @@ def calculate_estimate(
             ),
             category="countertop",
             location="island",
+            notes=ict_note,
         ))
 
     # ── 8b2. Island top overhang supports ──
@@ -2270,10 +2375,18 @@ def calculate_estimate(
                 category="countertop",
                 location="island" if has_island_top else "perimeter",
                 notes=(
-                    "Fabrication for a non-90° corner; the extra slab "
-                    "waste belongs in the countertop SF"
+                    "Fabrication for a non-90° corner; the extra slab is "
+                    "in the countertop SF"
                 ),
             ))
+            if not (countertop_angled_corners or (
+                    has_island_top and island_countertop_angled_corners)):
+                warnings.append(
+                    f"{angled_joint_count} angled joint"
+                    f"{'' if angled_joint_count == 1 else 's'} billed, but no "
+                    f"countertop has angled corners set, so the extra slab "
+                    f"an angled top takes isn't priced."
+                )
 
     # ── 11f. Finished end panels ──
     # A run that ends in open space shows a raw box side without one.
@@ -2604,6 +2717,17 @@ def calculate_estimate(
             f"Island panels: "
             f"end {island_end_panel_sqft} SF, "
             f"back {island_back_panel_sqft} SF"
+        )
+    if peninsula_back_panel_sqft:
+        methodology_lines.append(
+            f"Peninsula back panel: {peninsula_back_panel_sqft} SF"
+        )
+    if include_countertop and (countertop_angled_corners or island_countertop_angled_corners):
+        methodology_lines.append(
+            f"Angled tops (perimeter {countertop_angled_corners or 0}, "
+            f"island {island_countertop_angled_corners or 0} angled "
+            f"corners): +{COUNTERTOP_ANGLED_EXTRA_SLAB * 100:.0f}% slab "
+            f"on the top that has them"
         )
     if include_backsplash and backsplash_type:
         methodology_lines.append(

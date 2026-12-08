@@ -46,6 +46,7 @@ import {
   cabinetSolids,
   islandFillerSolids,
   islandTopSlabs,
+  perimeterTopSlabs,
   mainFacing,
   modelBounds,
   wallSolids,
@@ -336,15 +337,26 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
     [cabinets, presets, scalePixelsPerFoot, sinkBowls]
   );
   const wallModels = useMemo(() => wallSolids(walls, scalePixelsPerFoot), [walls, scalePixelsPerFoot]);
-  // The island in one piece (its top over all its cabinets, the fillers closing its angled joints) and the appliances.
-  const extras = useMemo(
-    () => ({
-      counters: islandTopSlabs(solids, scalePixelsPerFoot, islandSeatingIn),
-      fillers: islandFillerSolids(solids, scalePixelsPerFoot),
-      appliances: applianceSolids(appliances, cabinets, presets, scalePixelsPerFoot),
-    }),
-    [solids, scalePixelsPerFoot, islandSeatingIn, appliances, cabinets, presets]
-  );
+  // The island and the perimeter tops in one piece each, as the plan draws them (the cabinets under
+  // them, sceneSolids, lay none of their own), the fillers closing the island's angled joints, and the appliances.
+  const { sceneSolids, extras } = useMemo(() => {
+    const perimeter = perimeterTopSlabs(
+      solids,
+      applianceSolids(appliances, cabinets, presets, scalePixelsPerFoot),
+      appliances,
+      walls,
+      presets,
+      scalePixelsPerFoot
+    );
+    return {
+      sceneSolids: perimeter.solids,
+      extras: {
+        counters: [...perimeter.slabs, ...islandTopSlabs(solids, scalePixelsPerFoot, islandSeatingIn)],
+        fillers: islandFillerSolids(solids, scalePixelsPerFoot),
+        appliances: perimeter.appliances,
+      },
+    };
+  }, [solids, scalePixelsPerFoot, islandSeatingIn, appliances, cabinets, presets, walls]);
 
   const frameView = useCallback(() => {
     const stage = stageRef.current;
@@ -542,7 +554,7 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
     }
     stage.realistic = !!finish;
     setLook(stage, !!finish);
-    stage.content = buildCabinetScene(solids, wallModels, selectedIds, {
+    stage.content = buildCabinetScene(sceneSolids, wallModels, selectedIds, {
       ...extras,
       finish,
       surfaces,
@@ -571,7 +583,7 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
     } else {
       stage.render();
     }
-  }, [solids, wallModels, extras, selectedIds, finish, surfaces, crownMolding, archedDoors, splashTileIn, splashCounter, splashFaces, frameView, stageVersion]);
+  }, [solids, sceneSolids, wallModels, extras, selectedIds, finish, surfaces, crownMolding, archedDoors, splashTileIn, splashCounter, splashFaces, frameView, stageVersion]);
 
   // Ray tracing: loaded the first time the realistic look wants it, then
   // switched on and off with the look, the toggle and the view's showing.

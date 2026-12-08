@@ -42,6 +42,8 @@ class CabinetSketchCabinet(BaseModel):
     has_glass_door: Optional[bool] = None
     # Copied from the Edit-tab box: the pattern drawn in its doors (lattice / lattice_band / mullion).
     door_pattern: Optional[str] = None
+    # Copied from the Edit-tab box: a blind corner base with the sink in its open part.
+    has_sink: Optional[bool] = None
 
 
 class CabinetSketchAppliance(BaseModel):

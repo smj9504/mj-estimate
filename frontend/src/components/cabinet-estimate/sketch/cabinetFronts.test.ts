@@ -219,6 +219,30 @@ describe('archOutline', () => {
   });
 });
 
+describe('a blind corner base with the sink in it', () => {
+  it("shows the sink base's false front over the open part on the Front view, the blind end as before", () => {
+    const plain = facesFor('base', 'blind_corner', 45, 34.5, 'left');
+    const sink = facesFor('base', 'blind_corner', 45, 34.5, 'left', null, true);
+    expect(drawers(plain)).toHaveLength(1);
+    expect(drawers(sink)).toHaveLength(0);
+    const front = sink.find((f) => f.label === 'SINK')!;
+    expect(front.x).toBeGreaterThan(24);
+    expect(sink.find((f) => f.label === 'BLIND')).toEqual(plain.find((f) => f.label === 'BLIND'));
+    expect(doors(sink)).toEqual(doors(plain));
+  });
+
+  it('is its own box in the list, so a plain one and one with a sink each get their shape', () => {
+    const base: SketchBoxSource = {
+      code: 'BBC45', cab_type: 'base', location: 'perimeter', width_inches: 45, height_inches: 34.5,
+      specialty_type: 'blind_corner', qty: 1,
+    };
+    expect(boxKey({ ...base, has_sink: true })).toBe(`${boxKey(base)}|sink`);
+    const presets: PresetCatalog = { BBC45: { width: 45, height: 34.5, specialty: 'blind_corner' } };
+    const shapes = reconcileCabinets([], [base, { ...base, has_sink: true }], [], presets, 20)!;
+    expect(shapes.map((c) => !!c.has_sink).sort()).toEqual([false, true]);
+  });
+});
+
 describe('three-door corner and patterns on the plan', () => {
   const PRESETS: PresetCatalog = {
     WTD3642: { width: 36, height: 42, specialty: 'three_door_corner_wall' },

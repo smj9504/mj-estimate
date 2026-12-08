@@ -20,6 +20,7 @@ import {
   PLAIN_DOOR,
   TALL_DOOR_PATTERN_OPTIONS,
   specialtyName,
+  takesCornerSink,
 } from './cabinetBoxChoices';
 
 const { Text } = Typography;
@@ -577,6 +578,7 @@ const CabinetBoxEditor: React.FC<CabinetBoxEditorProps> = ({
         specialty_type: null,
         has_glass_door: false,
         door_pattern: null,
+        has_sink: false,
       });
       return;
     }
@@ -591,6 +593,8 @@ const CabinetBoxEditor: React.FC<CabinetBoxEditorProps> = ({
         specialty_type: preset.specialty || null,
         range_panel_count:
           preset.specialty === 'range_base_slide_in' ? 2 : null,
+        // Only a blind corner base keeps its sink.
+        ...(takesCornerSink({ cab_type: preset.cab_type, specialty_type: preset.specialty ?? null }) ? {} : { has_sink: false }),
       });
     }
   };
@@ -684,6 +688,25 @@ const CabinetBoxEditor: React.FC<CabinetBoxEditorProps> = ({
           <span>{specialtyName(record.specialty_type as SpecialtyType)}</span>
         ) : <Text type="secondary">None</Text>
       ),
+    }] : []),
+    // Only a blind corner base takes a sink in its open part; the column shows when there is one.
+    ...(cabType === 'base' && boxes.some((b) => b.cab_type === 'base' && takesCornerSink(b)) ? [{
+      title: 'Sink',
+      dataIndex: 'has_sink',
+      width: 52,
+      render: (_: boolean, record: CabinetBoxCreate & { _localIdx: number }) => {
+        if (!takesCornerSink(record)) return <Text type="secondary">—</Text>;
+        const gi = getGlobalIndex(cabType, record._localIdx);
+        return (
+          <Tooltip title="The sink set in the open part, beside the corner end the other run covers: drawn there, and priced as a sink that fits that part">
+            <Checkbox
+              aria-label={`Sink in ${record.code}`}
+              checked={!!record.has_sink}
+              onChange={(e) => updateBox(gi, { has_sink: e.target.checked })}
+            />
+          </Tooltip>
+        );
+      },
     }] : []),
     // Only a slide-in range has panels; the column makes room for the rest when there is none.
     ...(cabType === 'base' && boxes.some((b) => b.cab_type === 'base' && b.specialty_type === 'range_base_slide_in') ? [{
@@ -854,6 +877,7 @@ const CabinetBoxEditor: React.FC<CabinetBoxEditorProps> = ({
             preset?.label ?? `Custom ${record.width_inches}" × ${record.height_inches}"`,
             record.has_glass_door ? 'glass' : null,
             record.door_pattern ? DOOR_PATTERN_OPTIONS.find((o) => o.value === record.door_pattern)?.short ?? null : null,
+            record.has_sink && takesCornerSink(record) ? 'sink' : null,
           ]
             .filter(Boolean)
             .join(' · ');

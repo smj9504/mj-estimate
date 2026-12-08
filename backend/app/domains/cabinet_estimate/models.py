@@ -179,6 +179,9 @@ class CabinetEstimate(Base, BaseModel):
     # Island panels (SF = square feet) — custom build only
     island_end_panel_sqft = Column(Float, default=0)
     island_back_panel_sqft = Column(Float, default=0)
+    # Finished panel on the open back of perimeter bases with no wall
+    # behind them (a peninsula); the Sketch measures it.
+    peninsula_back_panel_sqft = Column(Float, default=0)
     # Cabinets on both long sides of the island, back to back: no back
     # panel, no seating side, and the Sketch lays the island out in two rows.
     island_two_sided = Column(Boolean, default=False)
@@ -186,6 +189,9 @@ class CabinetEstimate(Base, BaseModel):
     # Countertop (perimeter)
     countertop_material = Column(String(100), nullable=True)
     countertop_sqft = Column(Float, nullable=True)
+    # Places the top turns at an angle other than 90° (walls that aren't
+    # square): templated on site, priced on 20% more slab.
+    countertop_angled_corners = Column(Integer, default=0)
     # 4" countertop backsplash (matching piece)
     include_countertop_backsplash = Column(
         Boolean, default=False,
@@ -201,6 +207,7 @@ class CabinetEstimate(Base, BaseModel):
     island_countertop_sqft = Column(
         Float, nullable=True,
     )
+    island_countertop_angled_corners = Column(Integer, default=0)
 
     # Overview text for PDF
     overview_text = Column(Text, nullable=True)
@@ -288,6 +295,8 @@ class CabinetBox(Base, BaseModel):
     range_panel_count = Column(Integer, nullable=True)
     # lattice / lattice_band / mullion; NULL is a plain door in the job's door style.
     door_pattern = Column(String(30), nullable=True)
+    # A blind corner base with the sink set in its open part.
+    has_sink = Column(Boolean, default=False)
     qty = Column(Integer, default=1, nullable=False)
     display_order = Column(Integer, default=0)
 

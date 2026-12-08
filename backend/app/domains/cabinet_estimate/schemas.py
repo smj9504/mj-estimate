@@ -88,6 +88,8 @@ class CabinetBoxBase(BaseModel):
     has_glass_door: bool = False
     range_panel_count: Optional[int] = Field(None, ge=0, le=2)
     door_pattern: Optional[str] = Field(None, max_length=30)
+    # A blind corner base with the sink in its open part
+    has_sink: Optional[bool] = False
     qty: int = Field(1, ge=1)
     display_order: int = 0
 
@@ -107,6 +109,7 @@ class CabinetBoxUpdate(BaseModel):
     has_glass_door: Optional[bool] = None
     range_panel_count: Optional[int] = Field(None, ge=0, le=2)
     door_pattern: Optional[str] = Field(None, max_length=30)
+    has_sink: Optional[bool] = None
     qty: Optional[int] = Field(None, ge=1)
     display_order: Optional[int] = None
 
@@ -219,14 +222,17 @@ class CabinetEstimateBase(BaseModel):
     )
     island_end_panel_sqft: float = 0
     island_back_panel_sqft: float = 0
+    peninsula_back_panel_sqft: Optional[float] = 0
     # Cabinets on both long sides, back to back: no back panel, no seating side
     island_two_sided: bool = False
     countertop_material: Optional[str] = None
     countertop_sqft: Optional[float] = None
+    countertop_angled_corners: Optional[int] = Field(0, ge=0, le=20)
     include_countertop_backsplash: Optional[bool] = False
     countertop_backsplash_lf: Optional[float] = None
     island_countertop_material: Optional[str] = None
     island_countertop_sqft: Optional[float] = None
+    island_countertop_angled_corners: Optional[int] = Field(0, ge=0, le=20)
     overview_text: Optional[str] = None
     target_total: Optional[float] = None
     overhead_pct: float = 0.15
@@ -299,13 +305,16 @@ class CabinetEstimateUpdate(BaseModel):
     island_prefab_price: Optional[float] = None
     island_end_panel_sqft: Optional[float] = None
     island_back_panel_sqft: Optional[float] = None
+    peninsula_back_panel_sqft: Optional[float] = None
     island_two_sided: Optional[bool] = None
     countertop_material: Optional[str] = None
     countertop_sqft: Optional[float] = None
+    countertop_angled_corners: Optional[int] = Field(None, ge=0, le=20)
     include_countertop_backsplash: Optional[bool] = False
     countertop_backsplash_lf: Optional[float] = None
     island_countertop_material: Optional[str] = None
     island_countertop_sqft: Optional[float] = None
+    island_countertop_angled_corners: Optional[int] = Field(None, ge=0, le=20)
     overview_text: Optional[str] = None
     target_total: Optional[float] = None
     overhead_pct: Optional[float] = None
@@ -415,13 +424,16 @@ class CabinetEstimateResponse(BaseModel):
     island_prefab_price: Optional[float] = None
     island_end_panel_sqft: float = 0
     island_back_panel_sqft: float = 0
+    peninsula_back_panel_sqft: Optional[float] = 0
     island_two_sided: Optional[bool] = False
     countertop_material: Optional[str] = None
     countertop_sqft: Optional[float] = None
+    countertop_angled_corners: Optional[int] = 0
     include_countertop_backsplash: Optional[bool] = False
     countertop_backsplash_lf: Optional[float] = None
     island_countertop_material: Optional[str] = None
     island_countertop_sqft: Optional[float] = None
+    island_countertop_angled_corners: Optional[int] = 0
     overview_text: Optional[str] = None
     target_total: Optional[float] = None
     subtotal: float = 0

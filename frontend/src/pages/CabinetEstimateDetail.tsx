@@ -561,11 +561,14 @@ const CabinetEstimateDetail: React.FC = () => {
         island_prefab_price: estimate.island_prefab_price,
         island_end_panel_sqft: estimate.island_end_panel_sqft || 0,
         island_back_panel_sqft: estimate.island_back_panel_sqft || 0,
+        peninsula_back_panel_sqft: estimate.peninsula_back_panel_sqft || 0,
         island_two_sided: estimate.island_two_sided ?? false,
         countertop_material: estimate.countertop_material,
         countertop_sqft: estimate.countertop_sqft,
+        countertop_angled_corners: estimate.countertop_angled_corners ?? 0,
         island_countertop_material: estimate.island_countertop_material,
         island_countertop_sqft: estimate.island_countertop_sqft,
+        island_countertop_angled_corners: estimate.island_countertop_angled_corners ?? 0,
         overview_text: estimate.overview_text,
         target_total: estimate.target_total || null,
         overhead_pct: (estimate.overhead_pct ?? 0.15) * 100,
@@ -583,6 +586,7 @@ const CabinetEstimateDetail: React.FC = () => {
         has_glass_door: b.has_glass_door || false,
         range_panel_count: b.range_panel_count ?? null,
         door_pattern: b.door_pattern ?? null,
+        has_sink: b.has_sink ?? false,
         qty: b.qty,
         display_order: b.display_order,
       }));
@@ -1140,9 +1144,22 @@ const CabinetEstimateDetail: React.FC = () => {
         products={estimate.kind === 'option' ? estimate.selections : null}
         crownMolding={crownMolding}
         archedDoors={doorStyle === 'Arched Raised Panel'}
-        onApplyIslandTopSf={(sf) => {
-          form.setFieldsValue({ island_countertop_sqft: sf });
-          message.success(`Island countertop set to ${sf} SF${onEditTab} — Save or Save & Calculate to price it`);
+        onApplyIslandTopSf={(sf, angledCorners) => {
+          form.setFieldsValue({ island_countertop_sqft: sf, island_countertop_angled_corners: angledCorners });
+          const corners = angledCorners > 0 ? ` with ${angledCorners} angled corner${angledCorners === 1 ? '' : 's'}` : '';
+          message.success(`Island countertop set to ${sf} SF${corners}${onEditTab} — Save or Save & Calculate to price it`);
+        }}
+        onApplyCountertop={({ sf, angledCorners }) => {
+          form.setFieldsValue({ countertop_sqft: sf, countertop_angled_corners: angledCorners });
+          const corners = angledCorners > 0 ? ` with ${angledCorners} angled corner${angledCorners === 1 ? '' : 's'}` : '';
+          message.success(
+            `Countertop set to ${sf} SF${corners}${onEditTab} — ${includeCountertop ? '' : 'tick Include Countertop, then '}Save or Save & Calculate to price it`,
+            6
+          );
+        }}
+        onApplyPeninsulaBack={(sf) => {
+          form.setFieldsValue({ peninsula_back_panel_sqft: sf });
+          message.success(`Peninsula Back Panel set to ${sf} SF${onEditTab} — Save or Save & Calculate to price it`);
         }}
         onApplyAngledJoints={(count) => {
           form.setFieldsValue({ angled_joint_count: count });
@@ -2115,6 +2132,14 @@ const CabinetEstimateDetail: React.FC = () => {
                               <Form.Item name="island_countertop_sqft" label="Area (SF)" preserve>
                                 <InputNumber min={0} max={500} step={0.5} style={{ width: '100%' }} addonAfter="SF" />
                               </Form.Item>
+                              <Form.Item
+                                name="island_countertop_angled_corners"
+                                label="Angled corners"
+                                preserve
+                                tooltip="Places the island top turns at an angle other than 90°. A top with any is templated on site and priced on 20% more slab, said on the PDF. The Sketch counts them: Island top → Use in estimate."
+                              >
+                                <InputNumber min={0} max={20} style={{ width: '100%' }} />
+                              </Form.Item>
                               {suggestedSf > 0 && (
                                 <Space size={4} wrap>
                                   <Text type="secondary" style={{ fontSize: 12 }}>
@@ -2382,7 +2407,7 @@ const CabinetEstimateDetail: React.FC = () => {
                           label="Angled Joints"
                           name="angled_joint_count"
                           style={{ marginBottom: 8 }}
-                          tooltip='Places a run or island turns at an angle other than 90°. Each adds a 45° angled filler and fitting, plus an angled countertop cut when a countertop is in scope. Angled tops also waste 20-35% more slab — add that to the countertop SF.'
+                          tooltip="Places a run or island turns at an angle other than 90°. Each adds a 45° angled filler and fitting, plus an angled countertop cut when a countertop is in scope. An angled top's extra slab is priced with the countertop: set its Angled corners there."
                         >
                           <InputNumber min={0} max={20} size="small" style={{ width: '100%' }} />
                         </Form.Item>
@@ -2423,6 +2448,16 @@ const CabinetEstimateDetail: React.FC = () => {
                           tooltip="24&quot;-deep finished panel beside a refrigerator opening."
                         >
                           <InputNumber min={0} max={10} size="small" style={{ width: '100%' }} />
+                        </Form.Item>
+                      </Col>
+                      <Col xs={12} md={8}>
+                        <Form.Item
+                          label="Peninsula Back Panel (SF)"
+                          name="peninsula_back_panel_sqft"
+                          style={{ marginBottom: 8 }}
+                          tooltip="Finished panel on the open back of bases with no wall behind them (a peninsula), priced as an island's back panel. The Sketch measures it once the walls are drawn: Peninsula back → Use in estimate."
+                        >
+                          <InputNumber min={0} max={200} step={0.5} size="small" style={{ width: '100%' }} />
                         </Form.Item>
                       </Col>
                       <Col xs={12} md={8}>
@@ -2509,6 +2544,14 @@ const CabinetEstimateDetail: React.FC = () => {
                           <Col xs={12}>
                             <Form.Item name="countertop_sqft" label="Area (SF)" preserve>
                               <InputNumber min={0} max={500} step={0.5} style={{ width: '100%' }} addonAfter="SF" />
+                            </Form.Item>
+                            <Form.Item
+                              name="countertop_angled_corners"
+                              label="Angled corners"
+                              preserve
+                              tooltip="Places the top turns at an angle other than 90° (walls that aren't square). A top with any is templated on site and priced on 20% more slab, and the PDF's countertop line says so. The Sketch counts them: Countertop → Use in estimate."
+                            >
+                              <InputNumber min={0} max={20} style={{ width: '100%' }} />
                             </Form.Item>
                             {suggestedSf > 0 && (
                               <Space size={4}>

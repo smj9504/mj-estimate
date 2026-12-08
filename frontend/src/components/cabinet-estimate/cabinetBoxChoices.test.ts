@@ -55,6 +55,17 @@ describe('boxChoices', () => {
   });
 });
 
+describe("changedBox: a blind corner's sink", () => {
+  it('is kept on a blind corner base and dropped when the box becomes something else', () => {
+    const corner = changedBox(box('BBC45'), { has_sink: true }, CABINET_PRESETS);
+    expect(corner.has_sink).toBe(true);
+    expect(changedBox(corner, { code: 'BBC42' }, CABINET_PRESETS).has_sink).toBe(true);
+    expect(changedBox(corner, { code: 'B36' }, CABINET_PRESETS).has_sink).toBe(false);
+    expect(changedBox(corner, { width: 40 }, CABINET_PRESETS).has_sink).toBe(false);
+    expect(changedBox(box('B36'), { has_sink: true }, CABINET_PRESETS).has_sink).toBe(false);
+  });
+});
+
 describe('changedBox', () => {
   it('takes a new code\'s size and specialty, keeping glass and pattern', () => {
     const next = changedBox(box('B36', { has_glass_door: true, door_pattern: 'lattice' }), { code: 'SB36' }, CABINET_PRESETS);

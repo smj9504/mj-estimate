@@ -865,7 +865,7 @@ function cabinetObject(
   if (solid.toeKick > 0) {
     group.add(new THREE.Mesh(prism(solid.toeOutline, 0, solid.toeKick), paint.mat('toe')));
   }
-  if (solid.counter) {
+  if (solid.counter && !solid.sharedTop) {
     const top = new THREE.Mesh(prism(solid.counter, solid.height, COUNTER_TOP_IN, bowls), paint.mat('counter'));
     group.add(paint.outline(top, '#6f6d68'));
   }
@@ -951,7 +951,7 @@ function applianceObject(a: ApplianceSolid, selected: boolean, paint: Paint, wal
       group.add(barAcross(3, w - 3, h - 3));
     }
   }
-  if (a.counter) group.add(block([0, b, w, front + 1], h, COUNTER_TOP_IN, 'counter', '#6f6d68', paint));
+  if (a.counter && !a.sharedTop) group.add(block([0, b, w, front + 1], h, COUNTER_TOP_IN, 'counter', '#6f6d68', paint));
   // In line with the backsplash of the cabinets beside it, whose backs are at
   // the wall; behind a range the tile runs on, up under the microwave or hood over it.
   const behind = applianceSplash(a, walls);
@@ -1075,14 +1075,14 @@ export function buildCabinetScene(
       root.add(cabinetObject(solid, selectedIds.has(solid.cabinet.id), paint, walls, crowns.get(solid.cabinet.id), splash));
     }
   }
-  // In the realistic look an island sink's bowls sink through the island top too.
-  const islandBowls = paint.materials
+  // In the realistic look a sink's bowls sink through a top laid whole (the island's, the perimeter's) too.
+  const slabBowls = paint.materials
     ? solids
-        .filter((s) => s.sink && !s.counter)
+        .filter((s) => s.sink && (!s.counter || s.sharedTop))
         .flatMap((s) => s.sink!.bowls.map((bowl) => rectPoints(bowl).map((p) => toPlan(s, p))))
     : [];
   for (const slab of counters) {
-    const holes = islandBowls.filter((hole) => inPolygon(hole[0], slab.outline));
+    const holes = slabBowls.filter((hole) => inPolygon(hole[0], slab.outline));
     root.add(slabObject(holes.length ? { ...slab, holes: [...slab.holes, ...holes] } : slab, paint));
   }
   for (const filler of fillers) root.add(fillerObject(filler, paint));

@@ -5,6 +5,7 @@ import {
   placeDroppedAppliance,
   reconcileAppliances,
   sinkLayout,
+  sinkSpan,
 } from './sketchAppliances';
 import { applianceSolids, cabinetSolids } from './cabinet3dModel';
 import type { PresetCatalog } from './cabinetSketchLayout';
@@ -15,12 +16,14 @@ const px = (inches: number) => (inches / 12) * SCALE;
 const PRESETS: PresetCatalog = {
   B30: { width: 30, height: 34.5 },
   RB30S: { width: 30, height: 34.5, specialty: 'range_base_slide_in' },
+  RB30D: { width: 30, height: 34.5, specialty: 'range_base_drop_in' },
   SB36: { width: 36, height: 34.5, specialty: 'sink_base' },
   FSB33: { width: 33, height: 34.5, specialty: 'farmhouse_sink_base' },
   WMW30: { width: 30, height: 18, specialty: 'otr_microwave_wall' },
   W3015: { width: 30, height: 15 },
   W3030: { width: 30, height: 30 },
   OC33: { width: 33, height: 84, specialty: 'oven_cabinet' },
+  BBC45: { width: 45, height: 34.5, specialty: 'blind_corner' },
 };
 
 /** A cabinet in a north-backed run starting at x = 40 px, `at` inches along it. */
@@ -85,8 +88,29 @@ describe('reconcileAppliances', () => {
     expect(apps.find((a) => a.type === 'microwave_otr')!.host_id).toBeNull();
   });
 
+  it('puts a freestanding range in no cabinet, even the only range base (on the island)', () => {
+    const island = [cab('b1', 'B30', 0), cab('isle', 'RB30D', 0, { location: 'island', y: 200 })];
+    for (const type of ['range_electric', 'range_gas']) {
+      const [range] = sync([], [{ type, qty: 1 }], island)!;
+      expect(range.host_id).toBeNull();
+      expect(range.y).toBeGreaterThan(200); // in the row under the drawing
+    }
+    // One left in a range base before stays where it was, on its own.
+    const old = { id: 'r', type: 'range_electric', host_id: 'isle', x: 40, y: 200, width: px(30), height: px(27), rotation: 0 };
+    expect(sync([old], [{ type: 'range_electric', qty: 1 }], island)).toEqual([{ ...old, host_id: null }]);
+  });
+
+  it('puts a slide-in or drop-in range in a range base of its own kind first', () => {
+    const both = [cab('slide', 'RB30S', 0), cab('drop', 'RB30D', 30)];
+    const apps = sync([], [{ type: 'range_dropin', qty: 1 }, { type: 'range_electric_slide', qty: 1 }], both)!;
+    expect(apps.find((a) => a.type === 'range_dropin')!.host_id).toBe('drop');
+    expect(apps.find((a) => a.type === 'range_electric_slide')!.host_id).toBe('slide');
+    // With only the other kind there, it goes in that.
+    expect(sync([], [{ type: 'range_dropin', qty: 1 }], [cab('slide', 'RB30S', 0)])![0].host_id).toBe('slide');
+  });
+
   it('moves an appliance with its cabinet, and leaves it standing when the cabinet goes', () => {
-    const list = [{ type: 'range_gas', qty: 1 }];
+    const list = [{ type: 'range_gas_slide', qty: 1 }];
     const apps = sync([], list, kitchen)!;
     const moved = kitchen.map((c) => (c.id === 'range' ? { ...c, x: 300, y: 200, rotation: 90 } : c));
     const [follows] = sync(apps, list, moved)!;
@@ -106,13 +130,44 @@ describe('reconcileAppliances', () => {
   });
 });
 
+describe('a sink in a blind corner base', () => {
+  const corner = (over: Partial<CabinetSketchCabinet> = {}) => cab('bc', 'BBC45', 0, { has_sink: true, ...over });
+
+  it('sits in the open part, beside the corner end', () => {
+    expect(sinkSpan(corner(), PRESETS, 45)).toEqual([24, 45]);
+    expect(sinkSpan(corner({ corner_side: 'right' }), PRESETS, 45)).toEqual([0, 21]);
+    expect(sinkSpan(corner({ has_sink: false }), PRESETS, 45)).toBeNull();
+    expect(sinkSpan(cab('s', 'SB36', 0), PRESETS, 36)).toEqual([0, 36]);
+    const [solid] = cabinetSolids([corner()], PRESETS, SCALE);
+    const [x0, , x1] = solid.sink!.rim;
+    expect(x0).toBeGreaterThan(24);
+    expect(x1).toBeLessThan(45);
+    expect(cabinetSolids([corner({ has_sink: false })], PRESETS, SCALE)[0].sink).toBeNull();
+  });
+
+  it('takes the disposal, under the middle of its open part, when there is no sink base', () => {
+    const [disposal] = sync([], [{ type: 'garbage_disposal', qty: 1 }], [corner()])!;
+    expect(disposal.host_id).toBe('bc');
+    expect(disposal.x + disposal.width / 2).toBeCloseTo(40 + px(24 + 21 / 2));
+    // A sink base comes first; a blind corner without its sink takes none.
+    expect(sync([], [{ type: 'garbage_disposal', qty: 1 }], [corner(), cab('s', 'SB36', 45)])![0].host_id).toBe('s');
+    expect(sync([], [{ type: 'garbage_disposal', qty: 1 }], [corner({ has_sink: false })])![0].host_id).toBeNull();
+  });
+});
+
 describe('placeDroppedAppliance', () => {
   it('goes into the cabinet it is dropped on, else lines up beside the cabinets', () => {
     const kitchen = [cab('b1', 'B30', 0), cab('range', 'RB30S', 30)];
-    const [range] = sync([], [{ type: 'range_electric', qty: 1 }], [])!;
+    const [range] = sync([], [{ type: 'range_electric_slide', qty: 1 }], [])!;
     // Dropped over the range base: in it.
     const onBase = placeDroppedAppliance({ ...range, x: 40 + px(32), y: 45 }, [range], kitchen, NO_WALLS, PRESETS, SCALE);
     expect(onBase).toMatchObject({ host_id: 'range', x: 40 + px(30), y: 40 });
+    // A freestanding one dropped there isn't taken in: it lines up with the run, standing on its own.
+    const [free] = sync([], [{ type: 'range_electric', qty: 1 }], [])!;
+    const stands = placeDroppedAppliance({ ...free, x: 40 + px(62), y: 44 }, [free], kitchen, NO_WALLS, PRESETS, SCALE);
+    expect(stands.host_id).toBeNull();
+    expect(stands.x).toBeCloseTo(40 + px(60));
+    expect(stands.y).toBeCloseTo(40);
     // A dishwasher dropped just past the run's end butts against it, backs level.
     const [dw] = sync([], [{ type: 'dishwasher', qty: 1 }], [])!;
     const beside = placeDroppedAppliance({ ...dw, x: 40 + px(62), y: 44 }, [dw], kitchen, NO_WALLS, PRESETS, SCALE);
@@ -122,7 +177,7 @@ describe('placeDroppedAppliance', () => {
   });
 
   it('counts free-standing floor appliances as neighbours, not ones in a cabinet', () => {
-    const apps = sync([], [{ type: 'dishwasher', qty: 1 }, { type: 'range_gas', qty: 1 }], [cab('range', 'RB30S', 0)])!;
+    const apps = sync([], [{ type: 'dishwasher', qty: 1 }, { type: 'range_gas_slide', qty: 1 }], [cab('range', 'RB30S', 0)])!;
     expect(applianceNeighbors(apps).map((n) => n.id)).toEqual([apps.find((a) => a.type === 'dishwasher')!.id]);
   });
 });

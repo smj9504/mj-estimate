@@ -4,19 +4,19 @@
  * each one comes out and goes back. Like the cabinets, the Edit tab says
  * *which* appliances there are and the sketch only *where* they sit.
  *
- * An appliance that goes in or on a cabinet — a range in its range base, a
- * hood or OTR microwave over it, a wall oven or refrigerator in its tall
- * cabinet, a disposal under the sink — is hosted by that cabinet: it is
- * put there when it first appears and moves with it. The rest (a
- * dishwasher, a freestanding refrigerator, a cooktop) start in a row below
- * the drawing, to be dragged into place.
+ * An appliance that goes in or on a cabinet — a slide-in or drop-in range
+ * in its range base, a hood or OTR microwave over it, a wall oven or
+ * refrigerator in its tall cabinet, a disposal under the sink — is hosted
+ * by that cabinet: it is put there when it first appears and moves with
+ * it. The rest (a dishwasher, a freestanding range or refrigerator, a
+ * cooktop) start in a row below the drawing, to be dragged into place.
  *
  * Pure functions, like cabinetSketchLayout.ts.
  */
 
 import type { SpecialtyType } from '../../../types/cabinetEstimate';
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
-import { inToPx, pointOnCabinet, snapDroppedCabinet } from './cabinetSketchLayout';
+import { blindLengthIn, inToPx, pointOnCabinet, pxToIn, snapDroppedCabinet } from './cabinetSketchLayout';
 import type { PresetCatalog } from './cabinetSketchLayout';
 import { generateOverlayId } from './cabinetSketchUtils';
 
@@ -42,17 +42,25 @@ export interface ApplianceSpec {
 
 const RANGE_BASES: SpecialtyType[] = ['range_base_slide_in', 'range_base_drop_in'];
 
-const range = (label: string, depth: number): ApplianceSpec => ({
+/**
+ * A range: a slide-in or drop-in one goes in a range base of its own kind
+ * if there is one, else the other kind; a freestanding one (`hosts` empty)
+ * has finished sides and goes in no cabinet, standing in the run on its own
+ * — put in a range base, it went to whichever came first, an island's too.
+ */
+const range = (label: string, depth: number, hosts: SpecialtyType[]): ApplianceSpec => ({
   code: 'RANGE',
   label,
   width: 30,
   depth,
   height: 36,
   mount: 'floor',
-  hosts: RANGE_BASES,
+  hosts,
   fillsHost: true,
   model: 'range',
 });
+const SLIDE_IN: SpecialtyType[] = ['range_base_slide_in', 'range_base_drop_in'];
+const DROP_IN: SpecialtyType[] = ['range_base_drop_in', 'range_base_slide_in'];
 const cooktop = (label: string): ApplianceSpec => ({
   code: 'CT',
   label,
@@ -89,11 +97,11 @@ export const APPLIANCE_SPECS: Record<string, ApplianceSpec> = {
     model: 'fridge',
   },
   dishwasher: { code: 'DW', label: 'Dishwasher', width: 24, depth: 24, height: 34.5, mount: 'floor', hosts: [], model: 'dishwasher' },
-  range_electric: range('Range (Electric)', 27),
-  range_gas: range('Range (Gas)', 27),
-  range_electric_slide: range('Slide-in Range (Electric)', 25),
-  range_gas_slide: range('Slide-in Range (Gas)', 25),
-  range_dropin: range('Drop-in Range', 24),
+  range_electric: range('Range (Electric)', 27, []),
+  range_gas: range('Range (Gas)', 27, []),
+  range_electric_slide: range('Slide-in Range (Electric)', 25, SLIDE_IN),
+  range_gas_slide: range('Slide-in Range (Gas)', 25, SLIDE_IN),
+  range_dropin: range('Drop-in Range', 24, DROP_IN),
   cooktop_electric: cooktop('Cooktop (Electric)'),
   cooktop_gas: cooktop('Cooktop (Gas)'),
   wall_oven: {
@@ -169,6 +177,27 @@ export function applianceSpec(type: string): ApplianceSpec {
 
 export const SINK_SPECIALTIES: SpecialtyType[] = ['sink_base', 'farmhouse_sink_base'];
 
+type SinkHost = Pick<CabinetSketchCabinet, 'preset_code'> & Partial<Pick<CabinetSketchCabinet, 'cab_type' | 'corner_side' | 'has_sink'>>;
+
+/** A blind corner base with the sink set in its open part. */
+export const isCornerSink = (c: SinkHost, presets: PresetCatalog) =>
+  !!c.has_sink && c.cab_type !== 'wall' && presets[c.preset_code]?.specialty === 'blind_corner';
+
+/**
+ * The stretch of a base's width, local inches, that its sink sits in; null
+ * for no sink. All of a sink base; for a blind corner base with a sink in
+ * it, the open part beside the corner end the other run covers (as the
+ * plan draws that end, cornerFootprint).
+ */
+export function sinkSpan(c: SinkHost, presets: PresetCatalog, widthIn: number): [number, number] | null {
+  if (c.cab_type === 'wall') return null;
+  const specialty = presets[c.preset_code]?.specialty;
+  if (specialty && SINK_SPECIALTIES.includes(specialty)) return [0, widthIn];
+  if (!isCornerSink(c, presets)) return null;
+  const blind = Math.min(blindLengthIn('base'), widthIn * 0.75);
+  return c.corner_side === 'right' ? [0, widthIn - blind] : [blind, widthIn];
+}
+
 /** Rectangle in a cabinet's local inches: [x0, z0, x1, z1], x along it, z from its back toward its front. */
 export type LocalRect = [number, number, number, number];
 
@@ -200,11 +229,26 @@ export function sinkLayout(
   };
 }
 
-type Host = Pick<CabinetSketchCabinet, 'id' | 'preset_code' | 'x' | 'y' | 'width' | 'height' | 'rotation'>;
+/** sinkLayout over the stretch [from, to] of a cabinet's width that the sink is in (sinkSpan). */
+export function spanSinkLayout(
+  [from, to]: [number, number],
+  depthIn: number,
+  bowls: 1 | 2,
+  apron = false
+): { rim: LocalRect; bowls: LocalRect[]; faucet: [number, number] } {
+  const layout = sinkLayout(to - from, depthIn, bowls, apron);
+  const shift = ([x0, z0, x1, z1]: LocalRect): LocalRect => [x0 + from, z0, x1 + from, z1];
+  return { rim: shift(layout.rim), bowls: layout.bowls.map(shift), faucet: [layout.faucet[0] + from, layout.faucet[1]] };
+}
+
+type Host = Pick<CabinetSketchCabinet, 'id' | 'preset_code' | 'x' | 'y' | 'width' | 'height' | 'rotation'> &
+  Partial<Pick<CabinetSketchCabinet, 'cab_type' | 'corner_side' | 'has_sink'>>;
 
 const canHost = (spec: ApplianceSpec, cabinet: Host, presets: PresetCatalog) => {
   const specialty = presets[cabinet.preset_code]?.specialty;
-  return !!specialty && spec.hosts.includes(specialty);
+  if (specialty && spec.hosts.includes(specialty)) return true;
+  // A blind corner base with a sink in it holds what goes under a sink.
+  return spec.mount === 'under_sink' && isCornerSink(cabinet, presets);
 };
 
 /** A cabinet holds one appliance per place: a range base one range and one hood or microwave, a sink base one disposal. */
@@ -214,12 +258,16 @@ const slotOf = (hostId: string, spec: ApplianceSpec) => `${hostId}|${spec.mount}
 export function hostedPose(
   spec: ApplianceSpec,
   host: Host,
-  scalePixelsPerFoot: number
+  scalePixelsPerFoot: number,
+  presets: PresetCatalog
 ): Pick<CabinetSketchAppliance, 'x' | 'y' | 'width' | 'height' | 'rotation'> {
   const width = spec.fillsHost ? host.width : inToPx(spec.width, scalePixelsPerFoot);
   const height = inToPx(spec.depth, scalePixelsPerFoot);
   const centred = spec.mount === 'counter' || spec.mount === 'under_sink';
-  const p = pointOnCabinet(host, (host.width - width) / 2, centred ? (host.height - height) / 2 : 0);
+  // Under the sink: under the middle of the part of the cabinet it is in.
+  const span = spec.mount === 'under_sink' ? sinkSpan(host, presets, pxToIn(host.width, scalePixelsPerFoot)) : null;
+  const middle = span ? inToPx((span[0] + span[1]) / 2, scalePixelsPerFoot) : host.width / 2;
+  const p = pointOnCabinet(host, middle - width / 2, centred ? (host.height - height) / 2 : 0);
   return { x: p.x, y: p.y, width, height, rotation: host.rotation };
 }
 
@@ -249,6 +297,8 @@ function freeHost(spec: ApplianceSpec, cabinets: Host[], presets: PresetCatalog,
     );
     if (host) return host;
   }
+  // Then a blind corner base with the sink in it.
+  if (spec.mount === 'under_sink') return cabinets.find((c) => isCornerSink(c, presets) && !taken.has(slotOf(c.id, spec)));
   return undefined;
 }
 
@@ -292,7 +342,7 @@ export function reconcileAppliances(
     let next: CabinetSketchAppliance = a;
     if (host && canHost(spec, host, presets) && !taken.has(slotOf(host.id, spec))) {
       taken.add(slotOf(host.id, spec));
-      next = { ...a, ...hostedPose(spec, host, scalePixelsPerFoot) };
+      next = { ...a, ...hostedPose(spec, host, scalePixelsPerFoot, presets) };
     } else if (a.host_id) {
       next = { ...a, host_id: null };
     }
@@ -328,7 +378,7 @@ export function reconcileAppliances(
     const host = freeHost(spec, cabinets, presets, taken);
     if (host) {
       taken.add(slotOf(host.id, spec));
-      kept.push({ id: generateOverlayId(), type, host_id: host.id, ...hostedPose(spec, host, scalePixelsPerFoot) });
+      kept.push({ id: generateOverlayId(), type, host_id: host.id, ...hostedPose(spec, host, scalePixelsPerFoot, presets) });
       continue;
     }
     const width = inToPx(spec.width, scalePixelsPerFoot);
@@ -399,7 +449,7 @@ export function placeDroppedAppliance(
   const host = cabinets.find(
     (c) => canHost(spec, c, presets) && !taken.has(slotOf(c.id, spec)) && onFootprint(middle, c)
   );
-  if (host) return { host_id: host.id, ...hostedPose(spec, host, scalePixelsPerFoot) };
+  if (host) return { host_id: host.id, ...hostedPose(spec, host, scalePixelsPerFoot, presets) };
 
   const width = inToPx(spec.width, scalePixelsPerFoot);
   const height = inToPx(spec.depth, scalePixelsPerFoot);

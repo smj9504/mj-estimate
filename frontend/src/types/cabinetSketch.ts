@@ -53,6 +53,8 @@ export interface CabinetSketchCabinet {
   has_glass_door?: boolean | null;
   /** The pattern the Edit tab box has in its doors. */
   door_pattern?: DoorPattern | null;
+  /** The Edit tab box is a blind corner base with the sink set in its open part. */
+  has_sink?: boolean | null;
 }
 
 /**

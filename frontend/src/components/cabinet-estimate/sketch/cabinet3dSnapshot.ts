@@ -13,6 +13,7 @@ import {
   islandFillerSolids,
   islandTopSlabs,
   mainFacing,
+  perimeterTopSlabs,
   modelBounds,
   wallSolids,
 } from './cabinet3dModel';
@@ -58,7 +59,16 @@ export async function renderKitchenViews(
   const { cabinets, walls, appliances, scalePixelsPerFoot: scale } = input;
   const solids = cabinetSolids(cabinets, presets, scale, input.sinkBowls);
   const wallModels = wallSolids(walls, scale);
-  const applianceModels = applianceSolids(appliances, cabinets, presets, scale);
+  // The perimeter top in one piece, as the plan draws it; the cabinets and dishwashers under it lay none of their own.
+  const perimeter = perimeterTopSlabs(
+    solids,
+    applianceSolids(appliances, cabinets, presets, scale),
+    appliances,
+    walls,
+    presets,
+    scale
+  );
+  const applianceModels = perimeter.appliances;
   const overall = modelBounds(solids, wallModels, applianceExtent(applianceModels));
   if (!overall) return [];
   const surfaces = realistic ? await surfacesWithSwatches(input.surfaces) : null;
@@ -82,8 +92,8 @@ export async function renderKitchenViews(
   setLook({ renderer, scene, environment, ...lights }, realistic);
   const { center, reach } = fitSunShadow(lights.sun, overall);
 
-  const content = buildCabinetScene(solids, wallModels, NOTHING_SELECTED, {
-    counters: islandTopSlabs(solids, scale, input.islandSeatingIn),
+  const content = buildCabinetScene(perimeter.solids, wallModels, NOTHING_SELECTED, {
+    counters: [...perimeter.slabs, ...islandTopSlabs(solids, scale, input.islandSeatingIn)],
     fillers: islandFillerSolids(solids, scale),
     appliances: applianceModels,
     finish: realistic ? input.finish : null,

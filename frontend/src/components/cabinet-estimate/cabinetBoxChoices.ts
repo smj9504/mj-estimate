@@ -189,6 +189,8 @@ export interface BoxFields {
   has_glass_door: boolean;
   door_pattern: DoorPattern | null;
   range_panel_count?: number | null;
+  /** A blind corner base with the sink set in its open part. */
+  has_sink?: boolean | null;
 }
 
 /** One change to a box: another catalog code, a custom size, glass, a door pattern, or a slide-in range's panels. */
@@ -200,7 +202,13 @@ export interface BoxChange {
   door_pattern?: DoorPattern | null;
   /** Finished end panels beside a slide-in range's opening, 0–2. */
   range_panel_count?: number;
+  /** A blind corner base's sink, in its open part. */
+  has_sink?: boolean;
 }
+
+/** A blind corner base (not an upper): its open part can hold the sink. */
+export const takesCornerSink = (box: { cab_type: CabType; specialty_type?: SpecialtyType | null }) =>
+  box.specialty_type === 'blind_corner' && box.cab_type !== 'wall';
 
 /**
  * The box after one change, the way the Edit tab makes it: a new code
@@ -240,6 +248,9 @@ export function changedBox(box: BoxFields, change: BoxChange, catalog: Catalog):
   if (change.range_panel_count !== undefined && next.specialty_type === 'range_base_slide_in') {
     next.range_panel_count = change.range_panel_count;
   }
+  // Only a blind corner base takes a sink; it goes when the box becomes something else.
+  if (change.has_sink !== undefined) next.has_sink = change.has_sink;
+  if (!takesCornerSink(next)) next.has_sink = false;
   if (change.has_glass_door !== undefined) {
     next.has_glass_door = change.has_glass_door;
     if (!change.has_glass_door && next.door_pattern === 'mullion') next.door_pattern = null;

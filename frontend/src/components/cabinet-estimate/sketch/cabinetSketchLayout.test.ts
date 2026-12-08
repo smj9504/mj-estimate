@@ -10,10 +10,11 @@ import {
   snapCabinetToNeighbors,
   snapCabinetToWall,
   snapDroppedCabinet,
+  snapGroupToNeighbors,
   turnCabinets,
   countAngledJoints,
   islandJointFillers,
-  islandTopAreaSf,
+  topAreaSf,
   islandTopPieces,
   layoutIslandSides,
   polygonUnion,
@@ -405,12 +406,12 @@ describe('snapCabinetToNeighbors', () => {
   it('measures an island top with its edge and seating overhangs', () => {
     const isle = (over: Partial<CabinetSketchCabinet> = {}) => b30({ location: 'island', ...over });
     // One B30: (30 + 2 x 1.5) x (24 + 1.5 + 1.5) = 33" x 27" = 6.19 SF.
-    expect(islandTopAreaSf(islandTopPieces([isle()], SCALE), SCALE)).toBeCloseTo(6.2, 1);
+    expect(topAreaSf(islandTopPieces([isle()], SCALE), SCALE)).toBeCloseTo(6.2, 1);
     // A 12" seating overhang behind it: 33" x 37.5" = 8.59 SF.
-    expect(islandTopAreaSf(islandTopPieces([isle()], SCALE, 12), SCALE)).toBeCloseTo(8.6, 1);
+    expect(topAreaSf(islandTopPieces([isle()], SCALE, 12), SCALE)).toBeCloseTo(8.6, 1);
     // Back to back: one top 33" x (48 + 2 x 1.5) = 11.69 SF; each row's seating strip lies over the other.
     const pair = [isle(), isle({ id: 'back', x: 90, y: 40, rotation: 180 })];
-    expect(islandTopAreaSf(islandTopPieces(pair, SCALE, 12), SCALE)).toBeCloseTo(11.7, 1);
+    expect(topAreaSf(islandTopPieces(pair, SCALE, 12), SCALE)).toBeCloseTo(11.7, 1);
     const pairTop = polygonUnion(islandTopPieces(pair, SCALE, 12));
     expect(pairTop).toHaveLength(1);
     expect(pairTop[0]).toHaveLength(4);
@@ -424,8 +425,8 @@ describe('snapCabinetToNeighbors', () => {
     const joined = { ...side, ...snapCabinetToNeighbors({ ...side, x: 121, y: 54 }, [a], SCALE)! };
     const pieces = islandTopPieces([a, joined], SCALE);
     expect(pieces).toHaveLength(3); // two cabinets + the wedge
-    const withWedge = islandTopAreaSf(pieces, SCALE);
-    const without = islandTopAreaSf(pieces.slice(0, 2), SCALE);
+    const withWedge = topAreaSf(pieces, SCALE);
+    const without = topAreaSf(pieces.slice(0, 2), SCALE);
     expect(withWedge).toBeGreaterThan(without);
   });
 
@@ -444,7 +445,7 @@ describe('snapCabinetToNeighbors', () => {
     expect(outline).toHaveLength(1);
     // The outline encloses what the sampled measure counts.
     const sf = signedArea2(outline[0]) / 2 / (SCALE * SCALE);
-    expect(sf).toBeCloseTo(islandTopAreaSf(pieces, SCALE), 0);
+    expect(sf).toBeCloseTo(topAreaSf(pieces, SCALE), 0);
 
     const fillers = islandJointFillers(plan, SCALE);
     expect(fillers).toHaveLength(2);
@@ -483,6 +484,42 @@ describe('snapCabinetToNeighbors', () => {
 
   it('keeps the drop as is when nothing is close', () => {
     expect(snapDroppedCabinet(b18(300, 300), [b30()], [], SCALE)).toEqual({ x: 300, y: 300, rotation: 0 });
+  });
+});
+
+describe('snapGroupToNeighbors', () => {
+  const cab = (id: string, cab_type: 'base' | 'wall', x: number, y: number, width: number, height: number, rotation: number) =>
+    ({ id, preset_code: id, cab_type, x, y, width, height, rotation, label: id }) as CabinetSketchCabinet;
+  // A top run backed at y = 40 that ends at x = 135 (a 30" range base, then a 9" base under a 21" upper).
+  const topRun = [
+    cab('RB30S', 'base', 70, 40, 50, 40, 0),
+    cab('B9', 'base', 120, 40, 15, 40, 0),
+    cab('W2142', 'wall', 120, 40, 35, 20, 0),
+  ];
+  // The side run turning down from it (lazy susan under a corner upper, then a sink base), let go
+  // 3.3" short of the top run and 0.45" low: its corner box spans x 140.5–200.5 from y = 40.75.
+  const sideRun = [
+    cab('LS36', 'base', 200.5, 40.75, 60, 60, 90),
+    cab('WDC2442', 'wall', 200.5, 40.75, 40, 40, 90),
+    cab('SB36', 'base', 200.5, 100.75, 60, 40, 90),
+  ];
+
+  it('lines a whole run up with the run it was dragged to', () => {
+    const shift = snapGroupToNeighbors(sideRun, [...topRun, ...sideRun], SCALE)!;
+    expect(shift.x).toBeCloseTo(-5.5);
+    expect(shift.y).toBeCloseTo(-0.75);
+  });
+
+  it("doesn't line the piece up with its own cabinets", () => {
+    expect(snapGroupToNeighbors(sideRun, sideRun, SCALE)).toBeNull();
+    const farAway = topRun.map((c) => ({ ...c, x: c.x - 200 }));
+    expect(snapGroupToNeighbors(sideRun, [...farAway, ...sideRun], SCALE)).toBeNull();
+  });
+
+  it('never turns the piece: one a few degrees off its neighbour is left where it was let go', () => {
+    const turned = [cab('B18', 'base', 137, 41, 30, 40, 6), cab('B24', 'base', 167, 44, 40, 40, 6)];
+    expect(snapCabinetToNeighbors(turned[0], topRun, SCALE)?.rotation).toBe(0); // alone, it would be squared up
+    expect(snapGroupToNeighbors(turned, [...topRun, ...turned], SCALE)).toBeNull();
   });
 });
 

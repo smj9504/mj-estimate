@@ -1,7 +1,7 @@
 /**
  * One cabinet's settings: which cabinet it is, its specialty, width and
- * height, glass and door pattern, and a slide-in range's finished end
- * panels. Each pick changes the cabinet list's box at once (a row of several
+ * height, glass and door pattern, a slide-in range's finished end panels,
+ * and a blind corner base's sink. Each pick changes the cabinet list's box at once (a row of several
  * splits this one off), so the panel only shows the box and reports the change.
  *
  * It floats on the plan where a cabinet was right-clicked, or, beside the
@@ -23,6 +23,7 @@ import {
   kindName,
   kindOf,
   specialtyName,
+  takesCornerSink,
   takesGlass,
   type BoxChange,
   type BoxFields,
@@ -272,6 +273,16 @@ const CabinetEditPanel: React.FC<CabinetEditPanelProps> = ({
               beside the range
             </Text>
           </>
+        )}
+
+      {takesCornerSink(box) &&
+        field(
+          'Sink',
+          <Tooltip title="The sink set in the open part, beside the corner end the other run covers: drawn there, and priced as a sink that fits that part">
+            <Checkbox checked={!!box.has_sink} onChange={(e) => onChange({ has_sink: e.target.checked })}>
+              Sink in the open part
+            </Checkbox>
+          </Tooltip>
         )}
 
       {docked ? (

@@ -40,6 +40,8 @@ export interface SketchBoxSource {
   specialty_type?: SpecialtyType | null;
   has_glass_door?: boolean;
   door_pattern?: DoorPattern | null;
+  /** A blind corner base with the sink set in its open part. */
+  has_sink?: boolean | null;
   qty: number;
 }
 
@@ -270,11 +272,15 @@ const fmt = (n: number) => String(Math.round(n * 100) / 100);
  * were.
  */
 export function boxKey(
-  box: Pick<SketchBoxSource, 'location' | 'code' | 'cab_type' | 'width_inches' | 'height_inches' | 'has_glass_door' | 'door_pattern'>
+  box: Pick<
+    SketchBoxSource,
+    'location' | 'code' | 'cab_type' | 'width_inches' | 'height_inches' | 'has_glass_door' | 'door_pattern' | 'has_sink'
+  >
 ) {
   const glass = box.has_glass_door ? '|glass' : '';
   const pattern = box.door_pattern ? `|${box.door_pattern}` : '';
-  return `${box.location}|${box.code}|${box.cab_type}|${fmt(box.width_inches)}x${fmt(box.height_inches)}${glass}${pattern}`;
+  const sink = box.has_sink ? '|sink' : '';
+  return `${box.location}|${box.code}|${box.cab_type}|${fmt(box.width_inches)}x${fmt(box.height_inches)}${glass}${pattern}${sink}`;
 }
 
 export function cabinetKey(cabinet: CabinetSketchCabinet, presets: PresetCatalog, scalePixelsPerFoot: number) {
@@ -287,6 +293,7 @@ export function cabinetKey(cabinet: CabinetSketchCabinet, presets: PresetCatalog
     height_inches: height,
     has_glass_door: !!cabinet.has_glass_door,
     door_pattern: cabinet.door_pattern,
+    has_sink: !!cabinet.has_sink,
   });
 }
 
@@ -399,6 +406,7 @@ export function reconcileCabinets(
       // Left off a plain cabinet, so its saved JSON stays as before.
       has_glass_door: box.has_glass_door ? true : undefined,
       door_pattern: box.door_pattern || undefined,
+      has_sink: box.has_sink ? true : undefined,
       width: inToPx(box.width_inches, scalePixelsPerFoot),
       height: inToPx(depth, scalePixelsPerFoot),
     };
@@ -663,13 +671,14 @@ function angledJoinShifts(cabinet: DroppedCabinet, n: CabinetSketchCabinet): Pt[
  * `null` when no cabinet is close enough: edges must be within a few
  * inches (backs within a foot when only levelling), so a cabinet set in
  * front of another, or left a dishwasher gap away, stays where it was
- * dropped. `sameFacingOnly` skips the right-angle and angled joins.
+ * dropped. `sameFacingOnly` skips the right-angle and angled joins;
+ * `turns: false` skips the joins that would turn the cabinet to square it up.
  */
 export function snapCabinetToNeighbors(
   cabinet: DroppedCabinet,
   cabinets: CabinetSketchCabinet[],
   scalePixelsPerFoot: number,
-  { sameFacingOnly = false }: { sameFacingOnly?: boolean } = {}
+  { sameFacingOnly = false, turns = true }: { sameFacingOnly?: boolean; turns?: boolean } = {}
 ): CabinetPose | null {
   const gapTol = inToPx(NEIGHBOR_SNAP_GAP_IN, scalePixelsPerFoot);
   const backTol = inToPx(NEIGHBOR_SNAP_BACK_IN, scalePixelsPerFoot);
@@ -694,6 +703,7 @@ export function snapCabinetToNeighbors(
       continue;
     }
     if (sameFacingOnly && turn % 2 === 1) continue;
+    if (!turns && angleDiffDeg(rotation, cabinet.rotation) > ANGLE_TOLERANCE_DEG) continue;
     const same = sharesHeight(cabinet, n);
     if (!same && turn !== 0) continue;
 
@@ -740,6 +750,33 @@ export function snapCabinetToNeighbors(
     }
   }
   return best && { x: best.x, y: best.y, rotation: best.rotation };
+}
+
+/**
+ * Where several cabinets dragged as one piece (a selection, or an island)
+ * land: moved, never turned, so the member nearest a cabinet outside the
+ * piece lines up with it as a lone cabinet would (see
+ * snapCabinetToNeighbors). Returns the extra move, or `null` when no member
+ * is close to anything outside. Without it a run moved as a whole lands
+ * wherever it is let go, a fraction of an inch off the run it meets.
+ */
+export function snapGroupToNeighbors(
+  members: DroppedCabinet[],
+  cabinets: CabinetSketchCabinet[],
+  scalePixelsPerFoot: number
+): Pt | null {
+  const inGroup = new Set(members.map((m) => m.id));
+  const outside = cabinets.filter((c) => !inGroup.has(c.id));
+  let best: { shift: Pt; d: number } | null = null;
+  for (const m of members) {
+    const pose = snapCabinetToNeighbors(m, outside, scalePixelsPerFoot, { turns: false });
+    if (!pose) continue;
+    // The member's middle moves; the piece keeps its own angle.
+    const shift = sub(centerOf({ ...m, ...pose }), centerOf(m));
+    const d = Math.hypot(shift.x, shift.y);
+    if (!best || d < best.d) best = { shift, d };
+  }
+  return best && best.shift;
 }
 
 /**
@@ -804,32 +841,39 @@ export function pointOnCabinet(c: Pick<CabinetSketchCabinet, 'x' | 'y' | 'rotati
   return add({ x: c.x, y: c.y }, sub(scale(ux, x), scale(back, y)));
 }
 
-/** Two island cabinets joined end to end at an angle: which ends meet, and which side the wedge between them opens on. */
-interface IslandJoint {
+/** Two cabinets joined end to end at an angle: which ends meet (local x, pixels), and which side the wedge between them opens on. */
+export interface AngledJoint {
   a: CabinetSketchCabinet;
   b: CabinetSketchCabinet;
   aEnd: number;
   bEnd: number;
   /** The wedge opens at the backs (the fronts meet at the inside corner of the turn). */
   opensBack: boolean;
+  /** How far the run turns there, degrees (0–180). */
+  turn: number;
 }
 
-function islandJoints(island: CabinetSketchCabinet[], scalePixelsPerFoot: number): IslandJoint[] {
+/** The angled joints among these cabinets (see angledJoinShifts): an island's, or a perimeter run's along walls that aren't square. */
+export function angledJointsAmong(cabinets: CabinetSketchCabinet[], scalePixelsPerFoot: number): AngledJoint[] {
   const tol = inToPx(1, scalePixelsPerFoot);
-  const joints: IslandJoint[] = [];
-  for (let i = 0; i < island.length; i++) {
-    for (let j = i + 1; j < island.length; j++) {
-      const [a, b] = [island[i], island[j]];
+  const joints: AngledJoint[] = [];
+  for (let i = 0; i < cabinets.length; i++) {
+    for (let j = i + 1; j < cabinets.length; j++) {
+      const [a, b] = [cabinets[i], cabinets[j]];
       const quarter = Math.round((b.rotation - a.rotation) / 90) * 90;
       if (angleDiffDeg(b.rotation, a.rotation + quarter) <= NEIGHBOR_SNAP_ANGLE_DEG) continue;
       const phi = ((((b.rotation - a.rotation) % 360) + 540) % 360) - 180;
       const [pastRight, beforeLeft] = angledJoinShifts(b, a).map((s) => Math.hypot(s.x, s.y) <= tol);
-      if (pastRight) joints.push({ a, b, aEnd: a.width, bEnd: 0, opensBack: phi > 0 });
-      else if (beforeLeft) joints.push({ a, b, aEnd: 0, bEnd: b.width, opensBack: phi < 0 });
+      if (pastRight) joints.push({ a, b, aEnd: a.width, bEnd: 0, opensBack: phi > 0, turn: Math.abs(phi) });
+      else if (beforeLeft) joints.push({ a, b, aEnd: 0, bEnd: b.width, opensBack: phi < 0, turn: Math.abs(phi) });
     }
   }
   return joints;
 }
+
+/** Angled corners in the island top: its cabinets' angled joints, each one a cut templated on site. */
+export const islandTopAngledCorners = (cabinets: CabinetSketchCabinet[], scalePixelsPerFoot: number) =>
+  angledJointsAmong(islandFloor(cabinets), scalePixelsPerFoot).length;
 
 /**
  * The island's countertop in plan, as convex pieces whose union is the
@@ -859,7 +903,7 @@ export function islandTopPieces(
   // The wedge on the outside of each angled joint: from the inside corner
   // the two cabinets share, out to their outside corners (and past them by
   // the overhang on that side).
-  for (const { a, b, aEnd, bEnd, opensBack } of islandJoints(island, scalePixelsPerFoot)) {
+  for (const { a, b, aEnd, bEnd, opensBack } of angledJointsAmong(island, scalePixelsPerFoot)) {
     const outY = (c: CabinetSketchCabinet) => (opensBack ? -behind : c.height + edge);
     const hinge = pointOnCabinet(a, aEnd, opensBack ? a.height : 0);
     pieces.push([hinge, pointOnCabinet(a, aEnd, outY(a)), pointOnCabinet(b, bEnd, outY(b))]);
@@ -877,7 +921,7 @@ export function islandJointFillers(
   cabinets: CabinetSketchCabinet[],
   scalePixelsPerFoot: number
 ): { wedge: Pt[]; atFront: boolean; a: CabinetSketchCabinet; b: CabinetSketchCabinet }[] {
-  return islandJoints(islandFloor(cabinets), scalePixelsPerFoot).map(({ a, b, aEnd, bEnd, opensBack }) => {
+  return angledJointsAmong(islandFloor(cabinets), scalePixelsPerFoot).map(({ a, b, aEnd, bEnd, opensBack }) => {
     const outY = (c: CabinetSketchCabinet) => (opensBack ? 0 : c.height);
     const hinge = pointOnCabinet(a, aEnd, opensBack ? a.height : 0);
     return { wedge: [hinge, pointOnCabinet(a, aEnd, outY(a)), pointOnCabinet(b, bEnd, outY(b))], atFront: !opensBack, a, b };
@@ -1011,11 +1055,11 @@ function inConvex(p: Pt, poly: Pt[]): boolean {
 }
 
 /**
- * Area of the island top (the union of islandTopPieces), square feet to a
- * tenth. Sampled on a half-inch grid, which is well inside a fabricator's
+ * Area of a countertop drawn as convex pieces (the union of islandTopPieces,
+ * or of a perimeter top's pieces), square feet to a tenth. Sampled on a half-inch grid, which is well inside a fabricator's
  * rounding.
  */
-export function islandTopAreaSf(pieces: Pt[][], scalePixelsPerFoot: number): number {
+export function topAreaSf(pieces: Pt[][], scalePixelsPerFoot: number): number {
   const pts = pieces.flat();
   if (pts.length === 0 || scalePixelsPerFoot <= 0) return 0;
   const step = inToPx(0.5, scalePixelsPerFoot);

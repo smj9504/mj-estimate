@@ -88,9 +88,11 @@ import {
   reconcileCabinets,
   snapCabinetToNeighbors,
   snapDroppedCabinet,
+  snapGroupToNeighbors,
   countAngledJoints,
   islandJointFillers,
-  islandTopAreaSf,
+  islandTopAngledCorners,
+  topAreaSf,
   islandTopPieces,
   layoutIslandSides,
   polygonUnion,
@@ -99,13 +101,14 @@ import {
   type SketchBoxSource,
 } from './cabinetSketchLayout';
 import {
-  SINK_SPECIALTIES,
+  sinkSpan,
   applianceNeighbors,
   applianceSpec,
   placeDroppedAppliance,
   reconcileAppliances,
 } from './sketchAppliances';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS, takeoffTrim, type TrimCounts } from './cabinetTrimTakeoff';
+import { perimeterTop } from './cabinetCountertop';
 import { applianceSolids, cabinetSolids, wallSolids } from './cabinet3dModel';
 import { backsplashLayout, faceKeeps, splashOnRun, splashPieces, type BacksplashSpec, type SplashFace, type SplashSpan } from './cabinetBacksplash';
 import { pxToIn } from './cabinetSketchLayout';
@@ -219,8 +222,12 @@ export interface CabinetSketchEditorProps {
    * new island cabinets go on its shorter side.
    */
   islandTwoSided?: boolean;
-  /** "Use in estimate" on the plan's island top — set the Edit tab's island countertop SF to it. */
-  onApplyIslandTopSf?: (sf: number) => void;
+  /** "Use in estimate" on the plan's island top — set the Edit tab's island countertop SF, and its angled corners, to it. */
+  onApplyIslandTopSf?: (sf: number, angledCorners: number) => void;
+  /** "Use in estimate" on the plan's perimeter countertop — set the Edit tab's countertop SF, and its angled corners, to it. */
+  onApplyCountertop?: (top: { sf: number; angledCorners: number }) => void;
+  /** "Use in estimate" on the plan's peninsula back — set the Edit tab's Peninsula Back Panel SF to it. */
+  onApplyPeninsulaBack?: (sf: number) => void;
   /** "Use in estimate" on the plan's trim count — set the Edit tab's Trim & Finished Panels to it. */
   onApplyTrim?: (counts: TrimCounts) => void;
   /** The Edit tab's Appliance Detach & Reset list (empty when that is off) — the appliances the sketch shows. */
@@ -287,6 +294,8 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   islandSeatingIn = 0,
   islandTwoSided = false,
   onApplyIslandTopSf,
+  onApplyCountertop,
+  onApplyPeninsulaBack,
   onApplyTrim,
   applianceList = NO_LIST,
   sinkBowls: scopeSinkBowls = 1,
@@ -842,10 +851,17 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     const pieces = islandTopPieces(cabinets, scalePixelsPerFoot, islandSeatingIn);
     return {
       outline: polygonUnion(pieces),
-      sf: islandTopAreaSf(pieces, scalePixelsPerFoot),
+      sf: topAreaSf(pieces, scalePixelsPerFoot),
+      angledCorners: islandTopAngledCorners(cabinets, scalePixelsPerFoot),
       fillers: islandJointFillers(cabinets, scalePixelsPerFoot).map((f) => f.wedge),
     };
   }, [cabinets, scalePixelsPerFoot, islandSeatingIn]);
+  // The perimeter countertop as the plan has it: cut to the runs, into the corners where they turn
+  // at an angle, past a peninsula's open back — its outline, area, angled corners and open backs.
+  const counterTop = useMemo(
+    () => perimeterTop(cabinets, appliances, walls, CABINET_PRESETS, scalePixelsPerFoot),
+    [cabinets, appliances, walls, scalePixelsPerFoot]
+  );
 
   // The right-click panel: the cabinet it edits, and where it opened in the plan's frame.
   const [editPanel, setEditPanel] = useState<{ id: string; left: number; top: number } | null>(null);
@@ -992,6 +1008,8 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   // Moving several at once. Dragging one of a selection — or any cabinet
   // of the island — carries the rest along live; on the drop they all
   // move by the same amount, and the walls joined to moved walls follow.
+  // Near a cabinet outside the piece, the piece lines up with it as it
+  // goes, as a lone cabinet does (moved, never turned).
   // ------------------------------------------------------------------
   const dragGroupRef = useRef<{ leadId: string; ids: string[]; start: Map<string, { x: number; y: number }> } | null>(null);
   const movable = useCallback(
@@ -1004,6 +1022,15 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     const want = new Set(ids);
     return stage ? stage.find('.sketch-item').filter((n) => want.has(n.id())) : [];
   }, []);
+  /** The extra move that lines up the piece `ids`, moved by (dx, dy), with what's around it; null when nothing is close. */
+  const groupSnap = useCallback(
+    (ids: string[], dx: number, dy: number) => {
+      const inGroup = new Set(ids);
+      const members = neighbors.filter((c) => inGroup.has(c.id)).map((c) => ({ ...c, x: c.x + dx, y: c.y + dy }));
+      return members.length > 0 ? snapGroupToNeighbors(members, neighbors, scalePixelsPerFoot) : null;
+    },
+    [neighbors, scalePixelsPerFoot]
+  );
 
   const handleStageDragStart = useCallback(
     (e: Konva.KonvaEventObject<DragEvent>) => {
@@ -1035,15 +1062,22 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       if (!group || e.target.id() !== group.leadId) return;
       const lead = group.start.get(group.leadId);
       if (!lead) return;
-      const dx = e.target.x() - lead.x;
-      const dy = e.target.y() - lead.y;
+      let dx = e.target.x() - lead.x;
+      let dy = e.target.y() - lead.y;
+      // Konva puts the lead back under the pointer before every move, so this doesn't fight the drag.
+      const snap = groupSnap(group.ids, dx, dy);
+      if (snap) {
+        dx += snap.x;
+        dy += snap.y;
+        e.target.position({ x: lead.x + dx, y: lead.y + dy });
+      }
       for (const n of sketchNodes(group.ids)) {
         if (n.id() === group.leadId) continue;
         const s = group.start.get(n.id());
         if (s) n.position({ x: s.x + dx, y: s.y + dy });
       }
     },
-    [sketchNodes]
+    [sketchNodes, groupSnap]
   );
 
   /** Ends a group drag led by `id`, moved by (dx, dy); false when `id` wasn't leading one. */
@@ -1052,6 +1086,12 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       const group = dragGroupRef.current;
       if (!group || group.leadId !== id) return false;
       dragGroupRef.current = null;
+      // Already lined up while dragging; this only settles what that left a hair off.
+      const snap = groupSnap(group.ids, dx, dy);
+      if (snap) {
+        dx += snap.x;
+        dy += snap.y;
+      }
       const ids = new Set(group.ids);
       // Walls are drawn at their points; the shift Konva gave their nodes comes off.
       for (const n of sketchNodes(group.ids)) {
@@ -1067,7 +1107,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       });
       return true;
     },
-    [walls, cabinets, appliances, scalePixelsPerFoot, sketchNodes, updateElements]
+    [walls, cabinets, appliances, scalePixelsPerFoot, sketchNodes, groupSnap, updateElements]
   );
 
   const handleCabinetDragEnd = useCallback(
@@ -1391,10 +1431,11 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
 
   // A sink on each sink base, sized from the cabinet.
   const sinks = cabinets.flatMap((c) => {
-    const specialty = CABINET_PRESETS[c.preset_code]?.specialty;
-    if (c.cab_type === 'wall' || !specialty || !SINK_SPECIALTIES.includes(specialty)) return [];
     const { width, depth } = cabinetSizeIn(c, CABINET_PRESETS, scalePixelsPerFoot);
-    return [{ cabinet: c, widthIn: width, depthIn: depth, apron: specialty === 'farmhouse_sink_base' }];
+    const span = sinkSpan(c, CABINET_PRESETS, width);
+    if (!span) return [];
+    const apron = CABINET_PRESETS[c.preset_code]?.specialty === 'farmhouse_sink_base';
+    return [{ cabinet: c, widthIn: width, depthIn: depth, apron, span }];
   });
   // Hung appliances draw over the uppers; the rest over the bases, under the uppers.
   const isHung = (a: CabinetSketchAppliance) => applianceSpec(a.type).mount === 'hung';
@@ -1444,6 +1485,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       has_glass_door: !!cabinet.has_glass_door,
       door_pattern: cabinet.door_pattern ?? null,
       range_panel_count: rowOf(cabinet)?.range_panel_count ?? null,
+      has_sink: !!cabinet.has_sink,
     };
   };
 
@@ -1459,7 +1501,8 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       box.height_inches === before.height_inches &&
       box.has_glass_door === before.has_glass_door &&
       box.door_pattern === before.door_pattern &&
-      box.range_panel_count === before.range_panel_count
+      box.range_panel_count === before.range_panel_count &&
+      !!box.has_sink === !!before.has_sink
     ) {
       return;
     }
@@ -1480,6 +1523,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       height: inToPx(depthIn, scalePixelsPerFoot),
       has_glass_door: box.has_glass_door ? true : undefined,
       door_pattern: box.door_pattern || undefined,
+      has_sink: box.has_sink ? true : undefined,
     });
     onCabinetEdited?.(key, box);
   };
@@ -1674,15 +1718,41 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     onDetailOpen?: (open: boolean) => void;
     use?: () => void;
   }[] = [
+    ...(counterTop.sf > 0
+      ? [{
+          key: 'counter',
+          label: 'Countertop',
+          value: `${counterTop.sf} SF${counterTop.angledCorners > 0 ? `, ${counterTop.angledCorners} angled` : ''}`,
+          tip: `The perimeter countertop as drawn (shaded under the bases): ${TOP_EDGE_OVERHANG_IN}" past the fronts, a free end and a peninsula's open back, over a dishwasher in the run, not over a range base.${
+            counterTop.angledCorners > 0
+              ? ` It turns at an angle in ${counterTop.angledCorners} ${counterTop.angledCorners === 1 ? 'place' : 'places'}, cut into the corner; the estimate adds 20% slab for an angled top and says so on the PDF.`
+              : ''
+          } Use in estimate sets the Countertop area${counterTop.angledCorners > 0 ? ' and its angled corners' : ''}.`,
+          use: onApplyCountertop
+            ? () => onApplyCountertop({ sf: counterTop.sf, angledCorners: counterTop.angledCorners })
+            : undefined,
+        }]
+      : []),
+    ...(counterTop.openBackLf > 0
+      ? [{
+          key: 'peninsula',
+          label: 'Peninsula back',
+          value: `${counterTop.openBackLf} LF`,
+          tip: `Bases with no wall or cabinet behind them: the top runs ${TOP_EDGE_OVERHANG_IN}" past their backs, and each back takes a finished panel — ${counterTop.openBackSf} SF at the boxes' height. Use in estimate sets the Peninsula Back Panel.`,
+          use: onApplyPeninsulaBack ? () => onApplyPeninsulaBack(counterTop.openBackSf) : undefined,
+        }]
+      : []),
     ...(islandTop.sf > 0
       ? [{
           key: 'island',
           label: 'Island top',
-          value: `${islandTop.sf} SF`,
+          value: `${islandTop.sf} SF${islandTop.angledCorners > 0 ? `, ${islandTop.angledCorners} angled` : ''}`,
           tip: `The island countertop as drawn (shaded under the island): ${TOP_EDGE_OVERHANG_IN}" past every front, end and back${
             islandSeatingIn > 0 ? `, ${islandSeatingIn}" behind the backs for seating` : ''
-          }, with the wedges of angled joints filled. The seating overhang is set with the island.`,
-          use: onApplyIslandTopSf ? () => onApplyIslandTopSf(islandTop.sf) : undefined,
+          }, with the wedges of angled joints filled. The seating overhang is set with the island.${
+            islandTop.angledCorners > 0 ? ' An angled top gets 20% more slab in the estimate, said on the PDF.' : ''
+          }`,
+          use: onApplyIslandTopSf ? () => onApplyIslandTopSf(islandTop.sf, islandTop.angledCorners) : undefined,
         }]
       : []),
     ...(cabinets.length > 0
@@ -2218,6 +2288,24 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                   <CabinetWallSnapMark x={wallSnapEnd.x} y={wallSnapEnd.y} />
                 )}
 
+                {/* The perimeter countertop, under the bases: its overhangs, the corners where a run turns at an angle, a peninsula's open back. */}
+                {counterTop.outline.length > 0 && (
+                  <Shape
+                    sceneFunc={(ctx, shape) => {
+                      ctx.beginPath();
+                      for (const loop of counterTop.outline) {
+                        loop.forEach((p, i) => (i === 0 ? ctx.moveTo(p.x, p.y) : ctx.lineTo(p.x, p.y)));
+                        ctx.closePath();
+                      }
+                      ctx.fillStrokeShape(shape);
+                    }}
+                    fill="#E4DED3"
+                    stroke="#A89F8F"
+                    strokeWidth={1}
+                    strokeScaleEnabled={false}
+                    listening={false}
+                  />
+                )}
                 {/* The island top, under its cabinets, as one outlined piece: shows the overhang and closes the wedges of angled joints. */}
                 {islandTop.outline.length > 0 && (
                   <Shape

@@ -27,7 +27,8 @@ import {
 } from './cabinetSketchLayout';
 import { drawingInput, planFrame, wallLengthPlace } from './kitchenDrawingModel';
 import type { KitchenDrawingInput, PlanFrame } from './kitchenDrawingModel';
-import { SINK_SPECIALTIES, applianceSpec } from './sketchAppliances';
+import { applianceSpec, sinkSpan } from './sketchAppliances';
+import { perimeterTop } from './cabinetCountertop';
 
 /** Picture sizes, px, for a letter page's 7.3" column: at these a 10-11px label prints near 7-8pt. */
 const PLAN_MAX_WIDTH = 720;
@@ -68,13 +69,18 @@ const PlanPicture = React.forwardRef<Konva.Stage, { input: KitchenDrawingInput; 
 ) {
   const { cabinets, walls, appliances, scalePixelsPerFoot: scale, sinkBowls } = input;
   const { zoom } = frame;
-  const outline = polygonUnion(islandTopPieces(cabinets, scale, input.islandSeatingIn));
+  // The countertops as the Sketch shades them: the perimeter's, cut to its runs and corners, and the island's.
+  const outline = [
+    ...perimeterTop(cabinets, appliances, walls, CABINET_PRESETS, scale).outline,
+    ...polygonUnion(islandTopPieces(cabinets, scale, input.islandSeatingIn)),
+  ];
   const fillers = islandJointFillers(cabinets, scale).map((f) => f.wedge);
   const sinks = cabinets.flatMap((c) => {
-    const specialty = CABINET_PRESETS[c.preset_code]?.specialty;
-    if (c.cab_type === 'wall' || !specialty || !SINK_SPECIALTIES.includes(specialty)) return [];
     const { width, depth } = cabinetSizeIn(c, CABINET_PRESETS, scale);
-    return [{ cabinet: c, widthIn: width, depthIn: depth, apron: specialty === 'farmhouse_sink_base' }];
+    const span = sinkSpan(c, CABINET_PRESETS, width);
+    if (!span) return [];
+    const apron = CABINET_PRESETS[c.preset_code]?.specialty === 'farmhouse_sink_base';
+    return [{ cabinet: c, widthIn: width, depthIn: depth, apron, span }];
   });
   const cabinetShape = (cabinet: KitchenDrawingInput['cabinets'][number]) => (
     <CabinetShapeRenderer

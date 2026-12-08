@@ -275,6 +275,7 @@ class CabinetEstimateService:
                     b, 'range_panel_count', None,
                 ),
                 door_pattern=getattr(b, 'door_pattern', None),
+                has_sink=bool(getattr(b, 'has_sink', False)),
                 qty=b.qty,
             )
             for b in estimate.boxes
@@ -372,6 +373,13 @@ class CabinetEstimateService:
                     estimate, 'island_countertop_sqft',
                     None,
                 ),
+                countertop_angled_corners=(
+                    getattr(estimate, 'countertop_angled_corners', 0) or 0
+                ),
+                island_countertop_angled_corners=(
+                    getattr(estimate, 'island_countertop_angled_corners', 0)
+                    or 0
+                ),
                 include_drywall_repair=(
                     getattr(estimate, 'include_drywall_repair', False)
                     or False
@@ -457,6 +465,9 @@ class CabinetEstimateService:
                 ) or 0,
                 island_back_panel_sqft=getattr(
                     estimate, 'island_back_panel_sqft', 0
+                ) or 0,
+                peninsula_back_panel_sqft=getattr(
+                    estimate, 'peninsula_back_panel_sqft', 0
                 ) or 0,
                 island_two_sided=bool(
                     getattr(estimate, 'island_two_sided', False)
@@ -608,6 +619,7 @@ class CabinetEstimateService:
                 "has_glass_door": box.has_glass_door or False,
                 "range_panel_count": box.range_panel_count,
                 "door_pattern": box.door_pattern,
+                "has_sink": bool(box.has_sink),
                 "qty": box.qty,
                 "display_order": i,
             })
@@ -859,7 +871,8 @@ class CabinetEstimateService:
                 box, 'location', 'perimeter',
             ) or 'perimeter'
             pattern = getattr(box, 'door_pattern', None)
-            key = f"{box.code}_{loc}_{pattern or ''}"
+            sink = bool(getattr(box, 'has_sink', False)) and box.specialty_type == "blind_corner"
+            key = f"{box.code}_{loc}_{pattern or ''}{'_sink' if sink else ''}"
             if key in box_groups:
                 box_groups[key]["qty"] += box.qty
             else:
@@ -881,6 +894,8 @@ class CabinetEstimateService:
                         " the 45° cut and the end)"
                     ),
                 }.get(box.specialty_type, "")
+                if sink:
+                    corner_label = " - Sink in the open part (false front, no drawer)"
                 pattern_label = (
                     f" - {DOOR_PATTERN_LABELS[pattern]} Doors"
                     if pattern in DOOR_PATTERN_LABELS else ""

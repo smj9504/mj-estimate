@@ -31,7 +31,8 @@ import {
 } from './cabinetSketchLayout';
 import type { PresetCatalog } from './cabinetSketchLayout';
 import { COUNTER_TOP_IN, REVEAL_IN, TOE_KICK_IN, facesFor, fridgeOpeningHeight, ovenOpening } from './cabinetFronts';
-import { SINK_SPECIALTIES, applianceSpec, middleOf, onFootprint, sinkLayout } from './sketchAppliances';
+import { applianceSpec, middleOf, onFootprint, sinkSpan, spanSinkLayout } from './sketchAppliances';
+import { perimeterTop } from './cabinetCountertop';
 import type { ApplianceSpec, LocalRect } from './sketchAppliances';
 import type { Face } from './cabinetFronts';
 
@@ -78,6 +79,8 @@ export interface CabinetSolid {
   fronts: FrontRun[];
   /** Countertop over a base, local inches, from the box top up to COUNTER_TOP_IN; null for none (an island's cabinets share islandTopSlabs). */
   counter: Pt2[] | null;
+  /** Its counter is part of the perimeter's top, drawn whole (perimeterTopSlabs), not laid on its own. */
+  sharedTop?: boolean;
   /** A range: an appliance standing in the run, not a cabinet box. */
   appliance: boolean;
   glass: boolean;
@@ -129,7 +132,7 @@ function cabinetSolid(
   const kind = cornerKind(specialty);
   const right = cabinet.corner_side === 'right';
   const leg = Math.min(cabinetDepthIn(cabinet.cab_type, specialty), w, d);
-  const faces = facesFor(cabinet.cab_type, specialty, w, height, cabinet.corner_side, cabinet.door_pattern);
+  const faces = facesFor(cabinet.cab_type, specialty, w, height, cabinet.corner_side, cabinet.door_pattern, !!cabinet.has_sink);
   const appliance = specialty === 'range_base_slide_in' || specialty === 'range_base_drop_in';
   const mirror = (pts: Pt2[]): Pt2[] => (right ? pts.map(([x, z]) => [w - x, z] as Pt2) : pts);
 
@@ -222,10 +225,10 @@ function cabinetSolid(
     appliance,
     glass: !!cabinet.has_glass_door,
     doorPattern: cabinet.door_pattern ?? null,
-    sink:
-      specialty && SINK_SPECIALTIES.includes(specialty) && cabinet.cab_type !== 'wall'
-        ? sinkLayout(w, d, sinkBowls, specialty === 'farmhouse_sink_base')
-        : null,
+    sink: (() => {
+      const span = sinkSpan(cabinet, presets, w);
+      return span ? spanSinkLayout(span, d, sinkBowls, specialty === 'farmhouse_sink_base') : null;
+    })(),
   };
 }
 
@@ -260,6 +263,8 @@ export interface ApplianceSolid {
   replacesHost: boolean;
   /** A counter runs over it, as over the bases beside it (a dishwasher). */
   counter: boolean;
+  /** That counter is part of the perimeter's top, drawn whole (perimeterTopSlabs). */
+  sharedTop?: boolean;
 }
 
 /** Tops of an OTR microwave and of a hood with no upper over them: 30" over the cooktop, and under a standard 18" upper. */
@@ -390,6 +395,47 @@ export function islandTopSlabs(solids: CabinetSolid[], scalePixelsPerFoot: numbe
   return loops
     .filter((l) => area2(l) > 0)
     .map((outline) => ({ outline, holes: holes.filter((h) => inPolygon(h[0], outline)), bottom }));
+}
+
+/**
+ * The perimeter countertop as the plan draws and measures it (perimeterTop),
+ * in one piece per run: past the free ends and a peninsula's open back, and
+ * on into the corner where a run turns at an angle. The bases and
+ * dishwashers under it come back marked sharedTop, so they lay no counters
+ * of their own; each still has `counter`, for the 4" backsplash on it.
+ */
+export function perimeterTopSlabs(
+  solids: CabinetSolid[],
+  applianceModels: ApplianceSolid[],
+  appliances: CabinetSketchAppliance[],
+  walls: CabinetSketchWall[],
+  presets: PresetCatalog,
+  scalePixelsPerFoot: number
+): { slabs: CounterSlab[]; solids: CabinetSolid[]; appliances: ApplianceSolid[] } {
+  const top = perimeterTop(solids.map((s) => s.cabinet), appliances, walls, presets, scalePixelsPerFoot);
+  const loops = top.outline.map((loop) => loop.map((p) => toPlanIn(p, scalePixelsPerFoot)));
+  const outer = loops.filter((l) => area2(l) > 0);
+  const holes = loops.filter((l) => area2(l) < 0);
+  // The piece over a point, or -1.
+  const pieceAt = (p: Pt2) => (holes.some((h) => inPolygon(p, h)) ? -1 : outer.findIndex((l) => inPolygon(p, l)));
+  // Each box with a counter is under the piece over the middle of its back, an inch in.
+  const solidPiece = solids.map((s) =>
+    s.counter ? pieceAt(toPlan(s, [Math.max(...s.outline.map(([x]) => x)) / 2, 1])) : -1
+  );
+  const appliancePiece = applianceModels.map((a) => (a.counter ? pieceAt(toPlan(a, [a.width / 2, a.back + 1])) : -1));
+  const slabs = outer.flatMap((outline, i) => {
+    const heights = [
+      ...solids.filter((_, j) => solidPiece[j] === i).map((s) => s.height),
+      ...applianceModels.filter((_, j) => appliancePiece[j] === i).map((a) => a.height),
+    ];
+    // It sits on the tallest of the boxes under it.
+    return heights.length ? [{ outline, holes: holes.filter((h) => inPolygon(h[0], outline)), bottom: Math.max(...heights) }] : [];
+  });
+  return {
+    slabs,
+    solids: solids.map((s, j) => (solidPiece[j] >= 0 ? { ...s, sharedTop: true } : s)),
+    appliances: applianceModels.map((a, j) => (appliancePiece[j] >= 0 ? { ...a, sharedTop: true } : a)),
+  };
 }
 
 /**

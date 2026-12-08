@@ -1301,6 +1301,12 @@ COUNTERTOP_ANGLED_CUT_EACH = {
     "Quartzite": 110,
     "Marble": 110,
 }
+# A top cut to walls that aren't square - any angled corner in it - is
+# templated on site, and its angled pieces nest badly on the slab: 20-35%
+# more slab (the research above). Billed as 20% more countertop SF, the low
+# end of that, on the top that has angled corners (the Sketch counts each
+# top's), and said so on the countertop line.
+COUNTERTOP_ANGLED_EXTRA_SLAB = 0.20
 
 # ── Island top overhang supports ──
 # A seating overhang past what the top carries on its own needs steel

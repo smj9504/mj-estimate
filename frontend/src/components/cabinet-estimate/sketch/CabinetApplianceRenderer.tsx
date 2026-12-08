@@ -9,7 +9,7 @@ import React, { useCallback, useEffect, useRef } from 'react';
 import { Circle, Group, Line, Rect, Text, Transformer } from 'react-konva';
 import type Konva from 'konva';
 import type { CabinetSketchAppliance, CabinetSketchCabinet } from '../../../types/cabinetSketch';
-import { applianceSpec, sinkLayout } from './sketchAppliances';
+import { applianceSpec, spanSinkLayout } from './sketchAppliances';
 import type { LocalRect } from './sketchAppliances';
 import { ANCHOR_SIZE, ROTATE_ANCHOR_OFFSET, ROTATION_SNAP_ANGLES } from './CabinetShapeRenderer';
 
@@ -240,11 +240,13 @@ interface SinkShapeProps {
   depthIn: number;
   bowls: 1 | 2;
   apron: boolean;
+  /** The stretch of the cabinet's width the sink is in, inches (sinkSpan): all of a sink base, a blind corner's open part. */
+  span?: [number, number];
 }
 
 /** The sink set in a sink base's counter: rim, bowls with their drains, and the faucet behind. */
-export const SinkShape: React.FC<SinkShapeProps> = ({ cabinet, widthIn, depthIn, bowls, apron }) => {
-  const layout = sinkLayout(widthIn, depthIn, bowls, apron);
+export const SinkShape: React.FC<SinkShapeProps> = ({ cabinet, widthIn, depthIn, bowls, apron, span }) => {
+  const layout = spanSinkLayout(span ?? [0, widthIn], depthIn, bowls, apron);
   // Local inches to the cabinet's pixels.
   const kx = cabinet.width / widthIn;
   const ky = cabinet.height / depthIn;

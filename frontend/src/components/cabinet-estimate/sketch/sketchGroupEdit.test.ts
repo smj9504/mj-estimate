@@ -73,7 +73,7 @@ describe('pickInBox', () => {
   ];
   const appliances: CabinetSketchAppliance[] = [
     { id: 'dw', type: 'dishwasher', x: 100, y: 0, width: 40, height: 40, rotation: 0 },
-    { id: 'range', type: 'range_gas', x: 0, y: 0, width: 50, height: 40, rotation: 0, host_id: 'a' },
+    { id: 'range', type: 'range_gas_slide', x: 0, y: 0, width: 50, height: 40, rotation: 0, host_id: 'a' },
   ];
   const walls = [wall('w1', -10, -5, 300, -5), wall('w2', 400, 0, 400, 300)];
 
