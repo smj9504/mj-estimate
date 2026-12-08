@@ -52,6 +52,7 @@ import KitchenGroupCompareDrawer from '../components/cabinet-estimate/KitchenGro
 import KitchenSelections from '../components/cabinet-estimate/KitchenSelections';
 import { boxKey } from '../components/cabinet-estimate/sketch/cabinetSketchLayout';
 import { SINK_SPECIALTIES } from '../components/cabinet-estimate/sketch/sketchAppliances';
+import { ovenDetachReset } from '../components/cabinet-estimate/ovenDetachReset';
 import type { BoxFields } from '../components/cabinet-estimate/cabinetBoxChoices';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS } from '../components/cabinet-estimate/sketch/cabinetTrimTakeoff';
 import type { CabinetBoxCreate, CabinetEstimate, CabinetEstimateUpdate } from '../types/cabinetEstimate';
@@ -606,6 +607,17 @@ const CabinetEstimateDetail: React.FC = () => {
     if (hasSink && !form.getFieldValue('include_plumbing')) {
       form.setFieldsValue({ include_plumbing: true });
     }
+  }, [perimeterBoxes, islandBoxes, form]);
+
+  // An oven cabinet's oven comes out and goes back in: Appliance Detach & Reset
+  // goes on and lists a wall oven for each, which the Sketch draws in its cabinet.
+  useEffect(() => {
+    const patch = ovenDetachReset(
+      [...perimeterBoxes, ...islandBoxes],
+      form.getFieldValue('include_appliance_rr'),
+      form.getFieldValue('appliance_list')
+    );
+    if (patch) form.setFieldsValue(patch);
   }, [perimeterBoxes, islandBoxes, form]);
 
   // ── Mutations ──
