@@ -68,7 +68,7 @@ import type { CameraPose } from './cabinet3dStage';
 import { RAY_SAMPLES, RAY_SHOW_SAMPLES, disposeRayTracer, hasWebGPU, loadRayTracer } from './rayTracer';
 import type { RayTracer } from './rayTracer';
 import type { ProductSurfaces } from './productLook';
-import { faceKeepsFromText, faceKeepsText } from './cabinetBacksplash';
+import { faceKeepsFromText, faceKeepsText, type HoodWall } from './cabinetBacksplash';
 import type { BacksplashSpec } from './cabinetBacksplash';
 
 const NO_APPLIANCES: CabinetSketchAppliance[] = [];
@@ -313,6 +313,7 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
   const splashTileIn = backsplash?.tileIn ?? null;
   const splashCounter = !!backsplash?.counter;
   const splashFaces = faceKeepsText(backsplash?.faces);
+  const splashHood = JSON.stringify(backsplash?.hoodWalls ?? []);
   const containerRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<Stage | null>(null);
   // Bumped when the renderer is (re)created, so the model is put into the new scene.
@@ -560,7 +561,12 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
       surfaces,
       crown: crownMolding,
       archedDoors,
-      backsplash: { tileIn: splashTileIn, counter: splashCounter, faces: faceKeepsFromText(splashFaces) },
+      backsplash: {
+        tileIn: splashTileIn,
+        counter: splashCounter,
+        faces: faceKeepsFromText(splashFaces),
+        hoodWalls: JSON.parse(splashHood) as HoodWall[],
+      },
     });
     stage.scene.add(stage.content);
     stage.traceStale = true;
@@ -583,7 +589,7 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
     } else {
       stage.render();
     }
-  }, [solids, sceneSolids, wallModels, extras, selectedIds, finish, surfaces, crownMolding, archedDoors, splashTileIn, splashCounter, splashFaces, frameView, stageVersion]);
+  }, [solids, sceneSolids, wallModels, extras, selectedIds, finish, surfaces, crownMolding, archedDoors, splashTileIn, splashCounter, splashFaces, splashHood, frameView, stageVersion]);
 
   // Ray tracing: loaded the first time the realistic look wants it, then
   // switched on and off with the look, the toggle and the view's showing.

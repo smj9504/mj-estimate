@@ -128,6 +128,10 @@ class CabinetEstimate(Base, BaseModel):
     include_backsplash = Column(Boolean, default=False)
     backsplash_type = Column(String(50), nullable=True)
     backsplash_sqft = Column(Float, nullable=True)
+    # The wall behind the range hood tiled on up in the backsplash's tile,
+    # from its top between the uppers either side: priced at its rate per SF.
+    include_hood_wall_tile = Column(Boolean, default=False)
+    hood_wall_tile_sqft = Column(Float, nullable=True)
     include_toe_kick = Column(Boolean, default=True)
     # Shoe molding along the toe kick at the floor; only some kitchens
     include_quarter_round = Column(Boolean, default=False)

@@ -36,8 +36,8 @@ import type { DoorDesign, Face } from './cabinetFronts';
 import { ConvexGeometry } from 'three/examples/jsm/geometries/ConvexGeometry.js';
 import { WALL_HEIGHT_IN, applianceExtent, inPolygon, modelBounds, toPlan } from './cabinet3dModel';
 import type { ApplianceSolid, CabinetSolid, CounterSlab, FillerSolid, FrontRun, Pt2, WallSolid } from './cabinet3dModel';
-import { COUNTER_SPLASH_IN, againstWall, applianceSplash, keptPart, splashSides } from './cabinetBacksplash';
-import type { BacksplashSpec, FaceKeep } from './cabinetBacksplash';
+import { COUNTER_SPLASH_IN, againstWall, applianceSplash, keptPart, splashPieces, splashSides, topSplashPieces } from './cabinetBacksplash';
+import type { BacksplashSpec, FaceKeep, HoodWall } from './cabinetBacksplash';
 import { finishMaterials } from './finishMaterials';
 import type { FinishMaterials } from './finishMaterials';
 import type { ProductSurfaces } from './productLook';
@@ -681,6 +681,8 @@ interface SplashPaint {
   outline: (mesh: THREE.Mesh, color: string) => THREE.Mesh;
   /** Faces without backsplash, or kept short of an end (BacksplashSpec.faces), in either look. */
   faces: ReadonlyMap<string, FaceKeep> | null;
+  /** The wall behind a hood, tiled from the backsplash's top up (BacksplashSpec.hoodWalls). */
+  hoodWalls: readonly HoodWall[];
 }
 
 /**
@@ -696,6 +698,7 @@ function splashPaint(paint: Paint, spec: BacksplashSpec | null): SplashPaint {
     counter: spec?.counter ? paint.mat('counter') : null,
     outline: paint.outline,
     faces: spec?.faces ?? null,
+    hoodWalls: spec?.hoodWalls ?? [],
   };
 }
 
@@ -1146,6 +1149,26 @@ export function buildCabinetScene(
   for (const slab of counters) {
     const holes = slabBowls.filter((hole) => inPolygon(hole[0], slab.outline));
     root.add(slabObject(holes.length ? { ...slab, holes: [...slab.holes, ...holes] } : slab, paint));
+  }
+  // The backsplash along a top where it carries on past the cabinets: into a corner the walls turn at an angle, up to a range.
+  if (splash.tile || splash.counter) {
+    const plan = (p: Pt2) => p;
+    const pieces = topSplashPieces(counters.map((c) => c.outline), splashPieces(solids, appliances, walls), walls);
+    for (const piece of pieces) {
+      const side = keptSide(piece.a, piece.b, piece.inside, plan, walls, splash);
+      const meshes = side ? splashMeshes(side[0], side[1], piece.inside, plan, 0, true, splash) : [];
+      if (meshes.length) root.add(...meshes);
+    }
+  }
+  // The wall behind a hood, in the backsplash's tile from its top on up.
+  if (splash.tile) {
+    for (const h of splash.hoodWalls) {
+      const panel = splashPanel(h.a, h.b, h.inside, (p: Pt2) => p, 0, splash.tile, {
+        from: h.bottomIn - COUNTER_TOP_IN,
+        height: h.topIn - h.bottomIn,
+      });
+      if (panel) root.add(splash.outline(panel, '#b5afa4'));
+    }
   }
   for (const filler of fillers) root.add(fillerObject(filler, paint));
   for (const a of appliances) {

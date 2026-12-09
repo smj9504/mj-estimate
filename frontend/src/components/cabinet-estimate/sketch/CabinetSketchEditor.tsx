@@ -111,8 +111,20 @@ import { settleBlindEnds, withPatches } from './blindCornerEnd';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS, takeoffTrim } from './cabinetTrimTakeoff';
 import { perimeterTop } from './cabinetCountertop';
 import { planTakeoffOf, type PlanTakeoff } from './cabinetPlanTakeoff';
-import { applianceSolids, cabinetSolids, wallSolids } from './cabinet3dModel';
-import { backsplashLayout, faceKeeps, splashOnRun, splashPieces, type BacksplashSpec, type SplashFace, type SplashSpan } from './cabinetBacksplash';
+import { applianceSolids, cabinetSolids, toPlanIn, wallSolids } from './cabinet3dModel';
+import {
+  backsplashLayout,
+  faceKeeps,
+  hoodWallSf,
+  hoodWalls,
+  splashOnRun,
+  splashPieces,
+  topSplashPieces,
+  type BacksplashSpec,
+  type HoodWall,
+  type SplashFace,
+  type SplashSpan,
+} from './cabinetBacksplash';
 import { pxToIn } from './cabinetSketchLayout';
 import { lazyWithRetry } from '../../../utils/lazyWithRetry';
 
@@ -137,6 +149,7 @@ const sectionOf = (cabinet: CabinetSketchCabinet): SectionType =>
   cabinet.cab_type === 'specialty' ? 'base' : cabinet.cab_type;
 const NO_APPLIANCES: CabinetSketchAppliance[] = [];
 const NO_LIST: { type: string; qty: number }[] = [];
+const NO_HOOD_WALLS: HoodWall[] = [];
 
 /**
  * View transform of the plan stage. Canvas coordinates are saved at the
@@ -246,14 +259,18 @@ export interface CabinetSketchEditorProps {
   crownMolding?: boolean;
   /** The Edit tab's door style is arched: every view draws the doors so. */
   archedDoors?: boolean;
-  /** The Edit tab's backsplashes (tile and its height, the 4" countertop one): the plan, Front and 3D views draw them. */
+  /**
+   * The Edit tab's backsplashes (tile and its height, the 4" countertop one,
+   * the wall behind the hood tiled on up): the plan, Front and 3D views draw them.
+   */
   backsplash?: BacksplashSpec | null;
   /**
    * "Use in estimate" on the plan's backsplash count: the tile's length and
-   * the 4" countertop backsplash's, LF — for the Edit tab's Backsplash area
-   * and Countertop Backsplash length.
+   * the 4" countertop backsplash's, LF, and the wall behind the hood, SF —
+   * for the Edit tab's Backsplash area, Countertop Backsplash length and
+   * hood wall area.
    */
-  onApplyBacksplash?: (lf: { tile: number; counter: number }) => void;
+  onApplyBacksplash?: (count: { tile: number; counter: number; hoodWallSf: number }) => void;
   /**
    * 'pane': the sketch sits beside the Edit form (the page's split view). It
    * fills the height it is given; the toolbar is compact (names in tooltips,
@@ -1385,16 +1402,34 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   const splashOff = state.overlayData.backsplash_off;
   const splashOn = state.overlayData.backsplash_on;
   const splashTrim = state.overlayData.backsplash_trim;
+  const splashModels = useMemo(
+    () => ({
+      wallModels: wallSolids(walls, scalePixelsPerFoot),
+      solids: cabinetSolids(cabinets, CABINET_PRESETS, scalePixelsPerFoot),
+      apps: applianceSolids(appliances, cabinets, CABINET_PRESETS, scalePixelsPerFoot),
+    }),
+    [cabinets, appliances, walls, scalePixelsPerFoot]
+  );
   const splashLayout = useMemo(() => {
-    const wallModels = wallSolids(walls, scalePixelsPerFoot);
-    const solids = cabinetSolids(cabinets, CABINET_PRESETS, scalePixelsPerFoot);
-    const apps = applianceSolids(appliances, cabinets, CABINET_PRESETS, scalePixelsPerFoot);
-    return backsplashLayout(splashPieces(solids, apps, wallModels), wallModels, {
+    const { wallModels, solids, apps } = splashModels;
+    const pieces = splashPieces(solids, apps, wallModels);
+    // On along the countertop where it carries on past the cabinets, into a corner or up to a range.
+    const topLoops = counterTop.outline.map((loop) => loop.map((p) => toPlanIn(p, scalePixelsPerFoot)));
+    return backsplashLayout([...pieces, ...topSplashPieces(topLoops, pieces, wallModels)], wallModels, {
       off: splashOff,
       on: splashOn,
       trim: splashTrim,
     });
-  }, [cabinets, appliances, walls, scalePixelsPerFoot, splashOff, splashOn, splashTrim]);
+  }, [splashModels, scalePixelsPerFoot, counterTop, splashOff, splashOn, splashTrim]);
+  // The wall behind each hood, from the backsplash's top up: measured always, drawn when the Edit tab tiles it.
+  const hoodWallList = useMemo(
+    () =>
+      hoodWalls(splashModels.solids, splashModels.apps, splashModels.wallModels, splashLayout, backsplash?.tileIn ?? 18),
+    [splashModels, splashLayout, backsplash?.tileIn]
+  );
+  const hoodWallTiled = !!backsplash?.hoodWall && backsplash?.tileIn != null;
+  const hoodWallsShown = hoodWallTiled ? hoodWallList : NO_HOOD_WALLS;
+  const hoodWallTotal = hoodWallSf(hoodWallList);
   const toggleSplashFace = (key: string, on: boolean) => {
     const off = (splashOff ?? []).filter((k) => k !== key);
     const onList = (splashOn ?? []).filter((k) => k !== key);
@@ -1411,15 +1446,20 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   };
   // The 3D view leaves the same faces bare and stops where they stop, in either look.
   const splashSpec = useMemo<BacksplashSpec>(
-    () => ({ tileIn: backsplash?.tileIn ?? null, counter: !!backsplash?.counter, faces: faceKeeps(splashLayout) }),
-    [backsplash?.tileIn, backsplash?.counter, splashLayout]
+    () => ({
+      tileIn: backsplash?.tileIn ?? null,
+      counter: !!backsplash?.counter,
+      faces: faceKeeps(splashLayout),
+      hoodWalls: hoodWallsShown,
+    }),
+    [backsplash?.tileIn, backsplash?.counter, splashLayout, hoodWallsShown]
   );
   // The face whose row is under the pointer in the count, picked out on the plan.
   const [splashHover, setSplashHover] = useState<string | null>(null);
   const splashByRun = useMemo(() => {
     const toIn = (px: number) => pxToIn(px, scalePixelsPerFoot);
-    return new Map(elevations.map((r) => [r.key, splashOnRun(r, splashLayout, toIn)]));
-  }, [elevations, splashLayout, scalePixelsPerFoot]);
+    return new Map(elevations.map((r) => [r.key, splashOnRun(r, splashLayout, toIn, hoodWallsShown)]));
+  }, [elevations, splashLayout, scalePixelsPerFoot, hoodWallsShown]);
   // Each wall face with backsplash, named for the run whose backs (or end) it is behind.
   const splashFaces = useMemo(() => {
     const runOf = new Map<string, string>();
@@ -1708,6 +1748,16 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       <div style={{ marginBottom: 4 }}>
         <strong>4&quot; countertop backsplash: {splashCounterLf} LF</strong>
       </div>
+      {hoodWallList.length > 0 && (
+        <div style={{ marginBottom: 4 }} data-testid="hood-wall-count">
+          <strong>Wall behind the hood: {hoodWallTotal} SF</strong>
+          {hoodWallList.length === 1 &&
+            ` (${Math.round(hoodWallList[0].widthIn * 10) / 10}" wide, ${Math.round(hoodWallList[0].bottomIn)}" to ${Math.round(
+              hoodWallList[0].topIn
+            )}" off the floor)`}
+          {hoodWallTiled ? ' — tiled' : ' — if tiled on up'}
+        </div>
+      )}
       {splashFaces.map((f) => (
         <div
           key={f.key}
@@ -1754,8 +1804,11 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
         wall is done too, and untick a face that has none. Stops short ends a face&apos;s backsplash that
         many inches in from its left or right end as you face the wall, say at a window. Shown on the plan
         in teal (tile) and gray (4&quot;) while this is open, what&apos;s left out dashed; the sketch keeps
-        it. Use in estimate sets the Backsplash area (this length × its height) and the 4&quot; Countertop
-        Backsplash length; tick them to price them.
+        it. The wall behind the hood is the same tile on up from the backsplash&apos;s top, between the
+        uppers (or a tall) either side of the hood and up to their tops; a side with none runs to the
+        backsplash&apos;s end, and with none either side it goes up to the ceiling. Use in estimate sets the
+        Backsplash area (this length × its height), the 4&quot; Countertop Backsplash length and the wall
+        behind the hood; tick them to price them.
       </div>
     </div>
   );
@@ -1819,7 +1872,9 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
           value: `${splashTileLf} LF`,
           detail: splashDetail,
           onDetailOpen: setSplashCountOpen,
-          use: onApplyBacksplash ? () => onApplyBacksplash({ tile: splashTileLf, counter: splashCounterLf }) : undefined,
+          use: onApplyBacksplash
+            ? () => onApplyBacksplash({ tile: splashTileLf, counter: splashCounterLf, hoodWallSf: hoodWallTotal })
+            : undefined,
         }]
       : []),
     ...(angledJoints > 0

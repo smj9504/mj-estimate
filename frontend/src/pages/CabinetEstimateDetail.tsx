@@ -297,9 +297,16 @@ const CabinetEstimateDetail: React.FC = () => {
   const backsplashHeightIn: number = Form.useWatch('backsplash_height_inches', { form, preserve: true }) || 18;
   const includeCountertop: boolean = Form.useWatch('include_countertop', { form, preserve: true }) ?? false;
   const includeCtBacksplash: boolean = Form.useWatch('include_countertop_backsplash', { form, preserve: true }) ?? false;
+  // And the wall behind the hood, tiled on up in the same tile.
+  const includeHoodWall: boolean = Form.useWatch('include_hood_wall_tile', { form, preserve: true }) ?? false;
+  const hoodWallSf: number | null | undefined = Form.useWatch('hood_wall_tile_sqft', { form, preserve: true });
   const sketchBacksplash = useMemo(
-    () => ({ tileIn: includeBacksplash ? backsplashHeightIn : null, counter: includeCountertop && includeCtBacksplash }),
-    [includeBacksplash, backsplashHeightIn, includeCountertop, includeCtBacksplash]
+    () => ({
+      tileIn: includeBacksplash ? backsplashHeightIn : null,
+      counter: includeCountertop && includeCtBacksplash,
+      hoodWall: includeBacksplash && includeHoodWall,
+    }),
+    [includeBacksplash, backsplashHeightIn, includeCountertop, includeCtBacksplash, includeHoodWall]
   );
   const sketchAppliances = useMemo(
     () => (includeApplianceRr ? applianceList ?? [] : []),
@@ -530,6 +537,8 @@ const CabinetEstimateDetail: React.FC = () => {
         include_backsplash: estimate.include_backsplash,
         backsplash_type: estimate.backsplash_type,
         backsplash_sqft: estimate.backsplash_sqft,
+        include_hood_wall_tile: estimate.include_hood_wall_tile ?? false,
+        hood_wall_tile_sqft: estimate.hood_wall_tile_sqft,
         backsplash_height_inches: 18,
         include_toe_kick: estimate.include_toe_kick ?? true,
         include_quarter_round: estimate.include_quarter_round ?? false,
@@ -1160,7 +1169,9 @@ const CabinetEstimateDetail: React.FC = () => {
       .filter(Boolean)
       .join(' · ') || 'Not included';
   const backsplashSummary = includeBacksplash
-    ? [backsplashType, backsplashSf ? `${backsplashSf} SF` : null].filter(Boolean).join(' · ') || 'Included'
+    ? [backsplashType, backsplashSf ? `${backsplashSf} SF` : null, includeHoodWall ? `hood wall ${hoodWallSf || 0} SF` : null]
+        .filter(Boolean)
+        .join(' · ') || 'Included'
     : 'Not included';
 
   // Side by side the form is right there, so the sketch's messages don't send you to the Edit tab.
@@ -1204,15 +1215,18 @@ const CabinetEstimateDetail: React.FC = () => {
           );
         }}
         backsplash={sketchBacksplash}
-        onApplyBacksplash={({ tile, counter }) => {
+        onApplyBacksplash={({ tile, counter, hoodWallSf: hoodSf }) => {
           const sf = Math.round(((tile * backsplashHeightIn) / 12) * 10) / 10;
           form.setFieldsValue({ backsplash_sqft: sf, countertop_backsplash_lf: counter });
+          // The wall behind the hood only where the plan has one to measure.
+          if (hoodSf > 0) form.setFieldsValue({ hood_wall_tile_sqft: hoodSf });
           const unticked = [
             !includeBacksplash && 'Backsplash',
             !(includeCountertop && includeCtBacksplash) && '4" Countertop Backsplash',
+            hoodSf > 0 && !includeHoodWall && 'Tile the wall behind the hood',
           ].filter(Boolean);
           message.success(
-            `Backsplash ${sf} SF (${tile} LF × ${backsplashHeightIn}") and 4" Countertop Backsplash ${counter} LF set${onEditTab} — ${
+            `Backsplash ${sf} SF (${tile} LF × ${backsplashHeightIn}")${hoodSf > 0 ? `, the wall behind the hood ${hoodSf} SF` : ''} and 4" Countertop Backsplash ${counter} LF set${onEditTab} — ${
               unticked.length ? `tick ${unticked.join(' and ')} there, then ` : ''
             }Save or Save & Calculate to price them`,
             6
@@ -2819,6 +2833,31 @@ const CabinetEstimateDetail: React.FC = () => {
                               · measured along the walls: Sketch tab → Backsplash → Use in estimate
                             </Text>
                           </Space>
+                          <div style={{ marginTop: 10 }}>
+                            <Form.Item name="include_hood_wall_tile" valuePropName="checked" preserve style={{ marginBottom: 4 }}>
+                              <Checkbox>Tile the wall behind the hood</Checkbox>
+                            </Form.Item>
+                            <Form.Item noStyle shouldUpdate={(prev, cur) => prev.include_hood_wall_tile !== cur.include_hood_wall_tile}>
+                              {() =>
+                                getFieldValue('include_hood_wall_tile') ? (
+                                  <Row gutter={16}>
+                                    <Col xs={12} md={8}>
+                                      <Form.Item name="hood_wall_tile_sqft" label="Hood wall (SF)" preserve style={{ marginBottom: 4 }}>
+                                        <InputNumber min={0} max={200} step={0.5} style={{ width: '100%' }} addonAfter="SF" />
+                                      </Form.Item>
+                                    </Col>
+                                    <Col xs={24} md={16}>
+                                      <Text type="secondary" style={{ fontSize: 12, display: 'block', paddingTop: 4 }}>
+                                        The same tile on up from the backsplash&apos;s top, between the uppers either side of
+                                        the hood and up to their tops (the ceiling with none), priced at the backsplash&apos;s
+                                        rate. Measured on the Sketch: Backsplash → Use in estimate.
+                                      </Text>
+                                    </Col>
+                                  </Row>
+                                ) : null
+                              }
+                            </Form.Item>
+                          </div>
                         </div>
                       );
                     }}

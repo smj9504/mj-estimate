@@ -36,6 +36,8 @@ export interface KitchenDrawingInput {
   surfaces: ProductSurfaces;
   /** Which wall faces have backsplash and where it stops, as saved with the sketch. */
   backsplash?: SplashChoices;
+  /** The estimate tiles the wall behind the hood on up, in the backsplash's tile. */
+  hoodWall?: boolean;
 }
 
 export interface PlanFrame {
@@ -83,7 +85,8 @@ export function drawingInput(
     | 'appliance_list'
     | 'island_seating_overhang_in'
     | 'island_two_sided'
-  >,
+  > &
+    Partial<Pick<CabinetEstimate, 'include_backsplash' | 'include_hood_wall_tile'>>,
   presets: PresetCatalog
 ): KitchenDrawingInput {
   const overlay = sketch.overlay_data;
@@ -116,6 +119,7 @@ export function drawingInput(
     finish,
     surfaces: look.surfaces,
     backsplash: { off: overlay.backsplash_off, on: overlay.backsplash_on, trim: overlay.backsplash_trim },
+    hoodWall: !!(estimate.include_backsplash && estimate.include_hood_wall_tile),
   };
 }
 

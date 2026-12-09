@@ -17,7 +17,7 @@ import {
   modelBounds,
   wallSolids,
 } from './cabinet3dModel';
-import { backsplashLayout, faceKeeps, splashPieces } from './cabinetBacksplash';
+import { backsplashLayout, faceKeeps, hoodWalls, splashPieces, topSplashPieces } from './cabinetBacksplash';
 import { buildCabinetScene, cutAwayWalls, disposeScene } from './cabinet3dScene';
 import {
   addLights,
@@ -69,6 +69,15 @@ export async function renderKitchenViews(
     scale
   );
   const applianceModels = perimeter.appliances;
+  // The backsplash, on along the perimeter top where it carries on past the cabinets, and the
+  // wall behind the hood where the estimate tiles that too (the backsplash 18" high, as the Edit tab starts it).
+  const splashPieceList = splashPieces(solids, applianceModels, wallModels);
+  const splashLayout = backsplashLayout(
+    [...splashPieceList, ...topSplashPieces(perimeter.slabs.map((s) => s.outline), splashPieceList, wallModels)],
+    wallModels,
+    input.backsplash
+  );
+  const hoodWallList = input.hoodWall ? hoodWalls(solids, applianceModels, wallModels, splashLayout, 18) : [];
   const overall = modelBounds(solids, wallModels, applianceExtent(applianceModels));
   if (!overall) return [];
   const surfaces = realistic ? await surfacesWithSwatches(input.surfaces) : null;
@@ -104,7 +113,8 @@ export async function renderKitchenViews(
     backsplash: {
       tileIn: null,
       counter: false,
-      faces: faceKeeps(backsplashLayout(splashPieces(solids, applianceModels, wallModels), wallModels, input.backsplash)),
+      faces: faceKeeps(splashLayout),
+      hoodWalls: hoodWallList,
     },
   });
   scene.add(content);

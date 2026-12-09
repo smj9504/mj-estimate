@@ -73,8 +73,10 @@ def kitchen_summary(estimate: Dict[str, Any]) -> List[List[str]]:
         ]))])
     if estimate.get("include_backsplash") and estimate.get("backsplash_type"):
         sqft = estimate.get("backsplash_sqft")
+        hood = estimate.get("hood_wall_tile_sqft") if estimate.get("include_hood_wall_tile") else None
         rows.append(["Backsplash", ", ".join(filter(None, [
             estimate["backsplash_type"].replace("_", " ").capitalize(), sqft and _amount(sqft, "sq ft"),
+            hood and f"the wall behind the hood {_amount(hood, 'sq ft')}",
         ]))])
     chosen = (estimate.get("selections") or {}) if estimate.get("kind") == "option" else {}
     return [

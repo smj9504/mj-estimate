@@ -366,7 +366,8 @@ export function applianceExtent(appliances: ApplianceSolid[]): Pt2[] {
   );
 }
 
-const toPlanIn = (p: { x: number; y: number }, scalePixelsPerFoot: number): Pt2 => [
+/** A plan point (pixels) in plan inches, as the 3D model has it. */
+export const toPlanIn = (p: { x: number; y: number }, scalePixelsPerFoot: number): Pt2 => [
   pxToIn(p.x, scalePixelsPerFoot),
   pxToIn(p.y, scalePixelsPerFoot),
 ];

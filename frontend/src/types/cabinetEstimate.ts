@@ -139,6 +139,9 @@ export interface CabinetEstimate {
   include_backsplash: boolean;
   backsplash_type?: BacksplashType | null;
   backsplash_sqft?: number;
+  /** The wall behind the range hood tiled on up, in the backsplash's tile, and its area. */
+  include_hood_wall_tile?: boolean;
+  hood_wall_tile_sqft?: number | null;
   include_toe_kick: boolean;
   include_quarter_round?: boolean;
   include_countertop: boolean;
@@ -285,6 +288,8 @@ export interface CabinetEstimateCreate {
   include_backsplash?: boolean;
   backsplash_type?: BacksplashType | null;
   backsplash_sqft?: number;
+  include_hood_wall_tile?: boolean;
+  hood_wall_tile_sqft?: number | null;
   include_toe_kick?: boolean;
   include_quarter_round?: boolean;
   include_countertop?: boolean;
@@ -364,6 +369,8 @@ export interface CabinetEstimateUpdate {
   include_backsplash?: boolean;
   backsplash_type?: BacksplashType | null;
   backsplash_sqft?: number;
+  include_hood_wall_tile?: boolean;
+  hood_wall_tile_sqft?: number | null;
   include_toe_kick?: boolean;
   include_quarter_round?: boolean;
   include_countertop?: boolean;

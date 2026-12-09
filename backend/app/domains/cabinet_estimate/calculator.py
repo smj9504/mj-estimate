@@ -1095,6 +1095,8 @@ def calculate_estimate(
     include_backsplash: bool = False,
     backsplash_type: Optional[str] = None,
     backsplash_sqft: Optional[float] = None,
+    include_hood_wall_tile: bool = False,
+    hood_wall_tile_sqft: Optional[float] = None,
     include_toe_kick: bool = True,
     include_quarter_round: bool = False,
     include_countertop: bool = False,
@@ -1858,6 +1860,37 @@ def calculate_estimate(
     ))
 
     # ── 7. Backsplash ──
+    # The wall behind the range hood, where it is tiled on up: the same tile
+    # at the same rate, on a line of its own.
+    hood_sqft = (
+        round(hood_wall_tile_sqft, 2)
+        if include_backsplash and include_hood_wall_tile
+        and hood_wall_tile_sqft and hood_wall_tile_sqft > 0
+        else 0
+    )
+
+    def add_hood_wall(name: str, unit: float, material_share: float) -> None:
+        if not hood_sqft:
+            return
+        line_items.append(LineItem(
+            description=(
+                f"Backsplash - {name}, wall behind the range hood "
+                f"(supply + install)"
+            ),
+            quantity=hood_sqft,
+            unit="SF",
+            unit_price=unit,
+            total=round(hood_sqft * unit, 2),
+            material_share=material_share,
+            category="backsplash",
+            location="perimeter",
+            notes=(
+                "The backsplash's tile on up the wall behind the hood, "
+                "from the backsplash's top to the uppers' tops; at the "
+                "backsplash's rate"
+            ),
+        ))
+
     backsplash_product = products.get("backsplash")
     bs_product_sf = (
         sf_price(backsplash_product) if backsplash_product else None
@@ -1902,9 +1935,15 @@ def calculate_estimate(
                 f"{bs_info['label'].lower()}; grout, thinset, tape",
             ),
         ))
+        add_hood_wall(
+            product_name(backsplash_product), bs_combined_unit,
+            round(bs_material / bs_combined_unit, 4),
+        )
         product_lines.append(
             f"Backsplash: {product_name(backsplash_product)} "
-            f"({bs_sqft:g} SF)"
+            f"({bs_sqft:g} SF"
+            + (f", {hood_sqft:g} SF behind the hood" if hood_sqft else "")
+            + ")"
         )
     elif (
         include_backsplash
@@ -1947,6 +1986,7 @@ def calculate_estimate(
                     "(grout, thinset, tape, etc.)"
                 ),
             ))
+            add_hood_wall(bs_info["label"], bs_combined_unit, bs_material_share)
 
     # ── 8. Countertop (perimeter) ──
     # An option's chosen top: its own price per SF (with overage) as the
@@ -2473,6 +2513,7 @@ def calculate_estimate(
             demo_cuft += island_countertop_sqft * 0.15
         if include_backsplash and backsplash_sqft:
             demo_cuft += backsplash_sqft * 0.3
+        demo_cuft += hood_sqft * 0.3
         demo_cuyd = (demo_cuft * 1.3) / 27
 
         # Thresholds allow for the fact that a container's rated volume is
@@ -2733,7 +2774,9 @@ def calculate_estimate(
     if include_backsplash and backsplash_type:
         methodology_lines.append(
             f"Backsplash: {backsplash_type} "
-            f"({backsplash_sqft or 0} SF)"
+            f"({backsplash_sqft or 0} SF"
+            + (f", {hood_sqft:g} SF on the wall behind the hood" if hood_sqft else "")
+            + ")"
         )
     if adjustment_factor:
         methodology_lines.append(

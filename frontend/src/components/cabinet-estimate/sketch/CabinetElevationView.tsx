@@ -82,7 +82,8 @@ export interface CabinetElevationViewProps {
   /**
    * The Edit tab's backsplashes, and where they run behind this run
    * (splashOnRun in cabinetBacksplash.ts): the tile from the counter up its
-   * height, the 4" countertop one at its foot.
+   * height, the 4" countertop one at its foot, and the wall behind a hood
+   * where that is tiled on up.
    */
   backsplash?: BacksplashSpec | null;
   splash?: RunSplash | null;
@@ -365,7 +366,7 @@ const CabinetElevationView: React.FC<CabinetElevationViewProps> = ({
           />
         ))}
         {/* The backsplashes, under the uppers: the tile from the counter up, the 4" countertop one at its foot */}
-        {tileIn !== null && splash && splash.tile.length > 0 && (
+        {tileIn !== null && splash && (splash.tile.length > 0 || splash.hood.length > 0) && (
           <defs>
             <pattern id={tileId} patternUnits="userSpaceOnUse" x={x(0)} y={y(COUNTER_TOP_IN)} width={6 * ppi} height={6 * ppi}>
               <rect width={6 * ppi} height={6 * ppi} fill={TILE_FILL} />
@@ -385,6 +386,20 @@ const CabinetElevationView: React.FC<CabinetElevationViewProps> = ({
               y={y(COUNTER_TOP_IN + tileIn)}
               width={(r - l) * ppi}
               height={tileIn * ppi}
+              fill={`url(#${tileId})`}
+              stroke={TILE_STROKE}
+              strokeWidth={0.75}
+            />
+          ))}
+        {/* The wall behind the hood, tiled on up from the backsplash's top */}
+        {tileIn !== null &&
+          splash?.hood.map(({ span: [l, r], bottomIn, topIn }) => (
+            <rect
+              key={`hw-${l}`}
+              x={x(l)}
+              y={y(topIn)}
+              width={(r - l) * ppi}
+              height={(topIn - bottomIn) * ppi}
               fill={`url(#${tileId})`}
               stroke={TILE_STROKE}
               strokeWidth={0.75}

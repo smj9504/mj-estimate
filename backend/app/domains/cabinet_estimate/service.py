@@ -333,6 +333,12 @@ class CabinetEstimateService:
                 backsplash_sqft=getattr(
                     estimate, 'backsplash_sqft', None
                 ),
+                include_hood_wall_tile=bool(
+                    getattr(estimate, 'include_hood_wall_tile', False)
+                ),
+                hood_wall_tile_sqft=getattr(
+                    estimate, 'hood_wall_tile_sqft', None
+                ),
                 include_toe_kick=(
                     getattr(estimate, 'include_toe_kick', True)
                     if getattr(estimate, 'include_toe_kick', None)

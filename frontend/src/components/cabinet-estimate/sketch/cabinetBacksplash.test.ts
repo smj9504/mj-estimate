@@ -1,6 +1,16 @@
 import { describe, it, expect } from 'vitest';
-import { applianceSolids, cabinetSolids, wallSolids } from './cabinet3dModel';
-import { backsplashLayout, faceKeeps, splashFaceKey, splashOnRun, splashPieces, type SplashChoices } from './cabinetBacksplash';
+import { applianceSolids, cabinetSolids, perimeterTopSlabs, wallSolids } from './cabinet3dModel';
+import {
+  backsplashLayout,
+  faceKeeps,
+  hoodWallSf,
+  hoodWalls,
+  splashFaceKey,
+  splashOnRun,
+  splashPieces,
+  topSplashPieces,
+  type SplashChoices,
+} from './cabinetBacksplash';
 import { buildCabinetScene } from './cabinet3dScene';
 import { buildElevations, pxToIn, type PresetCatalog } from './cabinetSketchLayout';
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
@@ -11,6 +21,7 @@ const PRESETS: PresetCatalog = {
   B30: { width: 30, height: 34.5 },
   RB30S: { width: 30, height: 34.5, specialty: 'range_base_slide_in' },
   W3030: { width: 30, height: 30 },
+  W3015: { width: 30, height: 15 },
   T2484: { width: 24, height: 84 },
 };
 
@@ -163,7 +174,7 @@ describe('splashOnRun', () => {
     const island = [cab('i', 'B30', 40, 80, { location: 'island' })];
     const layout = layoutOf([...RUN, ...island], [BACK, SIDE]);
     const islandRun = buildElevations([...RUN, ...island], [BACK, SIDE], PRESETS, SCALE).find((r) => r.island)!;
-    expect(splashOnRun(islandRun, layout, (px) => pxToIn(px, SCALE))).toEqual({ tile: [], counter: [] });
+    expect(splashOnRun(islandRun, layout, (px) => pxToIn(px, SCALE))).toEqual({ tile: [], counter: [], hood: [] });
   });
 });
 
@@ -192,7 +203,7 @@ describe('a face with or without backsplash', () => {
     const layout = layoutOf(RUN, walls, [], { off: [BACK_KEY()], on: [sideKey()] });
     const [run] = buildElevations(RUN, walls, PRESETS, SCALE);
     const onRun = splashOnRun(run, layout, (px) => pxToIn(px, SCALE));
-    expect(onRun).toEqual({ tile: [], counter: [] });
+    expect(onRun).toEqual({ tile: [], counter: [], hood: [] });
     expect(layout.tileIn).toBeCloseTo(24, 6);
   });
 
@@ -284,5 +295,150 @@ describe('a face that stops short of an end', () => {
     // The end base's tile and 4" strip run 20" of its 30" back; cut past it, it has none.
     expect(count(widthsOfA({ trim: { [BACK_KEY()]: [10, 0] } }), 20) - count(widthsOfA({}), 20)).toBe(2);
     expect(widthsOfA({ trim: { [BACK_KEY()]: [30, 0] } }).length).toBe(widthsOfA({}).length - 2);
+  });
+});
+
+describe('along the countertop past the cabinets', () => {
+  // A B30 on the back wall (face y = 0), and one turned 45° into the room with
+  // the wall, its left front corner on the first's right front corner. Their
+  // backs leave a wedge against the walls that the countertop fills.
+  const S = Math.SQRT1_2;
+  const a = cab('a', 'B30', 0, 0);
+  const b = cab('b', 'B30', 30 + 24 * S, 24 - 24 * S, { rotation: 45 });
+  // Where the walls' faces meet.
+  const corner = { x: b.x - b.y, y: 0 };
+  /** A wall 4" thick whose face runs from (sx, sy) to (ex, ey), standing on its left as you go. */
+  const faceWall = (id: string, sx: number, sy: number, ex: number, ey: number) => {
+    const len = Math.hypot(ex - sx, ey - sy);
+    const [nx, ny] = [((ey - sy) / len) * 2, (-(ex - sx) / len) * 2];
+    return wall(id, sx + nx, sy + ny, ex + nx, ey + ny);
+  };
+  const walls = [faceWall('n', -40, 0, corner.x, corner.y), faceWall('ne', corner.x, corner.y, corner.x + 150, corner.y + 150)];
+  const cabinets = [a, b];
+
+  const model = () => {
+    const wallModels = wallSolids(walls, SCALE);
+    const solids = cabinetSolids(cabinets, PRESETS, SCALE);
+    const top = perimeterTopSlabs(solids, applianceSolids([], cabinets, PRESETS, SCALE), [], walls, PRESETS, SCALE);
+    const pieces = splashPieces(solids, [], wallModels);
+    return { wallModels, solids, top, pieces, extra: topSplashPieces(top.slabs.map((sl) => sl.outline), pieces, wallModels) };
+  };
+
+  it('carries the backsplash on into the corner and past the free ends, as one stretch on each wall', () => {
+    const { wallModels, pieces, extra } = model();
+    // Before: only the two backs, 30" each.
+    expect(backsplashLayout(pieces, wallModels).tileIn).toBeCloseTo(60, 6);
+    const layout = backsplashLayout([...pieces, ...extra], wallModels);
+    // Into the corner (the wedge's side on each wall) and 1.5" past each free end, where the top overhangs.
+    const wedge = corner.x - 30;
+    expect(layout.faces).toHaveLength(2);
+    for (const face of layout.faces) {
+      expect(face.tile).toHaveLength(1);
+      expect(face.counter).toHaveLength(1);
+      expect(face.tileIn).toBeCloseTo(30 + wedge + 1.5, 1);
+      expect(face.off).toBe(false);
+      expect(face.ownerIds).toHaveLength(1);
+    }
+    expect(layout.counterIn).toBeCloseTo(layout.tileIn, 6);
+  });
+
+  it('starts none where no backsplash is beside it, and none on a face with none', () => {
+    const { wallModels, top } = model();
+    // No pieces to carry on from: a top edge on a wall alone starts nothing.
+    expect(topSplashPieces(top.slabs.map((sl) => sl.outline), [], wallModels)).toEqual([]);
+    // Away from the walls (an island top), nothing either.
+    const island = cabinets.map((c) => ({ ...c, y: c.y + 200 }));
+    const solids = cabinetSolids(island, PRESETS, SCALE);
+    const islandTop = perimeterTopSlabs(solids, [], [], walls, PRESETS, SCALE);
+    expect(topSplashPieces(islandTop.slabs.map((sl) => sl.outline), model().pieces, wallModels)).toEqual([]);
+  });
+
+  it("is built in 3D along the top, beside the cabinets' own", () => {
+    const { wallModels, solids, top, extra } = model();
+    const count = (backsplash: { tileIn: number | null; counter: boolean }) =>
+      buildCabinetScene(top.solids, wallModels, new Set(), { counters: top.slabs, backsplash }).children.length;
+    // A tile panel and a 4" strip on each stretch along the top.
+    expect(extra).toHaveLength(4);
+    expect(count({ tileIn: 18, counter: true }) - count({ tileIn: null, counter: false })).toBe(2 * extra.length);
+    expect(solids).toHaveLength(2);
+  });
+});
+
+describe('the wall behind the hood, tiled on up', () => {
+  // RUN with the range base at 30-60" along the back wall; the backsplash 18" high, from 54" up.
+  const walls = [BACK, SIDE];
+  const wallsOf = (cabinets: CabinetSketchCabinet[], appliances: CabinetSketchAppliance[] = [], tileIn = 18) => {
+    const wallModels = wallSolids(walls, SCALE);
+    const solids = cabinetSolids(cabinets, PRESETS, SCALE);
+    const apps = applianceSolids(appliances, cabinets, PRESETS, SCALE);
+    const layout = backsplashLayout(splashPieces(solids, apps, wallModels), wallModels);
+    return hoodWalls(solids, apps, wallModels, layout, tileIn);
+  };
+  const along = (h: { a: number[]; b: number[] }) => [h.a[0], h.b[0]].sort((p, q) => p - q).map((v) => Math.round(v * 10) / 10);
+  const UPPERS = [cab('u1', 'W3030', 0, 0), cab('u2', 'W3030', 60, 0)];
+
+  it('runs between the uppers either side, from the backsplash up to their tops', () => {
+    const [h] = wallsOf([...RUN, ...UPPERS]);
+    expect(along(h)).toEqual([30, 60]);
+    expect(h).toMatchObject({ ownerId: 'r', bottomIn: 54, topIn: 84, widthIn: 30, sf: 6.3 });
+    // Laid on the wall's face, the room in front of it.
+    expect(h.a[1]).toBeCloseTo(0, 6);
+    expect(h.inside[1]).toBeGreaterThan(0);
+  });
+
+  it('is behind the hood drawn over the range, once', () => {
+    const hood = appliance('hood', 'hood_chimney', 30, 0, 30, { host_id: 'r', height: 20 });
+    const list = wallsOf([...RUN, ...UPPERS], [hood]);
+    expect(list).toHaveLength(1);
+    expect(list[0]).toMatchObject({ ownerId: 'hood', widthIn: 30, topIn: 84 });
+  });
+
+  it('runs out to the end of the backsplash on a side with no upper, and to the ceiling with none either side', () => {
+    const [oneSide] = wallsOf([...RUN, UPPERS[0]]);
+    expect(along(oneSide)).toEqual([30, 120]);
+    expect(oneSide).toMatchObject({ topIn: 84, sf: 18.8 });
+    const [bare] = wallsOf(RUN);
+    expect(along(bare)).toEqual([0, 120]);
+    expect(bare).toMatchObject({ bottomIn: 54, topIn: 96, sf: 35 });
+  });
+
+  it('stops under an upper over the hood, and at a tall beside it', () => {
+    // A 15" upper over the range, its top in line with the 30" ones: 69" to 84".
+    const [under] = wallsOf([...RUN, ...UPPERS, cab('u3', 'W3015', 30, 0)]);
+    expect(under).toMatchObject({ bottomIn: 54, topIn: 69, widthIn: 30, sf: 3.1 });
+    // A tall in place of the right-hand B30s: it bounds the tile, at its own top.
+    const tall = [cab('a', 'B30', 0, 0), cab('r', 'RB30S', 30, 0), cab('t', 'T2484', 60, 0)];
+    const [byTall] = wallsOf([...tall, UPPERS[0]]);
+    expect(along(byTall)).toEqual([30, 60]);
+    expect(byTall.topIn).toBe(84);
+  });
+
+  it('takes the backsplash height for its foot, and is none in the island or off the walls', () => {
+    expect(wallsOf([...RUN, ...UPPERS], [], 4)[0]).toMatchObject({ bottomIn: 40, topIn: 84 });
+    const island = [cab('ir', 'RB30S', 40, 80, { location: 'island' })];
+    expect(wallsOf(island)).toEqual([]);
+    expect(wallsOf([cab('r', 'RB30S', 30, 60)])).toEqual([]);
+    expect(hoodWallSf(wallsOf([...RUN, ...UPPERS]))).toBe(6.3);
+  });
+
+  it('is drawn in the Front view and built in 3D, only when the wall is tiled', () => {
+    const cabinets = [...RUN, ...UPPERS];
+    const list = wallsOf(cabinets);
+    const layout = layoutOf(cabinets, walls);
+    const run = buildElevations(cabinets, walls, PRESETS, SCALE).find((r) => r.items.some((i) => i.cabinet.id === 'r'))!;
+    const left = run.items.find((i) => i.cabinet.id === 'r')!.left_in;
+    const onRun = splashOnRun(run, layout, (px) => pxToIn(px, SCALE), list);
+    expect(onRun.hood).toHaveLength(1);
+    expect(onRun.hood[0].span[0]).toBeCloseTo(left, 6);
+    expect(onRun.hood[0].span[1]).toBeCloseTo(left + 30, 6);
+    expect(onRun.hood[0]).toMatchObject({ bottomIn: 54, topIn: 84 });
+
+    const solids = cabinetSolids(cabinets, PRESETS, SCALE);
+    const wallModels = wallSolids(walls, SCALE);
+    const count = (backsplash: { tileIn: number | null; counter: boolean; hoodWalls?: typeof list }) =>
+      buildCabinetScene(solids, wallModels, new Set(), { backsplash }).children.length;
+    expect(count({ tileIn: 18, counter: false, hoodWalls: list }) - count({ tileIn: 18, counter: false })).toBe(1);
+    // No tile, no tile up the wall.
+    expect(count({ tileIn: null, counter: false, hoodWalls: list })).toBe(count({ tileIn: null, counter: false }));
   });
 });
