@@ -1,9 +1,9 @@
 import { describe, it, expect } from 'vitest';
-import { dishwashersInRuns } from './cabinetCountertop';
+import { dishwashersInRuns, perimeterTop } from './cabinetCountertop';
 import { runAngledJoints, runJointFillers } from './cabinetRunJoints';
 import { countAngledJoints, pointOnCabinet, type PresetCatalog } from './cabinetSketchLayout';
 import type { CabinetLocation } from '../../../types/cabinetEstimate';
-import type { CabinetSketchAppliance, CabinetSketchCabinet } from '../../../types/cabinetSketch';
+import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
 
 const SCALE = 24; // px per foot: 1" = 2 px
 const px = (inches: number) => inches * 2;
@@ -99,5 +99,72 @@ describe('the runs\' angled joints', () => {
       expect(runAngledJoints(cabinets, [], PRESETS, SCALE)).toHaveLength(countAngledJoints(cabinets, SCALE));
       expect(runJointFillers(cabinets, [], PRESETS, SCALE)).toHaveLength(1);
     }
+  });
+});
+
+describe('the filler, shaped as the top turns', () => {
+  // A B30 with a B18 turned 45° toward its front at its right end, the two front corners meeting at (30", 24"):
+  // the wedge opens at the backs, as two cabinets along a wall that turns 45° leave it.
+  const r = Math.PI / 4;
+  const a = cab('a', 'B30', 0, 0, 'perimeter');
+  const b = { ...cab('b', 'B18', 0, 45, 'perimeter'), x: px(30 + 24 * Math.sin(r)), y: px(24 - 24 * Math.cos(r)) };
+  // The two backs, carried on past the joint, meet on the B30's back line, 24" x tan 22.5° past its end.
+  const mitre = { x: px(30 + 24 * Math.tan(Math.PI / 8)), y: 0 };
+  const wall = (id: string, from: { x: number; y: number }, to: { x: number; y: number }): CabinetSketchWall => ({
+    id,
+    start_x: from.x,
+    start_y: from.y,
+    end_x: to.x,
+    end_y: to.y,
+    thickness: px(4),
+    color: '#000',
+    length_ft: 0,
+  });
+  // Each wall's face on a cabinet's back: its middle line 2" behind.
+  const behindA = wall('wa', { x: px(-20), y: px(-2) }, { x: mitre.x, y: px(-2) });
+  const behindB = wall(
+    'wb',
+    pointOnCabinet(b, px(-10), px(-2)),
+    pointOnCabinet(b, px(40), px(-2))
+  );
+
+  it('runs out to where the backs meet, as the countertop does', () => {
+    const [filler, ...rest] = runJointFillers([a, b], [], PRESETS, SCALE);
+    expect(rest).toHaveLength(0);
+    expect(filler.atFront).toBe(false);
+    const [hinge, aBack, point, bBack] = filler.wedge;
+    expect(filler.wedge).toHaveLength(4);
+    expect(near(hinge, { x: px(30), y: px(24) })).toBe(true);
+    expect(near(aBack, { x: px(30), y: 0 })).toBe(true);
+    expect(near(point, mitre)).toBe(true);
+    expect(near(bBack, pointOnCabinet(b, 0, 0))).toBe(true);
+    // With no walls drawn the perimeter top runs into the same corner.
+    const top = perimeterTop([a, b], [], [], PRESETS, SCALE);
+    expect(top.outline.flat().some((p) => near(p, mitre))).toBe(true);
+  });
+
+  it('turns the door side the same way, and cuts straight across a turn too sharp for a point', () => {
+    // The dishwasher and the B18 turned toward the backs: the fronts meet 24" x tan 22.5° past the dishwasher.
+    const { cabinets, appliances } = layout('perimeter');
+    const [filler] = runJointFillers(cabinets, appliances, PRESETS, SCALE);
+    expect(filler.wedge).toHaveLength(4);
+    expect(near(filler.wedge[2], { x: px(54 + 24 * Math.tan(Math.PI / 8)), y: px(24) })).toBe(true);
+    // Turned 120°: the point would be a spike 48" out; straight across from front corner to front corner.
+    const sharp = [cab('a', 'B30', 0, 0, 'perimeter'), cab('s', 'B18', 30, -120, 'perimeter')];
+    const [cut] = runJointFillers(sharp, [], PRESETS, SCALE);
+    expect(cut.wedge).toHaveLength(3);
+  });
+
+  it('is left out where both backs stand on a wall, though the joint still counts', () => {
+    expect(runJointFillers([a, b], [], PRESETS, SCALE, [behindA, behindB])).toEqual([]);
+    expect(runAngledJoints([a, b], [], PRESETS, SCALE)).toHaveLength(1);
+    // A wall behind only one of them, or walls drawn elsewhere: the wedge shows, and is filled.
+    expect(runJointFillers([a, b], [], PRESETS, SCALE, [behindA])).toHaveLength(1);
+    const away = wall('far', { x: px(0), y: px(200) }, { x: px(100), y: px(200) });
+    expect(runJointFillers([a, b], [], PRESETS, SCALE, [away])).toHaveLength(1);
+    // A wedge on the door side is filled whatever stands behind.
+    const { cabinets, appliances } = layout('perimeter');
+    const backWall = wall('back', { x: px(-20), y: px(-2) }, { x: px(120), y: px(-2) });
+    expect(runJointFillers(cabinets, appliances, PRESETS, SCALE, [backWall])).toHaveLength(1);
   });
 });

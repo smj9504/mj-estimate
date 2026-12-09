@@ -211,9 +211,31 @@ describe('a dishwasher in the island', () => {
     const q = pointOnCabinet(end, 0, end.height);
     expect(shape.faces.some((f) => near(f.a, p) && near(f.b, q))).toBe(false);
     expect(shape.faces.some((f) => near(f.a, q) && near(f.b, p))).toBe(false);
+    // Nor on its two halves, out to the point the two fronts meet, as the top's front does there.
+    const mitre = { x: px(54 + 24 * Math.tan(Math.PI / 8)), y: px(24) };
+    expect(shape.faces.some((f) => near(f.a, mitre) || near(f.b, mitre))).toBe(false);
+    expect(shape.body[0].some((v) => near(v, mitre))).toBe(true);
     // The back runs straight from the B30 across the dishwasher to the hinge, then turns along the B18's back.
     const backs = shape.faces.filter((f) => f.kind === 'back');
     expect(backs.map((f) => Math.round(f.lengthIn))).toEqual(expect.arrayContaining([54, 18]));
+  });
+
+  it('a cabinet turned the other way leaves the wedge at the backs, and the back turns where the top does', () => {
+    // A B18 turned 45° toward the fronts at the dishwasher's right end, the two front corners meeting at (54", 24").
+    const r = Math.PI / 4;
+    const end: CabinetSketchCabinet = { ...base('e', 0, 0, 45, 18), x: px(54 + 24 * Math.sin(r)), y: px(24 - 24 * Math.cos(r)) };
+    const shape = islandShape([base('a', 0, 0), end], SCALE, design(), { appliances: [dw(30)] });
+    expect(shape.body).toHaveLength(1);
+    // The dishwasher's back and the B18's, carried on past their ends, meet 24" x tan 22.5° past the dishwasher.
+    const mitre = { x: px(54 + 24 * Math.tan(Math.PI / 8)), y: 0 };
+    expect(shape.body[0].some((v) => near(v, mitre))).toBe(true);
+    // The finished back: along the B30 and the dishwasher to that point, then along the B18 to its far corner.
+    const backs = shape.faces.filter((f) => f.kind === 'back');
+    expect(backs.some((f) => near(f.b, mitre) || near(f.a, mitre))).toBe(true);
+    const longest = Math.max(...backs.map((f) => f.lengthIn));
+    expect(longest).toBeCloseTo(54 + 24 * Math.tan(Math.PI / 8), 1);
+    const total = backs.reduce((sum, f) => sum + f.lengthIn, 0);
+    expect(total).toBeCloseTo(54 + 2 * 24 * Math.tan(Math.PI / 8) + 18, 1);
   });
 });
 

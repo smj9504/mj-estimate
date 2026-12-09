@@ -271,7 +271,7 @@ function bodyOf(cabinets: CabinetSketchCabinet[], scalePx: number, { walls = [],
     pointOnCabinet(c, c.width, c.height),
     pointOnCabinet(c, 0, c.height),
   ]);
-  const fillers = jointFillersAmong(boxes, scalePx);
+  const fillers = jointFillersAmong(boxes, scalePx, walls);
   const loops = polygonUnion([...rects, ...fillers.map((f) => f.wedge)]);
   return {
     island,
@@ -279,7 +279,8 @@ function bodyOf(cabinets: CabinetSketchCabinet[], scalePx: number, { walls = [],
     loops,
     fronts: [
       ...boxes.map((c) => [pointOnCabinet(c, 0, c.height), pointOnCabinet(c, c.width, c.height)] as [P, P]),
-      ...fillers.filter((f) => f.atFront).map((f) => [f.wedge[1], f.wedge[2]] as [P, P]),
+      // A door-side filler's outer sides: across from one front corner to the other, by way of the mitre if it has one.
+      ...fillers.filter((f) => f.atFront).flatMap((f) => f.wedge.slice(1, -1).map((p, i) => [p, f.wedge[i + 2]] as [P, P])),
     ],
     backs: boxes.map((c) => ({ cabinet: c, a: pointOnCabinet(c, 0, 0), b: pointOnCabinet(c, c.width, 0) })),
     walls: walls.map((w) => ({ a: { x: w.start_x, y: w.start_y }, b: { x: w.end_x, y: w.end_y }, half: (w.thickness || 0) / 2 })),

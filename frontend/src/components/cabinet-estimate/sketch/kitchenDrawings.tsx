@@ -78,7 +78,7 @@ const PlanPicture = React.forwardRef<Konva.Stage, { input: KitchenDrawingInput; 
   });
   // The countertops as the Sketch shades them: the perimeter's, cut to its runs and corners, and the island's.
   const outline = [...perimeterTop(cabinets, appliances, walls, CABINET_PRESETS, scale).outline, ...isle.top];
-  const fillers = runJointFillers(cabinets, appliances, CABINET_PRESETS, scale).map((f) => f.wedge);
+  const fillers = runJointFillers(cabinets, appliances, CABINET_PRESETS, scale, walls).map((f) => f.wedge);
   const sinks = cabinets.flatMap((c) => {
     const { width, depth } = cabinetSizeIn(c, CABINET_PRESETS, scale);
     const span = sinkSpan(c, CABINET_PRESETS, width);

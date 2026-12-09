@@ -362,7 +362,7 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
       sceneSolids: isle.solids,
       extras: {
         counters: [...perimeter.slabs, ...isle.slabs],
-        fillers: runFillerSolids(isle.solids, appliances, presets, scalePixelsPerFoot),
+        fillers: runFillerSolids(isle.solids, appliances, presets, scalePixelsPerFoot, walls),
         decor: isle.decor,
         appliances: isle.appliances,
       },

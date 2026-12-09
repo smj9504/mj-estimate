@@ -4,14 +4,17 @@
  * and a dishwasher standing in a run (dishwashersInRuns) joined at an angle
  * to the cabinet beside it. Each leaves a wedge between the two boxes —
  * on the door side when the run turns toward the backs, at the backs when
- * it turns the other way — taken up by an angled filler, and the top over
- * it takes an angled cut: what the Edit tab's Angled Joints bills. An
+ * it turns the other way — taken up by an angled filler shaped as the top
+ * over it turns (jointFillersAmong), and the top takes an angled cut: what
+ * the Edit tab's Angled Joints bills. A wedge at the backs with both backs
+ * on a drawn wall is left open (the wall corner's), though the joint still
+ * counts: the boxes are still set at the angle and the top still cut. An
  * island's joints and the perimeter's are the same.
  *
  * Pure, plan pixels, like cabinetSketchLayout.
  */
 
-import type { CabinetSketchAppliance, CabinetSketchCabinet } from '../../../types/cabinetSketch';
+import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
 import { dishwashersInRuns } from './cabinetCountertop';
 import { angledJointsAmong, jointFillersAmong, type AngledJoint, type JointFiller, type PresetCatalog } from './cabinetSketchLayout';
 
@@ -35,12 +38,13 @@ export function runAngledJoints(
   return angledJointsAmong(runBoxes(cabinets, appliances, presets, scalePx), scalePx);
 }
 
-/** The tapered filler in each of the runs' angled joints, the island's and the perimeter's. */
+/** The tapered filler in each of the runs' angled joints, the island's and the perimeter's: none where both backs are on a wall. */
 export function runJointFillers(
   cabinets: CabinetSketchCabinet[],
   appliances: CabinetSketchAppliance[],
   presets: PresetCatalog,
-  scalePx: number
+  scalePx: number,
+  walls: CabinetSketchWall[] = []
 ): JointFiller[] {
-  return jointFillersAmong(runBoxes(cabinets, appliances, presets, scalePx), scalePx);
+  return jointFillersAmong(runBoxes(cabinets, appliances, presets, scalePx), scalePx, walls);
 }

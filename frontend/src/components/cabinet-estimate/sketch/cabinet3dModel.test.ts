@@ -351,10 +351,12 @@ describe('island top and fillers', () => {
     const [filler, ...rest] = runFillerSolids(solids, [], PRESETS, SCALE);
     expect(rest).toHaveLength(0);
     expect(filler).toMatchObject({ height: 34.5, toeKick: 4 });
-    // Hinged at the backs' shared corner, out to the two front corners 24" away; the toe kick 3" short of them.
+    // Hinged at the backs' shared corner, out to the two front corners 24" away and on to the point their fronts
+    // meet, as the top's do (24" / cos 22.5° from the hinge); the toe kick 3" short of them, to its own point.
     const [hinge, ...outer] = filler.outline;
-    for (const [x, z] of outer) expect(Math.hypot(x - hinge[0], z - hinge[1])).toBeCloseTo(24);
-    for (const [x, z] of filler.toeOutline!.slice(1)) expect(Math.hypot(x - hinge[0], z - hinge[1])).toBeCloseTo(21);
+    const fromHinge = ([x, z]: [number, number]) => Math.hypot(x - hinge[0], z - hinge[1]);
+    expect(outer.map(fromHinge)).toEqual([24, 24 / Math.cos(Math.PI / 8), 24].map((d) => expect.closeTo(d, 2)));
+    expect(filler.toeOutline!.slice(1).map(fromHinge)).toEqual([21, 21 / Math.cos(Math.PI / 8), 21].map((d) => expect.closeTo(d, 2)));
     // The top covers the joint in one piece.
     expect(islandSlabs(solids)).toHaveLength(1);
   });
@@ -368,11 +370,13 @@ describe('island top and fillers', () => {
       expect(rest).toHaveLength(0);
       // On the door side, over a toe kick, up to the boxes' tops.
       expect(filler).toMatchObject({ height: 34.5, toeKick: 4 });
-      // Hinged at the backs' shared corner (the dishwasher's back right), out 24" to the two front corners.
+      // Hinged at the backs' shared corner (the dishwasher's back right), out 24" to the two front corners, by way of
+      // the point the fronts meet.
       const [hinge, ...outer] = filler.outline;
       expect(hinge[0]).toBeCloseTo((130 / SCALE) * 12);
       expect(hinge[1]).toBeCloseTo((40 / SCALE) * 12);
-      for (const [x, z] of outer) expect(Math.hypot(x - hinge[0], z - hinge[1])).toBeCloseTo(24);
+      const fromHinge = ([x, z]: [number, number]) => Math.hypot(x - hinge[0], z - hinge[1]);
+      expect(outer.map(fromHinge)).toEqual([24, 24 / Math.cos(Math.PI / 8), 24].map((d) => expect.closeTo(d, 2)));
     }
   });
 

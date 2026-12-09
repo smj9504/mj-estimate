@@ -829,6 +829,13 @@ export function countAngledJoints(cabinets: CabinetSketchCabinet[], scalePixelsP
 /** How far a countertop runs past the box at a front or an exposed end or back, inches. */
 export const TOP_EDGE_OVERHANG_IN = 1.5;
 
+/**
+ * The sharpest turn whose outside corner comes to a point (a mitre): past
+ * it the point would be a spike, so the corner is cut straight across
+ * instead. The countertop and the boxes' filler under it turn alike.
+ */
+export const MAX_MITRE_TURN_DEG = 100;
+
 const islandFloor = (cabinets: CabinetSketchCabinet[]) =>
   cabinets.filter((c) => c.location === 'island' && onFloor(c));
 
@@ -911,14 +918,19 @@ export function islandTopPieces(
 /**
  * The tapered filler in each angled island joint: the wedge between the
  * two boxes, from the inside corner they share out to the outside corners
- * of their joined ends (a's, then b's), so the island reads as one run.
- * `atFront` when it fills the door side (the backs meet), not the backs.
+ * of their joined ends and on to the point their outer sides meet, as the
+ * top's do (jointFillersAmong), so the island reads as one run. `atFront`
+ * when it fills the door side (the backs meet), not the backs.
  */
 export function islandJointFillers(cabinets: CabinetSketchCabinet[], scalePixelsPerFoot: number): JointFiller[] {
   return jointFillersAmong(islandFloor(cabinets), scalePixelsPerFoot);
 }
 
-/** The tapered filler of an angled joint: its wedge (the shared inside corner first), its side, and the two boxes. */
+/**
+ * The tapered filler of an angled joint: its wedge (the shared inside
+ * corner, a's outer corner, the mitre where there is one, b's outer
+ * corner), its side, and the two boxes.
+ */
 export interface JointFiller {
   wedge: Pt[];
   atFront: boolean;
@@ -926,12 +938,72 @@ export interface JointFiller {
   b: CabinetSketchCabinet;
 }
 
-/** The tapered filler in each angled joint among these boxes, as islandJointFillers has an island's. */
-export function jointFillersAmong(boxes: CabinetSketchCabinet[], scalePixelsPerFoot: number): JointFiller[] {
-  return angledJointsAmong(boxes, scalePixelsPerFoot).map(({ a, b, aEnd, bEnd, opensBack }) => {
+/** Where the line through p along u meets the line through q along v; null if they run side by side. */
+function lineMeet(p: Pt, u: Pt, q: Pt, v: Pt): Pt | null {
+  const den = cross(u, v);
+  if (Math.abs(den) < 1e-9) return null;
+  return add(p, scale(u, cross(sub(q, p), v) / den));
+}
+
+/**
+ * The point an angled joint's outside corner comes to: where the two
+ * boxes' outer sides (a's through aOut, b's through bOut), carried on past
+ * their joined ends, meet. Null where the turn is too sharp for a point
+ * (MAX_MITRE_TURN_DEG), or the sides meet on the hinge's side.
+ */
+export function jointMitre(
+  hinge: Pt,
+  a: Pick<CabinetSketchCabinet, 'rotation'>,
+  aOut: Pt,
+  b: Pick<CabinetSketchCabinet, 'rotation'>,
+  bOut: Pt,
+  turn: number
+): Pt | null {
+  if (turn > MAX_MITRE_TURN_DEG) return null;
+  const m = lineMeet(aOut, axes(a.rotation).ux, bOut, axes(b.rotation).ux);
+  if (!m) return null;
+  const chord = sub(bOut, aOut);
+  return Math.sign(cross(chord, sub(m, aOut))) === -Math.sign(cross(chord, sub(hinge, aOut))) ? m : null;
+}
+
+/** How near a drawn wall a box's back stands to be on it, inches: the countertop's own measure. */
+const BACK_ON_WALL_IN = 2;
+
+/** A box's back on a drawn wall: just behind the middle of its back is a wall. */
+function backOnWall(c: CabinetSketchCabinet, walls: CabinetSketchWall[], scalePixelsPerFoot: number): boolean {
+  const p = pointOnCabinet(c, c.width / 2, -inToPx(1, scalePixelsPerFoot));
+  const touch = inToPx(BACK_ON_WALL_IN, scalePixelsPerFoot);
+  return walls.some((w) => {
+    const start = { x: w.start_x, y: w.start_y };
+    const d = sub({ x: w.end_x, y: w.end_y }, start);
+    const len2 = dot(d, d);
+    if (len2 < 1) return false;
+    const t = Math.max(0, Math.min(1, dot(sub(p, start), d) / len2));
+    const q = add(start, scale(d, t));
+    return Math.hypot(p.x - q.x, p.y - q.y) <= Math.max(w.thickness || 0, 1) / 2 + touch;
+  });
+}
+
+/**
+ * The tapered filler in each angled joint among these boxes, as
+ * islandJointFillers has an island's, shaped as the countertop over it
+ * turns: out to the point the boxes' outer sides meet (jointMitre), or
+ * straight across where the turn is too sharp for one. A joint whose wedge
+ * opens at the backs, with both backs on a drawn wall, takes none: each box
+ * stands on its own wall, and the wedge behind them is the wall corner's.
+ */
+export function jointFillersAmong(
+  boxes: CabinetSketchCabinet[],
+  scalePixelsPerFoot: number,
+  walls: CabinetSketchWall[] = []
+): JointFiller[] {
+  return angledJointsAmong(boxes, scalePixelsPerFoot).flatMap(({ a, b, aEnd, bEnd, opensBack, turn }) => {
+    if (opensBack && backOnWall(a, walls, scalePixelsPerFoot) && backOnWall(b, walls, scalePixelsPerFoot)) return [];
     const outY = (c: CabinetSketchCabinet) => (opensBack ? 0 : c.height);
     const hinge = pointOnCabinet(a, aEnd, opensBack ? a.height : 0);
-    return { wedge: [hinge, pointOnCabinet(a, aEnd, outY(a)), pointOnCabinet(b, bEnd, outY(b))], atFront: !opensBack, a, b };
+    const [aOut, bOut] = [pointOnCabinet(a, aEnd, outY(a)), pointOnCabinet(b, bEnd, outY(b))];
+    const mitre = jointMitre(hinge, a, aOut, b, bOut, turn);
+    return [{ wedge: mitre ? [hinge, aOut, mitre, bOut] : [hinge, aOut, bOut], atFront: !opensBack, a, b }];
   });
 }
 

@@ -25,6 +25,7 @@
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
 import { COUNTER_TOP_IN } from './cabinetFronts';
 import {
+  MAX_MITRE_TURN_DEG,
   TOP_EDGE_OVERHANG_IN,
   angledJointsAmong,
   cabinetSizeIn,
@@ -57,8 +58,6 @@ interface Piece {
 const WALL_TOUCH_IN = 2;
 /** How far out from a side to look for what stands against it, inches. */
 const PROBE_IN = 1;
-/** A turn sharper than this gets a straight cut across the outside of its corner, not a point, degrees. */
-const MAX_MITRE_TURN_DEG = 100;
 /** Height of the finished panel on a peninsula's open back: the base box, floor to the top's underside, inches. */
 const BACK_PANEL_HEIGHT_IN = 34.5;
 

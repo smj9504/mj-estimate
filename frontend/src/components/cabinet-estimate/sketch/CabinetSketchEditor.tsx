@@ -934,13 +934,14 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     [selectedAngle, turnSelected]
   );
   // Floor cabinets (or a dishwasher in a run and the cabinet beside it) joined at an angle in the plan — what the
-  // Edit tab's Angled Joints should count — and the tapered filler that closes the wedge each leaves.
+  // Edit tab's Angled Joints should count — and the tapered filler that closes the wedge each leaves, shaped as the
+  // top turns there; none where the wedge is behind two boxes on their walls.
   const runJoints = useMemo(
     () => ({
       count: runAngledJoints(cabinets, appliances, CABINET_PRESETS, scalePixelsPerFoot).length,
-      fillers: runJointFillers(cabinets, appliances, CABINET_PRESETS, scalePixelsPerFoot).map((f) => f.wedge),
+      fillers: runJointFillers(cabinets, appliances, CABINET_PRESETS, scalePixelsPerFoot, walls).map((f) => f.wedge),
     }),
-    [cabinets, appliances, scalePixelsPerFoot]
+    [cabinets, appliances, walls, scalePixelsPerFoot]
   );
   const angledJoints = runJoints.count;
   // The fillers and finished panels the plan calls for — what the Edit tab's Trim & Finished Panels should hold.
@@ -2700,6 +2701,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                 {runJoints.fillers.map((wedge, i) => (
                   <Line
                     key={`filler-${i}`}
+                    name="joint-filler"
                     points={wedge.flatMap((p) => [p.x, p.y])}
                     closed
                     fill="#D2B48C"

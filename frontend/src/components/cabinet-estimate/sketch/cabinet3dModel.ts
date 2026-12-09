@@ -468,15 +468,17 @@ export function perimeterTopSlabs(
 
 /**
  * The tapered fillers of the runs' angled joints (runJointFillers: the
- * island's and the perimeter's, a dishwasher's among them), stood up: on
- * the door side, from a toe kick set back like the cabinets' to the lower
- * of the two box tops; at the backs, a panel from the floor.
+ * island's and the perimeter's, a dishwasher's among them, none where both
+ * backs are on a wall), stood up: on the door side, from a toe kick set
+ * back like the cabinets' to the lower of the two box tops; at the backs,
+ * a panel from the floor.
  */
 export function runFillerSolids(
   solids: CabinetSolid[],
   appliances: CabinetSketchAppliance[],
   presets: PresetCatalog,
-  scalePixelsPerFoot: number
+  scalePixelsPerFoot: number,
+  walls: CabinetSketchWall[] = []
 ): FillerSolid[] {
   const heightOf = new Map<string, number>([
     ...solids.map((s): [string, number] => [s.cabinet.id, s.height]),
@@ -486,20 +488,35 @@ export function runFillerSolids(
     solids.map((s) => s.cabinet),
     appliances,
     presets,
-    scalePixelsPerFoot
+    scalePixelsPerFoot,
+    walls
   ).map(({ wedge, atFront, a, b }) => {
     const [hinge, ...outer] = wedge.map((p) => toPlanIn(p, scalePixelsPerFoot));
     const outline = [hinge, ...outer];
     const height = Math.min(heightOf.get(a.id) ?? COUNTER_TOP_IN, heightOf.get(b.id) ?? COUNTER_TOP_IN);
     if (!atFront) return { outline, height, toeKick: 0, toeOutline: null };
-    // Each outer corner is on a cabinet's end, a box depth out from the hinge.
+    // The two outer corners are on the cabinets' ends, a box depth out from the hinge.
     const setBack = ([x, z]: Pt2): Pt2 => {
       const len = Math.hypot(x - hinge[0], z - hinge[1]);
       const k = len > 0 ? Math.max(len - TOE_SETBACK_IN, 0) / len : 0;
       return [hinge[0] + (x - hinge[0]) * k, hinge[1] + (z - hinge[1]) * k];
     };
-    return { outline, height, toeKick: TOE_KICK_IN, toeOutline: [hinge, ...outer.map(setBack)] };
+    const [aOut, bOut] = [outer[0], outer[outer.length - 1]];
+    const [aToe, bToe] = [setBack(aOut), setBack(bOut)];
+    // A mitred front: the toe kick's two faces, set back alike, meet on their own point.
+    const mitre = outer.length === 3 ? meetIn(aToe, sub2(outer[1], aOut), bToe, sub2(outer[1], bOut)) : null;
+    return { outline, height, toeKick: TOE_KICK_IN, toeOutline: [hinge, aToe, ...(mitre ? [mitre] : []), bToe] };
   });
+}
+
+const sub2 = (p: Pt2, q: Pt2): Pt2 => [p[0] - q[0], p[1] - q[1]];
+
+/** Where the line through p along u meets the line through q along v, inches; null if they run side by side. */
+function meetIn(p: Pt2, u: Pt2, q: Pt2, v: Pt2): Pt2 | null {
+  const den = u[0] * v[1] - u[1] * v[0];
+  if (Math.abs(den) < 1e-9) return null;
+  const t = ((q[0] - p[0]) * v[1] - (q[1] - p[1]) * v[0]) / den;
+  return [p[0] + u[0] * t, p[1] + u[1] * t];
 }
 
 export function wallSolids(walls: CabinetSketchWall[], scalePixelsPerFoot: number): WallSolid[] {

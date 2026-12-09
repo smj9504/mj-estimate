@@ -108,7 +108,7 @@ export async function renderKitchenViews(
 
   const content = buildCabinetScene(isle.solids, wallModels, NOTHING_SELECTED, {
     counters: [...perimeter.slabs, ...isle.slabs],
-    fillers: runFillerSolids(isle.solids, appliances, presets, scale),
+    fillers: runFillerSolids(isle.solids, appliances, presets, scale, walls),
     decor: isle.decor,
     appliances: applianceModels,
     finish: realistic ? input.finish : null,
