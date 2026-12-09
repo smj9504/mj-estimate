@@ -16,8 +16,8 @@
  */
 
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
-import { perimeterTop, type PlanAngledCorners } from './cabinetCountertop';
-import { countAngledJoints, islandTopAngledCorners, type PresetCatalog } from './cabinetSketchLayout';
+import { islandTop, perimeterTop, type PlanAngledCorners } from './cabinetCountertop';
+import { countAngledJoints, type PresetCatalog } from './cabinetSketchLayout';
 import { takeoffTrim, type TrimCounts } from './cabinetTrimTakeoff';
 
 export interface PlanTakeoff {
@@ -68,7 +68,7 @@ export function planTakeoff(
     cabinetCount: cabinets.length,
     wallCount: walls.length,
     perimeterCorners: top.angledCorners,
-    islandCorners: islandTopAngledCorners(cabinets, scalePx),
+    islandCorners: islandTop(cabinets, appliances, walls, presets, scalePx).angledCorners,
     angledJoints: countAngledJoints(cabinets, scalePx),
     trim: takeoffTrim(cabinets, appliances, walls, presets, scalePx).counts,
     peninsulaBackSf: top.openBackSf,

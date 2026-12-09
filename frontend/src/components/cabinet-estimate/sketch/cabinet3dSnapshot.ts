@@ -68,7 +68,8 @@ export async function renderKitchenViews(
     presets,
     scale
   );
-  const applianceModels = perimeter.appliances;
+  const island = islandTopSlabs(solids, perimeter.appliances, appliances, walls, presets, scale, input.islandSeatingIn);
+  const applianceModels = island.appliances;
   // The backsplash, on along the perimeter top where it carries on past the cabinets, and the
   // wall behind the hood where the estimate tiles that too (the backsplash 18" high, as the Edit tab starts it).
   const splashPieceList = splashPieces(solids, applianceModels, wallModels);
@@ -102,7 +103,7 @@ export async function renderKitchenViews(
   const { center, reach } = fitSunShadow(lights.sun, overall);
 
   const content = buildCabinetScene(perimeter.solids, wallModels, NOTHING_SELECTED, {
-    counters: [...perimeter.slabs, ...islandTopSlabs(solids, scale, input.islandSeatingIn)],
+    counters: [...perimeter.slabs, ...island.slabs],
     fillers: islandFillerSolids(solids, scale),
     appliances: applianceModels,
     finish: realistic ? input.finish : null,

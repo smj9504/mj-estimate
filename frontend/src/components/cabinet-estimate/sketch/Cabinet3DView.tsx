@@ -349,12 +349,13 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
       presets,
       scalePixelsPerFoot
     );
+    const island = islandTopSlabs(solids, perimeter.appliances, appliances, walls, presets, scalePixelsPerFoot, islandSeatingIn);
     return {
       sceneSolids: perimeter.solids,
       extras: {
-        counters: [...perimeter.slabs, ...islandTopSlabs(solids, scalePixelsPerFoot, islandSeatingIn)],
+        counters: [...perimeter.slabs, ...island.slabs],
         fillers: islandFillerSolids(solids, scalePixelsPerFoot),
-        appliances: perimeter.appliances,
+        appliances: island.appliances,
       },
     };
   }, [solids, scalePixelsPerFoot, islandSeatingIn, appliances, cabinets, presets, walls]);

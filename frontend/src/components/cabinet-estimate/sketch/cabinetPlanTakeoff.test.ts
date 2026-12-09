@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import { planTakeoff, planTakeoffFields } from './cabinetPlanTakeoff';
 import { perimeterTop } from './cabinetCountertop';
 import { countAngledJoints, type PresetCatalog } from './cabinetSketchLayout';
-import type { CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
+import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
 
 const SCALE = 20; // px per foot: 1" = 5/3 px
 const px = (inches: number) => (inches / 12) * SCALE;
@@ -55,6 +55,14 @@ describe('planTakeoff', () => {
     expect(t.angledJoints).toBe(countAngledJoints([a, b, ia, ib], SCALE));
     expect(t.angledJoints).toBeGreaterThan(0);
     expect(takeoff([a, cab('c', a.width, 0)])).toMatchObject({ corners: { perimeter: 0, island: 0 }, angledJoints: 0 });
+  });
+
+  it("counts the island top's angled corner across a dishwasher in the island", () => {
+    // An island base, a dishwasher, and a base turned 45° at the end: the joint is the dishwasher's and the turned base's.
+    const ia = cab('ia', 0, 300, 0, { location: 'island' });
+    const ib = cab('ib', px(54), 300, -45, { location: 'island' });
+    const dw: CabinetSketchAppliance = { id: 'dw', type: 'dishwasher', x: px(30), y: 300, width: px(24), height: px(24), rotation: 0, host_id: null };
+    expect(planTakeoff([ia, ib], [dw], [], PRESETS, SCALE)!.corners).toEqual({ perimeter: 0, island: 1 });
   });
 
   it('leaves the trim and the peninsula back to be typed in until walls are drawn', () => {

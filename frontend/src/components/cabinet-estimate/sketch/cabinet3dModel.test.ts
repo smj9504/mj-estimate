@@ -300,27 +300,41 @@ describe('island top and fillers', () => {
     ...over,
   });
   const span = (pts: [number, number][], i: 0 | 1) => Math.max(...pts.map((p) => p[i])) - Math.min(...pts.map((p) => p[i]));
+  const islandSlabs = (solids: ReturnType<typeof solidsOf>, seatingIn = 0) =>
+    islandTopSlabs(solids, [], [], [], PRESETS, SCALE, seatingIn).slabs;
 
   it('lays one top over the island, 1.5" past every edge, instead of a counter per cabinet', () => {
     const solids = solidsOf([isle('a'), isle('b', { x: 90 })]);
     expect(solids.every((s) => s.counter === null)).toBe(true);
-    const [top, ...rest] = islandTopSlabs(solids, SCALE);
+    const [top, ...rest] = islandSlabs(solids);
     expect(rest).toHaveLength(0);
     expect(top.outline).toHaveLength(4);
     expect(span(top.outline, 0)).toBeCloseTo(63);
     expect(span(top.outline, 1)).toBeCloseTo(27);
     expect(top).toMatchObject({ bottom: 34.5, holes: [] });
     // With a 12" seating overhang behind the backs.
-    expect(span(islandTopSlabs(solids, SCALE, 12)[0].outline, 1)).toBeCloseTo(37.5);
+    expect(span(islandSlabs(solids, 12)[0].outline, 1)).toBeCloseTo(37.5);
     // Perimeter cabinets keep their own counters and have no island top.
     const perimeter = solidsOf([isle('p', { location: 'perimeter' })]);
     expect(perimeter[0].counter).not.toBeNull();
-    expect(islandTopSlabs(perimeter, SCALE)).toEqual([]);
+    expect(islandSlabs(perimeter)).toEqual([]);
+  });
+
+  it('lays the top over a dishwasher in the island, which then lays none of its own', () => {
+    const cabinets = [isle('a'), isle('b', { x: 130 })];
+    const dw: CabinetSketchAppliance = { id: 'dw', type: 'dishwasher', x: 90, y: 40, width: 40, height: 40, rotation: 0, host_id: null };
+    const solids = solidsOf(cabinets);
+    const models = applianceSolids([dw], cabinets, PRESETS, SCALE);
+    expect(models[0].counter).toBe(true);
+    const { slabs, appliances } = islandTopSlabs(solids, models, [dw], [], PRESETS, SCALE);
+    expect(slabs).toHaveLength(1);
+    expect(span(slabs[0].outline, 0)).toBeCloseTo(87);
+    expect(appliances[0].sharedTop).toBe(true);
   });
 
   it('cuts a range in the island out of the top', () => {
     const solids = solidsOf([isle('a'), isle('range', { x: 90, preset_code: 'RB30S' }), isle('b', { x: 140 })]);
-    const [top] = islandTopSlabs(solids, SCALE);
+    const [top] = islandSlabs(solids);
     expect(top.holes).toHaveLength(1);
     expect(span(top.holes[0], 0)).toBeCloseTo(30);
     expect(span(top.holes[0], 1)).toBeCloseTo(24);
@@ -339,7 +353,7 @@ describe('island top and fillers', () => {
     for (const [x, z] of outer) expect(Math.hypot(x - hinge[0], z - hinge[1])).toBeCloseTo(24);
     for (const [x, z] of filler.toeOutline!.slice(1)) expect(Math.hypot(x - hinge[0], z - hinge[1])).toBeCloseTo(21);
     // The top covers the joint in one piece.
-    expect(islandTopSlabs(solids, SCALE)).toHaveLength(1);
+    expect(islandSlabs(solids)).toHaveLength(1);
   });
 });
 

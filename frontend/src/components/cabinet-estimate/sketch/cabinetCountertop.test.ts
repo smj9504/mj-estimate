@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { perimeterTop } from './cabinetCountertop';
+import { islandTop, perimeterTop } from './cabinetCountertop';
 import { islandTopAngledCorners, pointOnCabinet } from './cabinetSketchLayout';
 import type { PresetCatalog } from './cabinetSketchLayout';
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
@@ -7,6 +7,7 @@ import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } 
 const SCALE = 20; // px per foot: 1" = 5/3 px
 const px = (inches: number) => (inches / 12) * SCALE;
 const PRESETS: PresetCatalog = {
+  B18: { width: 18, height: 34.5 },
   B30: { width: 30, height: 34.5 },
   B36: { width: 36, height: 34.5 },
   BBC45: { width: 45, height: 34.5, specialty: 'blind_corner' },
@@ -176,5 +177,65 @@ describe('islandTopAngledCorners', () => {
     const b = cab('b', 'B30', a.width, 300, -45, { location: 'island' });
     expect(islandTopAngledCorners([a, b], SCALE)).toBe(1);
     expect(islandTopAngledCorners([{ ...a, location: 'perimeter' }, { ...b, location: 'perimeter' }], SCALE)).toBe(0);
+  });
+});
+
+describe('islandTop', () => {
+  const isle = (id: string, code: string, x: number, rotation = 0) => cab(id, code, x, 300, rotation, { location: 'island' });
+  const dw = (x: number): CabinetSketchAppliance => ({ id: 'dw', type: 'dishwasher', x, y: 300, width: px(24), height: px(24), rotation: 0, host_id: null });
+  const edge = px(1.5);
+
+  it('runs over a dishwasher in the island, past every free edge and by the seating overhang behind', () => {
+    const run = [isle('a', 'B30', 0), isle('b', 'B30', px(54))];
+    const t = islandTop(run, [dw(px(30))], [], PRESETS, SCALE);
+    expect(t.outline).toHaveLength(1);
+    expect(t.sf).toBeCloseTo((87 * 27) / 144, 1);
+    expect(islandTop(run, [dw(px(30))], [], PRESETS, SCALE, 12).sf).toBeCloseTo((87 * 37.5) / 144, 1);
+    // The perimeter top leaves the island alone.
+    expect(perimeterTop(run, [dw(px(30))], [], PRESETS, SCALE).sf).toBe(0);
+  });
+
+  it('stops at a wall against an end', () => {
+    const run = [isle('a', 'B30', 0), isle('b', 'B30', px(30))];
+    const t = islandTop(run, [], [wall('w', 0, 400, 0, 200)], PRESETS, SCALE);
+    expect(t.sf).toBeCloseTo((61.5 * 27) / 144, 1);
+  });
+
+  // A run off a wall at its left end: a B30, a dishwasher, and a B18 turned 45° toward the backs at its right end.
+  const a = isle('a', 'B30', 0);
+  const end = isle('e', 'B18', px(54), -45);
+  const leftWall = wall('w', 0, 400, 0, 200);
+
+  it('with no seating, is the top the same run had as a peninsula', () => {
+    const t = islandTop([a, end], [dw(px(30))], [leftWall], PRESETS, SCALE);
+    const peninsula = perimeterTop(
+      [a, end].map((c) => ({ ...c, location: 'perimeter' as const })),
+      [dw(px(30))],
+      [leftWall],
+      PRESETS,
+      SCALE
+    );
+    expect(t.angledCorners).toBe(1);
+    expect(t.sf).toBeCloseTo(peninsula.sf, 1);
+    expect(t.outline.flat()).toHaveLength(peninsula.outline.flat().length);
+  });
+
+  it('runs the seating edge straight on to an end piece turned toward it, not around it', () => {
+    const t = islandTop([a, end], [dw(px(30))], [leftWall], PRESETS, SCALE, 15);
+    const seatY = 300 - px(15);
+    expect(t.outline).toHaveLength(1);
+    // The back is one straight edge 15" behind the backs, from the wall to the B18's far end, 1.5" past it.
+    const back = t.outline[0].filter((p) => Math.abs(p.y - seatY) < 0.01);
+    expect(back).toHaveLength(2);
+    expect(Math.min(...t.outline[0].map((p) => p.y))).toBeCloseTo(seatY, 5);
+    const farEnd = pointOnCabinet(end, end.width + edge, 0);
+    // Where the far end's line (it runs toward the B18's doors, (1, 1)/√2) crosses the seating edge.
+    const t0 = (seatY - farEnd.y) / Math.SQRT1_2;
+    expect(near(t.outline, { x: farEnd.x + t0 * Math.SQRT1_2, y: seatY })).toBe(true);
+    // Under 15" the B18's corner, 1.5" past its back and end, stands out past the seating edge.
+    const at12 = islandTop([a, end], [dw(px(30))], [leftWall], PRESETS, SCALE, 12);
+    const corner = pointOnCabinet(end, end.width + edge, -edge);
+    expect(Math.min(...at12.outline[0].map((p) => p.y))).toBeCloseTo(corner.y, 5);
+    expect(corner.y).toBeLessThan(300 - px(12));
   });
 });

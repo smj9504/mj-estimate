@@ -22,13 +22,11 @@ import {
   cabinetSizeIn,
   cornerFootprint,
   islandJointFillers,
-  islandTopPieces,
-  polygonUnion,
 } from './cabinetSketchLayout';
 import { drawingInput, planFrame, wallLengthPlace } from './kitchenDrawingModel';
 import type { KitchenDrawingInput, PlanFrame } from './kitchenDrawingModel';
 import { applianceSpec, sinkSpan } from './sketchAppliances';
-import { perimeterTop } from './cabinetCountertop';
+import { islandTop, perimeterTop } from './cabinetCountertop';
 
 /** Picture sizes, px, for a letter page's 7.3" column: at these a 10-11px label prints near 7-8pt. */
 const PLAN_MAX_WIDTH = 720;
@@ -72,7 +70,7 @@ const PlanPicture = React.forwardRef<Konva.Stage, { input: KitchenDrawingInput; 
   // The countertops as the Sketch shades them: the perimeter's, cut to its runs and corners, and the island's.
   const outline = [
     ...perimeterTop(cabinets, appliances, walls, CABINET_PRESETS, scale).outline,
-    ...polygonUnion(islandTopPieces(cabinets, scale, input.islandSeatingIn)),
+    ...islandTop(cabinets, appliances, walls, CABINET_PRESETS, scale, input.islandSeatingIn).outline,
   ];
   const fillers = islandJointFillers(cabinets, scale).map((f) => f.wedge);
   const sinks = cabinets.flatMap((c) => {

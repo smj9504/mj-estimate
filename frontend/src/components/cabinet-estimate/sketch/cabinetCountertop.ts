@@ -202,6 +202,32 @@ export interface PerimeterTop {
 
 const NO_TOP: PerimeterTop = { pieces: [], outline: [], sf: 0, angledCorners: 0, openBacks: [], openBackLf: 0, openBackSf: 0 };
 
+/** The island countertop as the plan draws and measures it (see islandTop). */
+export interface IslandTop {
+  /** Convex pieces, plan pixels: their union is the top. */
+  pieces: Pt[][];
+  /** The top's outline: polygonUnion of the pieces. */
+  outline: Pt[][];
+  /** Its area, square feet to a tenth. */
+  sf: number;
+  /** Places the island turns at an angle: each a corner cut to that angle, templated on site. */
+  angledCorners: number;
+}
+
+/** The island's seating overhang choices: how far its top runs past its backs, inches (none: the edge overhang). */
+export const ISLAND_SEATING_OPTIONS = [
+  { label: 'None (1.5" edge)', value: 0 },
+  { label: '10"', value: 10 },
+  { label: '12" (counter stools)', value: 12 },
+  { label: '15" (bar height)', value: 15 },
+];
+
+/** Which cabinets a top lies over: the perimeter's, or the island's and how far its top runs past their backs for seating. */
+interface TopOf {
+  island: boolean;
+  seatingIn: number;
+}
+
 /** The perimeter countertop as drawn: see the top of this file. */
 export function perimeterTop(
   cabinets: CabinetSketchCabinet[],
@@ -210,14 +236,71 @@ export function perimeterTop(
   presets: PresetCatalog,
   scalePx: number
 ): PerimeterTop {
+  return countertop(cabinets, appliances, walls, presets, scalePx, { island: false, seatingIn: 0 });
+}
+
+/**
+ * The island countertop as drawn, laid like the perimeter's: over the
+ * island's bases (a range base too, as the island top always was) and a
+ * dishwasher standing between them, on into the corner where the island
+ * turns at an angle, and stopping at a wall or a cabinet against an end.
+ * Its backs are open: the top runs past them by the seating overhang, or
+ * by the edge overhang with none. Where the island's end piece turns at an
+ * angle toward the seating side (the backs meet inside the turn), the
+ * seating edge doesn't turn with it: it runs on straight until it meets
+ * that piece's far end, so the back stays one straight edge.
+ */
+export function islandTop(
+  cabinets: CabinetSketchCabinet[],
+  appliances: CabinetSketchAppliance[],
+  walls: CabinetSketchWall[],
+  presets: PresetCatalog,
+  scalePx: number,
+  seatingIn = 0
+): IslandTop {
+  const { pieces, outline, sf, angledCorners } = countertop(cabinets, appliances, walls, presets, scalePx, {
+    island: true,
+    seatingIn,
+  });
+  return { pieces, outline, sf, angledCorners };
+}
+
+/** A convex polygon less what lies past the line through `p` (`n` pointing away from what is kept). */
+function clipPast(poly: Pt[], p: Pt, n: Pt): Pt[] {
+  const past = (q: Pt) => (q.x - p.x) * n.x + (q.y - p.y) * n.y;
+  const out: Pt[] = [];
+  poly.forEach((a, i) => {
+    const b = poly[(i + 1) % poly.length];
+    const [sa, sb] = [past(a), past(b)];
+    if (sa <= 1e-9) out.push(a);
+    if ((sa <= 1e-9) !== (sb <= 1e-9)) {
+      const t = sa / (sa - sb);
+      out.push({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
+    }
+  });
+  return out;
+}
+
+const PLAIN_BOX: Side[] = ['back', 'end', 'front', 'end'];
+
+function countertop(
+  cabinets: CabinetSketchCabinet[],
+  appliances: CabinetSketchAppliance[],
+  walls: CabinetSketchWall[],
+  presets: PresetCatalog,
+  scalePx: number,
+  { island, seatingIn }: TopOf
+): PerimeterTop {
   if (scalePx <= 0) return NO_TOP;
   const edge = inToPx(TOP_EDGE_OVERHANG_IN, scalePx);
+  // How far the island's top runs past an open back.
+  const seat = Math.max(edge, inToPx(seatingIn, scalePx));
   const probe = inToPx(PROBE_IN, scalePx);
   const touch = inToPx(WALL_TOUCH_IN, scalePx);
   const toPlan = (pose: Pose, [x, y]: Local) => pointOnCabinet(pose, x, y);
 
   // What stands on the floor, for what a side is up against: every floor
-  // cabinet (an island's too) and every appliance standing on its own.
+  // cabinet (the island's and the perimeter's) and every appliance standing on its own.
   const floorCabinets = cabinets.filter((c) => c.cab_type !== 'wall');
   const freeOnFloor = appliances.filter((a) => !a.host_id && applianceSpec(a.type).mount === 'floor');
   const blockers = [
@@ -227,9 +310,10 @@ export function perimeterTop(
   const blockedBy = (p: Pt, self: string, ids?: Set<string>) =>
     blockers.some((b) => b.id !== self && (!ids || ids.has(b.id)) && b.polys.some((poly) => inConvex(p, poly)));
 
+  const rangeBase = (c: CabinetSketchCabinet) => RANGE_BASES.has(presets[c.preset_code]?.specialty ?? '');
   const tops = floorCabinets.filter((c) => {
-    if (c.location === 'island' || c.cab_type === 'tall') return false;
-    if (RANGE_BASES.has(presets[c.preset_code]?.specialty ?? '')) return false;
+    if ((c.location === 'island') !== island || c.cab_type === 'tall') return false;
+    if (!island && rangeBase(c)) return false;
     return cabinetSizeIn(c, presets, scalePx).height < COUNTER_TOP_IN;
   });
   if (tops.length === 0) return NO_TOP;
@@ -254,7 +338,7 @@ export function perimeterTop(
   const asRun = (a: CabinetSketchAppliance) =>
     ({ id: a.id, x: a.x, y: a.y, width: a.width, height: a.height, rotation: a.rotation }) as CabinetSketchCabinet;
   const ranges = [
-    ...floorCabinets.filter((c) => c.location !== 'island' && RANGE_BASES.has(presets[c.preset_code]?.specialty ?? '')),
+    ...floorCabinets.filter((c) => !island && c.location !== 'island' && rangeBase(c)),
     ...freeOnFloor.filter((a) => applianceSpec(a.type).model === 'range').map(asRun),
   ];
   const underIds = new Set(under.map((u) => u.id));
@@ -266,6 +350,49 @@ export function perimeterTop(
   for (const j of joints) {
     joinedAt.set(j.a.id, [...(joinedAt.get(j.a.id) ?? []), j.aEnd]);
     joinedAt.set(j.b.id, [...(joinedAt.get(j.b.id) ?? []), j.bEnd]);
+  }
+  const joined = (id: string, a: Local, b: Local) =>
+    (joinedAt.get(id) ?? []).some((x) => Math.abs(a[0] - x) < 0.5 && Math.abs(b[0] - x) < 0.5);
+  // Just past a side's middle: a wall's face, or something standing there, or nothing.
+  const pastSide = (u: Under, a: Local, b: Local, n: Local): Pt =>
+    toPlan(u.pose, [(a[0] + b[0]) / 2 + n[0] * probe, (a[1] + b[1]) / 2 + n[1] * probe]);
+  const open = (u: Under, a: Local, b: Local, n: Local) => {
+    const p = pastSide(u, a, b, n);
+    return !atWall(p, walls, touch) && !blockedBy(p, u.id);
+  };
+
+  // The island's end pieces turned toward the seating side: the seating
+  // edge of the run they turn off runs on to their far end, and their own
+  // backs, inside it, take only the edge overhang.
+  const underById = new Map(under.map((u) => [u.id, u]));
+  const plainBox = (u?: Under) =>
+    !!u && u.pieces.length === 1 && u.pieces[0].sides.every((s, i) => s === PLAIN_BOX[i]);
+  const runOns: { main: Under; mainEnd: number; end: Under; farX: number; farOut: number }[] = [];
+  const edgeBacks = new Set<string>();
+  if (island && seat > edge) {
+    for (const j of joints) {
+      if (j.opensBack || j.turn >= 85) continue;
+      const [ua, ub] = [underById.get(j.a.id), underById.get(j.b.id)];
+      if (!plainBox(ua) || !plainBox(ub)) continue;
+      // An end piece: nothing past its far end but a wall, if that. Its far end's overhang, or null.
+      const farEnd = (u: Under, joinedX: number): { farX: number; farOut: number } | null => {
+        const farX = joinedX > 0.5 ? 0 : u.pose.width;
+        const [a, b]: Local[] = farX === 0 ? [[0, u.pose.height], [0, 0]] : [[farX, 0], [farX, u.pose.height]];
+        if ((joinedAt.get(u.id) ?? []).some((x) => Math.abs(x - farX) < 0.5)) return null;
+        const p = pastSide(u, a, b, [farX === 0 ? -1 : 1, 0]);
+        if (blockedBy(p, u.id)) return null;
+        return { farX, farOut: atWall(p, walls, touch) ? 0 : edge };
+      };
+      const backOpen = (u: Under) => open(u, [0, 0], [u.pose.width, 0], [0, -1]);
+      const candidates = [
+        { end: ub!, main: ua!, mainEnd: j.aEnd, far: farEnd(ub!, j.bEnd) },
+        { end: ua!, main: ub!, mainEnd: j.bEnd, far: farEnd(ua!, j.aEnd) },
+      ].filter((c) => c.far && backOpen(c.main) && !edgeBacks.has(c.main.id));
+      if (candidates.length === 0) continue;
+      const pick = candidates.reduce((best, c) => (c.end.pose.width < best.end.pose.width ? c : best));
+      edgeBacks.add(pick.end.id);
+      runOns.push({ main: pick.main, mainEnd: pick.mainEnd, end: pick.end, ...pick.far! });
+    }
   }
 
   const pieces: Pt[][] = [];
@@ -281,12 +408,11 @@ export function perimeterTop(
         if (s === 'front') return edge;
         const a = piece.pts[i];
         const b = piece.pts[(i + 1) % piece.pts.length];
-        const joined = joinedAt.get(u.id) ?? [];
-        if (s === 'end' && joined.some((x) => Math.abs(a[0] - x) < 0.5 && Math.abs(b[0] - x) < 0.5)) return 0;
-        if (s === 'back' && walls.length === 0) return 0;
-        const mid: Local = [(a[0] + b[0]) / 2 + nrm[i][0] * probe, (a[1] + b[1]) / 2 + nrm[i][1] * probe];
-        const p = toPlan(u.pose, mid);
-        if (atWall(p, walls, touch) || blockedBy(p, u.id)) return 0;
+        if (s === 'end' && joined(u.id, a, b)) return 0;
+        // With no walls drawn, a perimeter back counts as on its wall; an island's is never on one.
+        if (s === 'back' && walls.length === 0 && !island) return 0;
+        if (!open(u, a, b, nrm[i])) return 0;
+        if (s === 'back' && island) return edgeBacks.has(u.id) ? edge : seat;
         if (s === 'back') {
           const [pa, pb] = [toPlan(u.pose, a), toPlan(u.pose, b)];
           const len = pxToIn(Math.hypot(pb.x - pa.x, pb.y - pa.y), scalePx);
@@ -315,6 +441,22 @@ export function perimeterTop(
     const pointed =
       corner && (intoWalls || turn <= MAX_MITRE_TURN_DEG) && side(aOut, bOut, corner) === -side(aOut, bOut, hinge);
     pieces.push(pointed ? [hinge, aOut, corner, bOut] : [hinge, aOut, bOut]);
+  }
+
+  // The seating edge run on past a turned end piece: the strip behind the
+  // run it turns off, carried past the joint and cut at the piece's far end.
+  for (const { main, mainEnd, end, farX, farOut } of runOns) {
+    const dir = mainEnd > 0.5 ? 1 : -1;
+    const reach = end.pose.width + end.pose.height + seat + edge;
+    const strip: Local[] = [[mainEnd, 0], [mainEnd + dir * reach, 0], [mainEnd + dir * reach, -seat], [mainEnd, -seat]];
+    const sgn = farX > 0.5 ? 1 : -1;
+    const u = axis(end.pose.rotation);
+    const cut = clipPast(
+      strip.map((q) => toPlan(main.pose, q)),
+      pointOnCabinet(end.pose, farX + sgn * farOut, 0),
+      { x: u.x * sgn, y: u.y * sgn }
+    );
+    if (cut.length >= 3) pieces.push(cut);
   }
 
   return {

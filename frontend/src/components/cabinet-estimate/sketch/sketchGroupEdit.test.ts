@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
-import { boxMeetsPolygon, footprintCorners, pickInBox, turnGroup, withIslandGroup } from './sketchGroupEdit';
+import { boxMeetsPolygon, footprintCorners, islandApplianceIds, pickInBox, turnGroup, withIslandGroup } from './sketchGroupEdit';
 
 const cab = (id: string, x: number, y: number, over: Partial<CabinetSketchCabinet> = {}): CabinetSketchCabinet => ({
   id,
@@ -118,5 +118,28 @@ describe('turnGroup', () => {
   it('keeps angles tidy and does nothing for no turn', () => {
     expect(turnGroup([cab('a', 0, 0, { rotation: 350 })], [], 15).placed[0].rotation).toBe(5);
     expect(turnGroup([cab('a', 0, 0)], [], 0)).toEqual({ placed: [], walls: [] });
+  });
+});
+
+describe('islandApplianceIds', () => {
+  // An island of two B30s with a dishwasher between them, and one beside a perimeter cabinet.
+  const cabinets = [
+    cab('a', 0, 0),
+    cab('i1', 0, 200, { location: 'island' }),
+    cab('i2', 90, 200, { location: 'island' }),
+  ];
+  const appliances: CabinetSketchAppliance[] = [
+    { id: 'isle-dw', type: 'dishwasher', x: 50, y: 200, width: 40, height: 40, rotation: 0, host_id: null },
+    { id: 'dw', type: 'dishwasher', x: 50, y: 0, width: 40, height: 40, rotation: 0, host_id: null },
+    { id: 'range', type: 'range_gas_slide', x: 0, y: 200, width: 50, height: 40, rotation: 0, host_id: 'i1' },
+  ];
+
+  it("takes the appliances standing in the island's run, and the island brings them along", () => {
+    expect(islandApplianceIds(cabinets, appliances)).toEqual(['isle-dw']);
+    expect(islandApplianceIds(cabinets.map((c) => ({ ...c, location: 'perimeter' as const })), appliances)).toEqual([]);
+    // A box over one island cabinet takes the whole island, the dishwasher in it too.
+    const picked = pickInBox({ x0: 95, y0: 210, x1: 100, y1: 220 }, cabinets, appliances, []);
+    expect(picked.cabinets.sort()).toEqual(['i1', 'i2']);
+    expect(picked.appliances).toEqual(['isle-dw']);
   });
 });

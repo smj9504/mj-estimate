@@ -54,9 +54,10 @@ import { boxKey } from '../components/cabinet-estimate/sketch/cabinetSketchLayou
 import { SINK_SPECIALTIES } from '../components/cabinet-estimate/sketch/sketchAppliances';
 import { ovenDetachReset } from '../components/cabinet-estimate/ovenDetachReset';
 import { planTakeoff, planTakeoffFields, type PlanTakeoff } from '../components/cabinet-estimate/sketch/cabinetPlanTakeoff';
+import { ISLAND_SEATING_OPTIONS } from '../components/cabinet-estimate/sketch/cabinetCountertop';
 import { cabinetSketchService } from '../services/cabinetSketchService';
 import type { BoxFields } from '../components/cabinet-estimate/cabinetBoxChoices';
-import type { CabinetBoxCreate, CabinetEstimate, CabinetEstimateUpdate } from '../types/cabinetEstimate';
+import type { CabinetBoxCreate, CabinetEstimate, CabinetEstimateUpdate, CabinetLocation } from '../types/cabinetEstimate';
 import { memberName } from '../types/cabinetEstimate';
 import type { CabinetTier } from '../types/cabinetEstimate';
 import type { Claim } from '../types/client';
@@ -794,6 +795,39 @@ const CabinetEstimateDetail: React.FC = () => {
     setStale(true);
   }, []);
 
+  // Cabinets made the island on the sketch, or put back on the perimeter:
+  // one box of each key moves to that list, joining a row just like it there.
+  // A prefab island is priced by its size, not by cabinets, so it turns into a custom build.
+  const handleSketchCabinetsMoved = useCallback(
+    (keys: string[], location: CabinetLocation) => {
+      let from = location === 'island' ? perimeterBoxes : islandBoxes;
+      let to = location === 'island' ? islandBoxes : perimeterBoxes;
+      for (const key of keys) {
+        const i = from.findIndex((b) => boxKey(b) === key);
+        if (i < 0) continue;
+        const moved: CabinetBoxCreate = { ...from[i], location, qty: 1 };
+        from = from[i].qty > 1 ? from.map((b, j) => (j === i ? { ...b, qty: b.qty - 1 } : b)) : from.filter((_, j) => j !== i);
+        const k = to.findIndex((b) => boxKey(b) === boxKey(moved));
+        to = k >= 0 ? to.map((b, j) => (j === k ? { ...b, qty: b.qty + 1 } : b)) : [...to, moved];
+      }
+      setPerimeterBoxes(location === 'island' ? from : to);
+      setIslandBoxes(location === 'island' ? to : from);
+      if (location === 'island' && form.getFieldValue('island_type') === 'prefab') {
+        form.setFieldsValue({ island_type: 'custom', island_prefab_size: undefined, island_prefab_price: undefined });
+      }
+      markDirtyRef.current();
+      setSketchBoxEdits((n) => n + 1);
+      const n = keys.length;
+      message.success(
+        location === 'island'
+          ? `${n} cabinet${n === 1 ? ' is' : 's are'} now the island. Its countertop takes the seating overhang set with the island; use the plan's Countertop and Island top in the estimate.`
+          : `${n} cabinet${n === 1 ? ' is' : 's are'} back on the perimeter. Use the plan's Countertop and Island top in the estimate.`,
+        6
+      );
+    },
+    [perimeterBoxes, islandBoxes, form]
+  );
+
   // Merge perimeter + island boxes for API
   const allBoxes = [...perimeterBoxes, ...islandBoxes].map((b, i) => ({
     ...b,
@@ -1193,6 +1227,11 @@ const CabinetEstimateDetail: React.FC = () => {
     onSaveStateChange={setSketchSave}
         onCabinetsRemoved={handleSketchCabinetsRemoved}
         onCabinetEdited={handleSketchCabinetEdited}
+        onCabinetsMoved={handleSketchCabinetsMoved}
+        onIslandSeatingChange={(inches) => {
+          form.setFieldsValue({ island_seating_overhang_in: inches });
+          markDirtyRef.current();
+        }}
         islandSeatingIn={islandSeatingIn}
         islandTwoSided={islandTwoSided}
         applianceList={sketchAppliances}
@@ -2219,12 +2258,7 @@ const CabinetEstimateDetail: React.FC = () => {
                                   <Select
                                     size="small"
                                     style={{ width: '100%' }}
-                                    options={[
-                                      { label: 'None (1.5" edge)', value: 0 },
-                                      { label: '10"', value: 10 },
-                                      { label: '12" (counter stools)', value: 12 },
-                                      { label: '15" (bar height)', value: 15 },
-                                    ]}
+                                    options={ISLAND_SEATING_OPTIONS}
                                   />
                                 </Form.Item>
                               )}

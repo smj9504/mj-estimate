@@ -7,6 +7,7 @@
  */
 
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
+import { applianceSpec } from './sketchAppliances';
 
 type Pt = { x: number; y: number };
 type Placed = { id: string; x: number; y: number; width: number; height: number; rotation: number };
@@ -63,6 +64,44 @@ export function boxMeetsSegment(box: Box, a: Pt, b: Pt): boolean {
 export const islandIds = (cabinets: Pick<CabinetSketchCabinet, 'id' | 'location'>[]): string[] =>
   cabinets.filter((c) => c.location === 'island').map((c) => c.id);
 
+/** Whether a point is inside a convex polygon (either winding). */
+function inConvex(p: Pt, poly: Pt[]): boolean {
+  let sign = 0;
+  for (let i = 0; i < poly.length; i++) {
+    const a = poly[i];
+    const b = poly[(i + 1) % poly.length];
+    const c = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    if (Math.abs(c) < 1e-9) continue;
+    if (sign === 0) sign = Math.sign(c);
+    else if (Math.sign(c) !== sign) return false;
+  }
+  return true;
+}
+
+/**
+ * The appliances standing in the island's run, by id: one on the floor on
+ * its own (a dishwasher between its cabinets) with an end against an island
+ * cabinet. They move and turn with the island. `reach` is how far past an
+ * end to look, pixels.
+ */
+export function islandApplianceIds(
+  cabinets: CabinetSketchCabinet[],
+  appliances: CabinetSketchAppliance[],
+  reach = 2
+): string[] {
+  const island = cabinets.filter((c) => c.location === 'island' && c.cab_type !== 'wall').map(footprintCorners);
+  if (island.length === 0) return [];
+  return appliances
+    .filter((a) => !a.host_id && applianceSpec(a.type).mount === 'floor')
+    .filter((a) => {
+      const r = (a.rotation * Math.PI) / 180;
+      const [ux, uy] = [{ x: Math.cos(r), y: Math.sin(r) }, { x: -Math.sin(r), y: Math.cos(r) }];
+      const at = (s: number) => ({ x: a.x + ux.x * s + uy.x * (a.height / 2), y: a.y + ux.y * s + uy.y * (a.height / 2) });
+      return [at(-reach), at(a.width + reach)].some((p) => island.some((poly) => inConvex(p, poly)));
+    })
+    .map((a) => a.id);
+}
+
 /** `ids` with the whole island added when they take in any island cabinet. */
 export function withIslandGroup(ids: string[], cabinets: Pick<CabinetSketchCabinet, 'id' | 'location'>[]): string[] {
   const island = islandIds(cabinets);
@@ -73,7 +112,7 @@ export function withIslandGroup(ids: string[], cabinets: Pick<CabinetSketchCabin
 /**
  * What a drag-box touches: cabinets, free-standing appliances (one in a
  * cabinet goes with the cabinet) and walls, each by id. A box touching any
- * island cabinet takes the whole island.
+ * island cabinet takes the whole island, with the appliances in its run.
  */
 export function pickInBox(
   box: Box,
@@ -81,10 +120,18 @@ export function pickInBox(
   appliances: CabinetSketchAppliance[],
   walls: CabinetSketchWall[]
 ): { cabinets: string[]; appliances: string[]; walls: string[] } {
-  const cabs = cabinets.filter((c) => boxMeetsPolygon(box, footprintCorners(c))).map((c) => c.id);
+  const cabs = withIslandGroup(
+    cabinets.filter((c) => boxMeetsPolygon(box, footprintCorners(c))).map((c) => c.id),
+    cabinets
+  );
+  const apps = appliances.filter((a) => !a.host_id && boxMeetsPolygon(box, footprintCorners(a))).map((a) => a.id);
+  // The island brings the appliances standing in its run.
+  const isle = cabinets.some((c) => c.location === 'island' && cabs.includes(c.id))
+    ? islandApplianceIds(cabinets, appliances).filter((id) => !apps.includes(id))
+    : [];
   return {
-    cabinets: withIslandGroup(cabs, cabinets),
-    appliances: appliances.filter((a) => !a.host_id && boxMeetsPolygon(box, footprintCorners(a))).map((a) => a.id),
+    cabinets: cabs,
+    appliances: [...apps, ...isle],
     walls: walls
       .filter((w) => boxMeetsSegment(box, { x: w.start_x, y: w.start_y }, { x: w.end_x, y: w.end_y }))
       .map((w) => w.id),

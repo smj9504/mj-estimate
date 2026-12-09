@@ -59,13 +59,13 @@ import type {
 import { WALL_SNAP_THRESHOLD, DEFAULT_WALL_THICKNESS, DEFAULT_WALL_COLOR } from '../../../types/cabinetSketch';
 import { CABINET_PRESETS, getOptionsForType } from '../CabinetBoxEditor';
 import type { SectionType, WallHeightFilter } from '../CabinetBoxEditor';
-import type { CabType } from '../../../types/cabinetEstimate';
+import type { CabType, CabinetLocation } from '../../../types/cabinetEstimate';
 import CabinetWallRenderer, { CabinetWallPreview, CabinetWallSnapMark } from './CabinetWallRenderer';
 import CabinetShapeRenderer, { ANCHOR_SIZE, ROTATE_ANCHOR_OFFSET, ROTATION_SNAP_ANGLES } from './CabinetShapeRenderer';
 import CabinetEditPanel, { EDIT_PANEL_WIDTH } from './CabinetEditPanel';
 import '../cabinetEstimate.css';
 import { changedBox, type BoxChange, type BoxFields } from '../cabinetBoxChoices';
-import { pickInBox, turnGroup, withIslandGroup, type Box } from './sketchGroupEdit';
+import { islandApplianceIds, pickInBox, turnGroup, withIslandGroup, type Box } from './sketchGroupEdit';
 import { keepWallsJoined, moveWallEndJoined, moveWallsJoined, wallsMeetingEnd } from './sketchWallJoints';
 import { BEHIND_REACH_FT, nearerWallPoint, snapBehindCabinets, wallLinesBehind } from './wallBehindCabinets';
 import { ApplianceShape, SinkShape } from './CabinetApplianceRenderer';
@@ -91,11 +91,7 @@ import {
   snapGroupToNeighbors,
   countAngledJoints,
   islandJointFillers,
-  islandTopAngledCorners,
-  topAreaSf,
-  islandTopPieces,
   layoutIslandSides,
-  polygonUnion,
   TOP_EDGE_OVERHANG_IN,
   cabinetSizeIn,
   type SketchBoxSource,
@@ -109,7 +105,7 @@ import {
 } from './sketchAppliances';
 import { settleBlindEnds, withPatches } from './blindCornerEnd';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS, takeoffTrim } from './cabinetTrimTakeoff';
-import { perimeterTop } from './cabinetCountertop';
+import { ISLAND_SEATING_OPTIONS, islandTop as islandTopOf, perimeterTop } from './cabinetCountertop';
 import { planTakeoffOf, type PlanTakeoff } from './cabinetPlanTakeoff';
 import { applianceSolids, cabinetSolids, toPlanIn, wallSolids } from './cabinet3dModel';
 import {
@@ -227,6 +223,13 @@ export interface CabinetSketchEditorProps {
    * `box`, splitting it off its row when the row is for several.
    */
   onCabinetEdited?: (key: string, box: BoxFields) => void;
+  /**
+   * Cabinets were made island cabinets on the plan, or perimeter ones again:
+   * move one box of each key (see boxKey, as it was) to that location's list.
+   */
+  onCabinetsMoved?: (keys: string[], location: CabinetLocation) => void;
+  /** The island's seating overhang picked on the plan, inches: set the Edit tab's to it. */
+  onIslandSeatingChange?: (inches: number) => void;
   /** The Edit tab's island seating overhang, inches (0 = edge overhang only), for the island top. */
   islandSeatingIn?: number;
   /**
@@ -310,6 +313,8 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   onCabinetPlaced,
   onCabinetsRemoved,
   onCabinetEdited,
+  onCabinetsMoved,
+  onIslandSeatingChange,
   islandSeatingIn = 0,
   islandTwoSided = false,
   onApplyIslandTopSf,
@@ -897,15 +902,13 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   const trimTotal = TRIM_FIELDS.reduce((sum, f) => sum + trim.counts[f], 0);
   // The island countertop as the plan has it — any shape, angled or not — its outline and area,
   // and the fillers that close the wedges between the boxes of its angled joints.
-  const islandTop = useMemo(() => {
-    const pieces = islandTopPieces(cabinets, scalePixelsPerFoot, islandSeatingIn);
-    return {
-      outline: polygonUnion(pieces),
-      sf: topAreaSf(pieces, scalePixelsPerFoot),
-      angledCorners: islandTopAngledCorners(cabinets, scalePixelsPerFoot),
+  const islandTop = useMemo(
+    () => ({
+      ...islandTopOf(cabinets, appliances, walls, CABINET_PRESETS, scalePixelsPerFoot, islandSeatingIn),
       fillers: islandJointFillers(cabinets, scalePixelsPerFoot).map((f) => f.wedge),
-    };
-  }, [cabinets, scalePixelsPerFoot, islandSeatingIn]);
+    }),
+    [cabinets, appliances, walls, scalePixelsPerFoot, islandSeatingIn]
+  );
   // The perimeter countertop as the plan has it: cut to the runs, into the corners where they turn
   // at an angle, past a peninsula's open back — its outline, area, angled corners and open backs.
   const counterTop = useMemo(
@@ -1047,29 +1050,42 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     [hintKey, cabinets, selectedIds, scalePixelsPerFoot]
   );
 
+  // The whole island as a selection, from one of its cabinets: its cabinets
+  // and the appliances standing in its run (a dishwasher). Just `id` when it isn't an island cabinet.
+  const islandGroupOf = useCallback(
+    (id: string) => {
+      const cabs = withIslandGroup([id], cabinets).map((eid) => ({ element_id: eid, element_type: 'cabinet' as const }));
+      if (!cabinets.some((c) => c.id === id && c.location === 'island')) return cabs;
+      const apps = islandApplianceIds(cabinets, appliances).map((eid) => ({ element_id: eid, element_type: 'appliance' as const }));
+      return [...cabs, ...apps];
+    },
+    [cabinets, appliances]
+  );
+
   // Picking a cabinet of the island picks the whole island, which moves and
   // turns as one piece; `single` (double-click or Alt+click) picks just the one.
   const handleSelect = useCallback(
     (elementType: 'wall' | 'cabinet' | 'appliance') => (id: string, ctrlKey?: boolean, single?: boolean) => {
-      const ids = elementType === 'cabinet' && !single ? withIslandGroup([id], cabinets) : [id];
       const as = (eid: string) => ({ element_id: eid, element_type: elementType });
+      const group = elementType === 'cabinet' && !single ? islandGroupOf(id) : [as(id)];
+      const ids = group.map((s) => s.element_id);
       if (ids.length === 1) {
         if (ctrlKey) toggleSelectElement(as(id));
         else selectElement(as(id));
         return;
       }
       if (!ctrlKey) {
-        selectElements(ids.map(as));
+        selectElements(group);
         return;
       }
       // Ctrl on a group already in the selection takes the group out, else adds it.
       if (ids.every((eid) => selectedIds.has(eid))) {
         selectElements(state.selections.filter((s) => !ids.includes(s.element_id)));
       } else {
-        selectElements(ids.map(as), true);
+        selectElements(group, true);
       }
     },
-    [cabinets, selectedIds, state.selections, selectElement, selectElements, toggleSelectElement]
+    [islandGroupOf, selectedIds, state.selections, selectElement, selectElements, toggleSelectElement]
   );
 
   // ------------------------------------------------------------------
@@ -1110,10 +1126,10 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       if (selectedIds.has(id) && selectedIds.size > 1) {
         ids = Array.from(selectedIds).filter(movable);
       } else if (!selectedIds.has(id)) {
-        const island = withIslandGroup([id], cabinets);
+        const island = islandGroupOf(id);
         if (island.length > 1) {
-          ids = island;
-          selectElements(island.map((eid) => ({ element_id: eid, element_type: 'cabinet' as const })));
+          ids = island.map((s) => s.element_id);
+          selectElements(island);
         }
       }
       if (ids.length < 2) return;
@@ -1121,7 +1137,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       const start = new Map(sketchNodes(ids).map((n) => [n.id(), { x: n.x(), y: n.y() }]));
       dragGroupRef.current = { leadId: id, ids, start };
     },
-    [selectedIds, movable, cabinets, selectElements, sketchNodes]
+    [selectedIds, movable, islandGroupOf, selectElements, sketchNodes]
   );
 
   const handleStageDragMove = useCallback(
@@ -1979,6 +1995,59 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     </div>
   );
 
+  // The selection's floor cabinets that can change sides: perimeter ones to
+  // make into the island, island ones to put back on the perimeter. Same
+  // event as the Edit tab's move, so the sync sees the shapes and their boxes
+  // change together. The island's countertop then lies over them.
+  const pickedFloor = cabinets.filter((c) => selectedIds.has(c.id) && c.cab_type !== 'wall');
+  const toIsland = onCabinetsMoved ? pickedFloor.filter((c) => c.location !== 'island') : [];
+  const toPerimeter = onCabinetsMoved ? pickedFloor.filter((c) => c.location === 'island') : [];
+  const moveCabinets = (picked: CabinetSketchCabinet[], location: CabinetLocation) => {
+    if (picked.length === 0) return;
+    const keys = picked.map((c) => cabinetKey(c, CABINET_PRESETS, scalePixelsPerFoot));
+    updateElements({ cabinets: picked.map((c) => ({ id: c.id, location })) });
+    onCabinetsMoved?.(keys, location);
+  };
+  const moveButtons = (
+    <>
+      {toIsland.length > 0 && (
+        <Tooltip title="Make the selected cabinets the island: they move to the Island list, and the island countertop lies over them, with any seating overhang behind">
+          <Button type="text" className="ce-tool" onClick={() => moveCabinets(toIsland, 'island')}>
+            Make island
+          </Button>
+        </Tooltip>
+      )}
+      {toPerimeter.length > 0 && (
+        <Tooltip title="Put the selected island cabinets back on the perimeter list, under the perimeter countertop">
+          <Button type="text" className="ce-tool" onClick={() => moveCabinets(toPerimeter, 'perimeter')}>
+            Back to perimeter
+          </Button>
+        </Tooltip>
+      )}
+    </>
+  );
+  // The island picked: the countertop behind it, the seating overhang, set here as on the form.
+  const seatingPicker =
+    toPerimeter.length > 0 && onIslandSeatingChange ? (
+      <Tooltip
+        title={
+          islandTwoSided
+            ? 'With cabinets on both sides, no side of the island is free for seating'
+            : 'The island countertop behind its backs: None keeps it to the 1.5" edge'
+        }
+      >
+        <Select
+          size="small"
+          aria-label="Seating overhang"
+          style={{ width: 140 }}
+          disabled={islandTwoSided}
+          value={islandTwoSided ? 0 : islandSeatingIn}
+          options={ISLAND_SEATING_OPTIONS.map((o) => ({ value: o.value, label: o.value ? `Seating: ${o.value}"` : 'Seating: none' }))}
+          onChange={onIslandSeatingChange}
+        />
+      </Tooltip>
+    ) : null;
+
   // The selection, in the panel beside the form: one cabinet's settings, or what is selected.
   const selectedCabinets = cabinets.filter((c) => selectedIds.has(c.id));
   const selectedWalls = walls.filter((w) => selectedIds.has(w.id));
@@ -2050,6 +2119,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
             )}
           </>
         )}
+        {seatingPicker && <div style={{ marginTop: 10 }}>{seatingPicker}</div>}
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 4, marginTop: 10 }}>
           {hasSelectedCabinet && (
             <>
@@ -2061,6 +2131,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
               </Tooltip>
             </>
           )}
+          {moveButtons}
           {flipTarget && (
             <Tooltip title="Swap which end of the corner cabinet sits in the corner">
               <Button
@@ -2249,6 +2320,8 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                 </Button>
               </Tooltip>
             )}
+            {!pane && moveButtons}
+            {!pane && seatingPicker}
           </>
         ) : view === '3d' ? (
           <>

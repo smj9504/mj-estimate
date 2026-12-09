@@ -21,7 +21,6 @@ import {
   cabinetSizeIn,
   cornerKind,
   islandJointFillers,
-  islandTopPieces,
   mountHeightsIn,
   polygonUnion,
   pxToIn,
@@ -32,7 +31,7 @@ import {
 import type { PresetCatalog } from './cabinetSketchLayout';
 import { COUNTER_TOP_IN, REVEAL_IN, TOE_KICK_IN, facesFor, fridgeOpeningHeight, ovenOpening } from './cabinetFronts';
 import { applianceSpec, middleOf, onFootprint, sinkSpan, spanSinkLayout } from './sketchAppliances';
-import { perimeterTop } from './cabinetCountertop';
+import { islandTop, perimeterTop } from './cabinetCountertop';
 import type { ApplianceSpec, LocalRect } from './sketchAppliances';
 import type { Face } from './cabinetFronts';
 
@@ -386,26 +385,40 @@ export function inPolygon([x, z]: Pt2, loop: Pt2[]): boolean {
 
 /**
  * The island countertop in one piece — the top the plan shades and
- * measures (islandTopPieces), outlined — where the island's cabinets lay
- * no counters of their own. An island cabinet standing through it (a
- * range, a tall) is cut out of it.
+ * measures (islandTop), outlined — where the island's cabinets lay no
+ * counters of their own. An island cabinet standing through it (a range)
+ * is cut out of it. A dishwasher under it comes back marked sharedTop, so
+ * it lays none either.
  */
-export function islandTopSlabs(solids: CabinetSolid[], scalePixelsPerFoot: number, seatingOverhangIn = 0): CounterSlab[] {
+export function islandTopSlabs(
+  solids: CabinetSolid[],
+  applianceModels: ApplianceSolid[],
+  appliances: CabinetSketchAppliance[],
+  walls: CabinetSketchWall[],
+  presets: PresetCatalog,
+  scalePixelsPerFoot: number,
+  seatingOverhangIn = 0
+): { slabs: CounterSlab[]; appliances: ApplianceSolid[] } {
   const island = solids.filter((s) => s.cabinet.location === 'island' && s.cabinet.cab_type !== 'wall');
   const under = island.filter((s) => s.height < COUNTER_TOP_IN);
-  if (under.length === 0) return [];
-  const loops = polygonUnion(islandTopPieces(solids.map((s) => s.cabinet), scalePixelsPerFoot, seatingOverhangIn)).map(
-    (loop) => loop.map((p) => toPlanIn(p, scalePixelsPerFoot))
-  );
+  if (under.length === 0) return { slabs: [], appliances: applianceModels };
+  const top = islandTop(solids.map((s) => s.cabinet), appliances, walls, presets, scalePixelsPerFoot, seatingOverhangIn);
+  const loops = top.outline.map((loop) => loop.map((p) => toPlanIn(p, scalePixelsPerFoot)));
+  const outer = loops.filter((l) => area2(l) > 0);
+  // An island cabinet standing through the top (a range) is cut out of it.
   const through = polygonUnion(
     island.filter((s) => s.height >= COUNTER_TOP_IN).map((s) => s.outline.map((p) => toPlan(s, p)).map(([x, y]) => ({ x, y })))
   ).map((loop) => loop.map(({ x, y }) => [x, y] as Pt2));
   const holes = [...loops.filter((l) => area2(l) < 0), ...through];
+  const onTop = (p: Pt2) => !holes.some((h) => inPolygon(p, h)) && outer.some((l) => inPolygon(p, l));
   // It sits on the tallest of the cabinets under it.
   const bottom = Math.max(...under.map((s) => s.height));
-  return loops
-    .filter((l) => area2(l) > 0)
-    .map((outline) => ({ outline, holes: holes.filter((h) => inPolygon(h[0], outline)), bottom }));
+  return {
+    slabs: outer.map((outline) => ({ outline, holes: holes.filter((h) => inPolygon(h[0], outline)), bottom })),
+    appliances: applianceModels.map((a) =>
+      a.counter && !a.sharedTop && onTop(toPlan(a, [a.width / 2, a.back + 1])) ? { ...a, sharedTop: true } : a
+    ),
+  };
 }
 
 /**
