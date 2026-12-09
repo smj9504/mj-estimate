@@ -19,7 +19,11 @@ from app.domains.cabinet_estimate.design_quote_pdf import (
     kitchen_summary,
     scope_sections,
 )
-from app.domains.cabinet_estimate.export_service import CabinetExportService, payment_phases
+from app.domains.cabinet_estimate.export_service import (
+    CabinetExportService,
+    _merge_install_into_supply,
+    payment_phases,
+)
 
 
 def _box(code, cab_type, width, height, specialty=None, location="perimeter"):
@@ -343,3 +347,91 @@ def test_the_elevations_can_be_left_out_of_the_drawings():
     assert "Floor Plan" in text
     assert "3D Views" in text
     assert "Front Elevations" not in text
+
+
+# ── The itemized quote's 2D sketch, only when asked for ──
+
+def _itemized(estimate=None, **kwargs):
+    return CabinetExportService().generate_pdf(estimate or _estimate(), **kwargs)
+
+
+def test_the_itemized_quote_has_no_sketch_unless_asked():
+    pdf = _itemized()
+    text = "\n".join(_pages(pdf))
+    assert "Floor Plan" not in text
+    assert "Front Elevations" not in text
+    assert "Drawings show" not in text
+    pdf.seek(0)
+    assert _images(pdf) == 0
+
+
+def test_the_itemized_quote_carries_the_plan_and_elevations_after_its_total():
+    estimate = _estimate()
+    pdf = _itemized(estimate, drawings=DRAWINGS)
+    text = "\n".join(_pages(pdf))
+    for name in ("Floor Plan", "Front Elevations", "North wall", "Island", "Each grid square is 1 ft", "Drawings show"):
+        assert name in text
+    # 2D only: the 3D views in what was sent stay out.
+    assert "3D Views" not in text
+    assert "3D views are illustrations" not in text
+    pdf.seek(0)
+    assert _images(pdf) == 3
+    # Still the itemized quote, the sketch between its total and its terms.
+    printed = _merge_install_into_supply(estimate["line_items"])
+    assert all(f"${li['unit_price']:,.2f}" in text for li in printed if li["unit_price"])
+    assert text.index(f"${estimate['total']:,.2f}") < text.index("Floor Plan")
+    assert text.index("Front Elevations") < text.index("TERMS & CONDITIONS")
+
+
+def test_the_restorations_itemized_quote_takes_the_sketch_but_still_no_3d_view():
+    pdf = _itemized(drawings={"plan": DRAWINGS["plan"]}, render=_picture("JPEG", shade=90))
+    text = "\n".join(_pages(pdf))
+    assert "Floor Plan" in text
+    assert "Front Elevations" not in text
+    assert "How It Will Look" not in text
+    pdf.seek(0)
+    assert _images(pdf) == 1
+
+
+def test_an_options_itemized_quote_takes_the_sketch_beside_its_3d_view():
+    option = _estimate(kind="option", option_label="Quartz Option")
+    pdf = _itemized(option, drawings={"elevations": DRAWINGS["elevations"]}, render=_picture("JPEG", shade=90))
+    text = "\n".join(_pages(pdf))
+    assert "How It Will Look" in text
+    assert "Front Elevations" in text
+    assert "Floor Plan" not in text
+    pdf.seek(0)
+    assert _images(pdf) == 3
+
+
+@pytest.mark.parametrize("drawings", [
+    {"plan": "not a picture"},
+    {"elevations": [{"label": "North wall", "image": "@@@"}, "junk"]},
+    {"elevations": "junk"},
+    "junk",
+    None,
+])
+def test_a_sketch_that_cannot_be_read_is_left_out_of_the_itemized_quote(drawings):
+    text = "\n".join(_pages(_itemized(drawings=drawings)))
+    assert "Floor Plan" not in text
+    assert "Front Elevations" not in text
+    assert "Drawings show" not in text
+
+
+ITEMIZED_URL = "/api/cabinet-estimates/abcd1234-5678/export/pdf"
+
+
+def test_the_itemized_endpoint_takes_the_sketch_and_the_signature_choice(api_client):
+    client, _, _ = api_client
+    response = client.post(ITEMIZED_URL, json={"drawings": DRAWINGS, "show_signature": False})
+    assert response.status_code == 200
+    assert response.headers["content-type"] == "application/pdf"
+    assert 'filename="cabinet_estimate_1_Old_Rd_Fairfax_VA_22030_Quartz_Oak.pdf"' in response.headers["content-disposition"]
+    text = "\n".join(_pages(io.BytesIO(response.content)))
+    assert "Floor Plan" in text
+    assert "North wall" in text
+    assert "ACCEPTED BY" not in text
+
+    plain = "\n".join(_pages(io.BytesIO(client.get(ITEMIZED_URL).content)))
+    assert "Floor Plan" not in plain
+    assert "ACCEPTED BY" in plain

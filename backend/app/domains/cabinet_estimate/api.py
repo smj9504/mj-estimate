@@ -583,7 +583,10 @@ def _pdf_filename(prefix: str, estimate: Dict[str, Any], estimate_id: str) -> st
     return f"{prefix}_{addr_slug or estimate_id[:8]}{option}.pdf"
 
 
-def _estimate_pdf(estimate_id: str, show_signature: bool, render: Optional[str], session):
+def _estimate_pdf(
+    estimate_id: str, show_signature: bool, render: Optional[str], session,
+    drawings: Optional[Dict[str, Any]] = None,
+):
     from .export_service import CabinetExportService
 
     service = CabinetEstimateService(session)
@@ -593,7 +596,7 @@ def _estimate_pdf(estimate_id: str, show_signature: bool, render: Optional[str],
 
     pdf_bytes = CabinetExportService().generate_pdf(
         estimate, show_signature=show_signature,
-        image_loader=_image_loader(session), render=render,
+        image_loader=_image_loader(session), render=render, drawings=drawings,
     )
     filename = _pdf_filename("cabinet_estimate", estimate, estimate_id)
 
@@ -625,12 +628,17 @@ def export_pdf_with_render(
     session: DatabaseSession = Depends(get_db_session),
     current_user: dict = Depends(get_current_user),
 ):
-    """An option's PDF with its 3D view ({render: base64, show_signature}).
+    """The PDF with pictures drawn in the browser: an option's 3D view
+    ({render: base64}) and, for any estimate, the kitchen's 2D sketch
+    ({drawings: {plan, elevations: [{label, image}]}}), with show_signature.
 
     The restoration's PDF ignores a render: it goes to the carrier as it is.
     """
     _require_estimate(session, current_user, estimate_id)
-    return _estimate_pdf(estimate_id, body.get("show_signature", True), body.get("render"), session)
+    return _estimate_pdf(
+        estimate_id, body.get("show_signature", True), body.get("render"), session,
+        drawings=body.get("drawings"),
+    )
 
 
 @router.post("/{estimate_id}/export/design-quote-pdf")

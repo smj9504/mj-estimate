@@ -10,8 +10,9 @@ and the 3D views. The browser draws those (frontend kitchenDrawings.tsx) and
 sends them with the request, so a drawing left out, or one a browser couldn't
 draw, simply isn't there.
 
-The itemized quote stays the one that goes to the carrier, and never has
-drawings. Here a restoration shows its own drawings and no products.
+The itemized quote stays the one that goes to the carrier. It carries the 2D
+drawings (plan_and_elevations) only when the person exporting asks for them,
+and never 3D views. Here a restoration shows its own drawings and no products.
 """
 
 import io
@@ -110,6 +111,46 @@ def _pictures(drawings: Dict[str, Any], key: str, default_label: str, max_w: flo
         if isinstance(item, dict)
     ]
     return [(label, picture) for label, picture in pairs if picture is not None]
+
+
+PLAN_LEGEND = (
+    "Solid shapes are base and tall cabinets, dashed shapes wall cabinets; grey shapes are "
+    "appliances (D&amp;R: detached and reset). Each grid square is 1 ft."
+)
+DRAWINGS_NOTE = "Drawings show the planned layout for reference and are not to scale as printed."
+VIEWS_NOTE = "3D views are illustrations; actual materials and colors may vary."
+
+
+def _captioned(heading: str, pictures: List[Any], heading_style, caption_style) -> List[Any]:
+    """Each picture under its label, the first also under the heading, each kept on one page."""
+    from reportlab.platypus import KeepTogether, Paragraph, Spacer
+
+    blocks = []
+    for i, (label, picture) in enumerate(pictures):
+        block = [Paragraph(_esc(label), caption_style), picture, Spacer(1, 6)]
+        if i == 0:
+            block.insert(0, Paragraph(heading, heading_style))
+        blocks.append(KeepTogether(block))
+    return blocks
+
+
+def plan_and_elevations(
+    drawings: Any, usable_w: float, heading_style, caption_style, small_style,
+) -> List[Any]:
+    """The 2D drawings sent from the browser, the floor plan and then the front
+    elevations, each under its heading. Empty when neither was sent or readable."""
+    from reportlab.lib.units import inch
+    from reportlab.platypus import KeepTogether, Paragraph, Spacer
+
+    drawings = drawings if isinstance(drawings, dict) else {}
+    blocks: List[Any] = []
+    plan = render_picture(drawings.get("plan"), usable_w, 7.6 * inch)
+    if plan is not None:
+        blocks.append(KeepTogether([
+            Paragraph("Floor Plan", heading_style), plan, Spacer(1, 6), Paragraph(PLAN_LEGEND, small_style),
+        ]))
+    elevations = _pictures(drawings, "elevations", "Front elevation", usable_w, 4 * inch)
+    return blocks + _captioned("Front Elevations", elevations, heading_style, caption_style)
 
 
 def generate_design_quote_pdf(
@@ -301,27 +342,10 @@ def generate_design_quote_pdf(
     elements += [Paragraph("Scope of Work", heading_style), scope_table]
 
     # ══════ DRAWINGS ══════
-    plan = render_picture(drawings.get("plan"), usable_w, 7.6 * inch)
-    elevations = _pictures(drawings, "elevations", "Front elevation", usable_w, 4 * inch)
-    if plan is not None:
-        elements.append(KeepTogether([
-            Paragraph("Floor Plan", heading_style),
-            plan,
-            Spacer(1, 6),
-            Paragraph(
-                "Solid shapes are base and tall cabinets, dashed shapes wall cabinets; grey shapes are "
-                "appliances (D&amp;R: detached and reset). Each grid square is 1 ft.", small_style),
-        ]))
-    for heading, pictures in (("Front Elevations", elevations), ("3D Views", views[1:])):
-        for i, (label, picture) in enumerate(pictures):
-            block = [Paragraph(_esc(label), caption_style), picture, Spacer(1, 6)]
-            if i == 0:
-                block.insert(0, Paragraph(heading, heading_style))
-            elements.append(KeepTogether(block))
-    if plan is not None or elevations or views:
-        elements += [Spacer(1, 4), Paragraph(
-            "Drawings show the planned layout for reference and are not to scale as printed. "
-            "3D views are illustrations; actual materials and colors may vary.", small_style)]
+    drawn = plan_and_elevations(drawings, usable_w, heading_style, caption_style, small_style)
+    elements += drawn + _captioned("3D Views", views[1:], heading_style, caption_style)
+    if drawn or views:
+        elements += [Spacer(1, 4), Paragraph(f"{DRAWINGS_NOTE} {VIEWS_NOTE}", small_style)]
 
     # ══════ TERMS, PAYMENT, SIGNATURE ══════
     elements.append(Paragraph("Terms &amp; Conditions", heading_style))

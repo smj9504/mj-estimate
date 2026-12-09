@@ -1,8 +1,9 @@
 import { test, expect as baseExpect, Page } from '@playwright/test';
 import * as fs from 'fs';
 
-// The design quote's export: the drawings are made in the browser, from what is
-// saved, and sent with the request, so this looks at what is sent. Runs against
+// The design quote's export, and the itemized PDF's with its 2D sketch: the
+// drawings are made in the browser, from what is saved, and sent with the
+// request, so this looks at what is sent. Runs against
 // the dev server with /api answered here; the PDF itself is tested in the backend.
 
 const expect = baseExpect.configure({ timeout: 30_000 });
@@ -110,7 +111,7 @@ interface Drawings {
   elevations?: { label: string; image: string }[];
   views?: { label: string; image: string }[];
 }
-type Sent = { show_signature: boolean; drawings?: Drawings };
+type Sent = { show_signature: boolean; drawings?: Drawings; render?: string; itemized?: boolean };
 
 const isPng = (base64?: string) => !!base64 && Buffer.from(base64, 'base64').subarray(0, 4).toString('hex') === '89504e47';
 const isJpeg = (base64?: string) => !!base64 && Buffer.from(base64, 'base64').subarray(0, 3).toString('hex') === 'ffd8ff';
@@ -140,6 +141,16 @@ async function start(page: Page, { sketch = SKETCH as unknown, estimate = ESTIMA
         body: '%PDF-1.4 test',
       });
     }
+    if (url === `/api/cabinet-estimates/${ID}/export/pdf`) {
+      // The one-click export is a GET with nothing to send.
+      sent.push({ ...(request.method() === 'POST' ? request.postDataJSON() : {}), itemized: true });
+      return route.fulfill({
+        status: 200,
+        contentType: 'application/pdf',
+        headers: { 'Content-Disposition': 'attachment; filename="cabinet_estimate_1_Old_Rd.pdf"' },
+        body: '%PDF-1.4 test',
+      });
+    }
     if (url === `/api/cabinet-estimates/${ID}/sketch`) return json(sketch);
     if (url === `/api/cabinet-estimates/${ID}`) return json(estimate);
     if (url === '/api/cabinet-estimates') {
@@ -157,13 +168,13 @@ async function openModal(page: Page) {
   await expect(page.getByRole('dialog', { name: 'Design quote' })).toBeVisible();
 }
 
-const dialog = (page: Page) => page.getByRole('dialog', { name: 'Design quote' });
+const dialog = (page: Page, name = 'Design quote') => page.getByRole('dialog', { name });
 
-async function exportIt(page: Page, sent: Sent[]) {
+async function exportIt(page: Page, sent: Sent[], { name = 'Design quote', file = 'kitchen_cabinet_quote_1_Old_Rd.pdf' } = {}) {
   const download = page.waitForEvent('download', { timeout: 150_000 });
-  await dialog(page).getByRole('button', { name: 'Export PDF' }).click();
-  expect((await download).suggestedFilename()).toBe('kitchen_cabinet_quote_1_Old_Rd.pdf');
-  await expect(dialog(page)).toBeHidden();
+  await dialog(page, name).getByRole('button', { name: 'Export PDF' }).click();
+  expect((await download).suggestedFilename()).toBe(file);
+  await expect(dialog(page, name)).toBeHidden();
   await expect.poll(() => sent.length).toBeGreaterThan(0);
   return sent[sent.length - 1];
 }
@@ -301,5 +312,90 @@ test.describe('the design quote', () => {
     const itemized = page.waitForRequest((r) => r.url().endsWith(`/api/cabinet-estimates/${ID}/export/pdf`));
     await page.locator('button[title="Export PDF"]').first().click();
     await itemized;
+  });
+});
+
+
+const SKETCH_DIALOG = 'PDF with 2D sketch';
+const itemizedDialog = (page: Page) => dialog(page, SKETCH_DIALOG);
+const exportItemized = (page: Page, sent: Sent[]) =>
+  exportIt(page, sent, { name: SKETCH_DIALOG, file: 'cabinet_estimate_1_Old_Rd.pdf' });
+
+test.describe('the itemized PDF with its 2D sketch', () => {
+  test.use({ viewport: { width: 1600, height: 1000 } });
+  test.setTimeout(420_000);
+
+  async function openSketchDialog(page: Page) {
+    await page.getByRole('button', { name: /^Export/ }).hover({ timeout: 120_000 });
+    await page.getByRole('menuitem', { name: /PDF with 2D sketch/ }).click();
+    await expect(itemizedDialog(page)).toBeVisible();
+  }
+
+  test('sends the floor plan and, when ticked, an elevation per run, never 3D', async ({ page }, testInfo) => {
+    const sent = await start(page);
+    await openSketchDialog(page);
+    await expect(itemizedDialog(page).getByRole('checkbox', { name: /Floor plan/ })).toBeChecked();
+    await expect(itemizedDialog(page).getByRole('checkbox', { name: /Front elevations/ })).not.toBeChecked();
+    await expect(itemizedDialog(page).getByRole('checkbox', { name: /3D views/ })).toHaveCount(0);
+    await itemizedDialog(page).getByRole('checkbox', { name: /Front elevations/ }).check();
+    await itemizedDialog(page).screenshot({ path: testInfo.outputPath('modal.png') });
+    const body = await exportItemized(page, sent);
+
+    expect(body.itemized).toBe(true);
+    expect(body.show_signature).toBe(true);
+    expect(body.render).toBeUndefined();
+    const { plan, elevations, views } = body.drawings!;
+    expect(isPng(plan)).toBe(true);
+    expect(Buffer.from(plan!, 'base64').length).toBeGreaterThan(DRAWN_PNG_SIZE);
+    expect(elevations!.map((e) => e.label)).toEqual(['North wall', 'East wall', 'Island']);
+    for (const e of elevations!) expect(isPng(e.image)).toBe(true);
+    expect(views).toBeUndefined();
+    fs.writeFileSync(testInfo.outputPath('drawings.json'), JSON.stringify(body.drawings));
+  });
+
+  test('can go without the signature, and with nothing ticked is the plain PDF', async ({ page }) => {
+    const sent = await start(page);
+    await openSketchDialog(page);
+    await itemizedDialog(page).getByRole('checkbox', { name: /Signature block/ }).uncheck();
+    const onlyPlan = await exportItemized(page, sent);
+    expect(onlyPlan.show_signature).toBe(false);
+    expect(isPng(onlyPlan.drawings!.plan)).toBe(true);
+    expect(onlyPlan.drawings!.elevations).toBeUndefined();
+
+    await openSketchDialog(page);
+    await itemizedDialog(page).getByRole('checkbox', { name: /Floor plan/ }).uncheck();
+    const none = await exportItemized(page, sent);
+    expect(none.itemized).toBe(true);
+    expect(none.drawings).toBeUndefined();
+  });
+
+  test('leaves the one-click PDFs without drawings', async ({ page }) => {
+    const sent = await start(page);
+    await page.getByRole('button', { name: /^Export/ }).hover({ timeout: 120_000 });
+    const download = page.waitForEvent('download', { timeout: 60_000 });
+    await page.getByRole('menuitem', { name: 'PDF with signature' }).click();
+    await download;
+    await expect.poll(() => sent.length).toBe(1);
+    expect(sent[0]).toEqual({ itemized: true });
+  });
+
+  test('says so when nothing is drawn yet, and still exports', async ({ page }) => {
+    const empty = { ...SKETCH, overlay_data: { walls: [], cabinets: [], appliances: [], element_order: [] } };
+    const sent = await start(page, { sketch: empty });
+    await openSketchDialog(page);
+    await expect(itemizedDialog(page).getByText(/Nothing is drawn for this estimate yet/)).toBeVisible();
+    await expect(itemizedDialog(page).getByRole('checkbox', { name: /Floor plan/ })).toBeDisabled();
+    const body = await exportItemized(page, sent);
+    expect(body.drawings).toBeUndefined();
+  });
+
+  test('is on the list too', async ({ page }) => {
+    const sent = await start(page, { path: '/cabinet-estimates' });
+    await page.locator('button[title="Export PDF"]').first().hover({ timeout: 120_000 });
+    await page.getByRole('menuitem', { name: /PDF with 2D sketch/ }).click();
+    await expect(itemizedDialog(page)).toBeVisible();
+    const body = await exportItemized(page, sent);
+    expect(body.itemized).toBe(true);
+    expect(isPng(body.drawings!.plan)).toBe(true);
   });
 });

@@ -330,6 +330,7 @@ class CabinetExportService:
         show_signature: bool = True,
         image_loader=None,
         render: Optional[str] = None,
+        drawings: Optional[Dict[str, Any]] = None,
     ) -> io.BytesIO:
         """Generate a professional PDF estimate.
 
@@ -337,7 +338,13 @@ class CabinetExportService:
         (pictures read with image_loader(file_id) -> bytes) and, when the
         browser sent one, its 3D view (render, base64). The restoration's PDF
         - the one the carrier gets - never has either.
+
+        Either one carries the kitchen's 2D sketch after its total when the
+        person exporting asked for it: drawings, base64 pictures drawn in the
+        browser, {plan, elevations: [{label, image}]}; any 3D views in it are
+        not used here.
         """
+        from .design_quote_pdf import DRAWINGS_NOTE, plan_and_elevations
         from .proposal_pdf import render_picture, selected_products
 
         is_option = estimate.get("kind") == "option"
@@ -870,6 +877,22 @@ class CabinetExportService:
             ),
         ]))
         elements.append(totals_table)
+
+        # ══════════════════════════════════════
+        # THE 2D SKETCH, when asked for
+        # ══════════════════════════════════════
+
+        sketch = plan_and_elevations(
+            drawings, usable_w, section_title_style,
+            ParagraphStyle("DrawingCaption", fontSize=9, fontName="Helvetica-Bold",
+                           textColor=brand_dark, spaceBefore=4, spaceAfter=4),
+            small_grey,
+        )
+        if sketch:
+            elements.append(Spacer(1, 6))
+            elements.extend(sketch)
+            elements.append(Spacer(1, 4))
+            elements.append(Paragraph(DRAWINGS_NOTE, small_grey))
 
         # ══════════════════════════════════════
         # TERMS & CONDITIONS

@@ -46,7 +46,7 @@ import CabinetEstimateResult from '../components/cabinet-estimate/CabinetEstimat
 import CabinetPurchaseOrder from '../components/cabinet-estimate/CabinetPurchaseOrder';
 import CabinetEstimateHistory from '../components/cabinet-estimate/CabinetEstimateHistory';
 import CabinetSketchEditor from '../components/cabinet-estimate/sketch/CabinetSketchEditor';
-import KitchenDesignQuoteModal from '../components/cabinet-estimate/KitchenDesignQuoteModal';
+import KitchenPdfModal, { type KitchenPdfFormat } from '../components/cabinet-estimate/KitchenPdfModal';
 import KitchenGroupBar from '../components/cabinet-estimate/KitchenGroupBar';
 import KitchenGroupCompareDrawer from '../components/cabinet-estimate/KitchenGroupCompareDrawer';
 import KitchenSelections from '../components/cabinet-estimate/KitchenSelections';
@@ -270,7 +270,9 @@ const CabinetEstimateDetail: React.FC = () => {
   const headerSlot = useHeaderSlot();
   const queryClient = useQueryClient();
   const [form] = Form.useForm();
-  const [designQuoteFor, setDesignQuoteFor] = useState<string | null>(null);
+  // The PDF dialog with drawings: open for an estimate, in one of its formats.
+  const [pdfFor, setPdfFor] = useState<string | null>(null);
+  const [pdfFormat, setPdfFormat] = useState<KitchenPdfFormat>('design');
   const [perimeterBoxes, setPerimeterBoxes] = useState<CabinetBoxCreate[]>([]);
   const [islandBoxes, setIslandBoxes] = useState<CabinetBoxCreate[]>([]);
   // Bumped when the sketch adds, swaps or deletes a cabinet, so the box list is saved (see saveSketchBoxes).
@@ -1411,6 +1413,7 @@ const CabinetEstimateDetail: React.FC = () => {
   const exportItems = [
     { key: 'with-sig', label: 'PDF with signature', disabled: draft },
     { key: 'no-sig', label: 'PDF without signature', disabled: draft },
+    { key: 'with-sketch', label: 'PDF with 2D sketch…', disabled: draft },
     { type: 'divider' as const },
     { key: 'design', label: 'Design quote (drawings optional)…', disabled: draft },
     // The customer's side-by-side of the whole job; never for the carrier
@@ -1422,8 +1425,9 @@ const CabinetEstimateDetail: React.FC = () => {
     ...(draft ? [{ type: 'divider' as const }, { key: 'why', label: 'Calculate first to make the PDFs', disabled: true }] : []),
   ];
   const onExport = ({ key }: { key: string }) => {
-    if (key === 'design') {
-      setDesignQuoteFor(id!);
+    if (key === 'design' || key === 'with-sketch') {
+      setPdfFormat(key === 'design' ? 'design' : 'itemized');
+      setPdfFor(id!);
       return;
     }
     if (key === 'excel') {
@@ -1613,7 +1617,7 @@ const CabinetEstimateDetail: React.FC = () => {
         </div>
       </div>
 
-      <KitchenDesignQuoteModal estimateId={designQuoteFor} onClose={() => setDesignQuoteFor(null)} />
+      <KitchenPdfModal estimateId={pdfFor} format={pdfFormat} onClose={() => setPdfFor(null)} />
       <KitchenGroupCompareDrawer
         open={compareOpen}
         onClose={() => setCompareOpen(false)}

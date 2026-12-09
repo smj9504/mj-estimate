@@ -1,8 +1,12 @@
 /**
- * Exporting the design quote, the other format of a kitchen estimate's PDF:
- * whether it carries the kitchen's drawings and a signature block. The
- * drawings are made here in the browser from what is saved, and sent with the
- * request.
+ * Exporting a kitchen estimate's PDF with its drawings: which drawings, and
+ * whether it has a signature block. The drawings are made here in the browser
+ * from what is saved, and sent with the request.
+ *
+ * - design: the design quote, the other format of the PDF, with the floor
+ *   plan, front elevations and 3D views to choose from.
+ * - itemized: the itemized PDF, the carrier's, with the 2D sketch only (floor
+ *   plan, front elevations). Its one-click export still has no drawings.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -14,13 +18,29 @@ import { hasDrawing } from './sketch/kitchenDrawingModel';
 
 const { Text } = Typography;
 
-interface KitchenDesignQuoteModalProps {
+export type KitchenPdfFormat = 'design' | 'itemized';
+
+const FORMATS: Record<KitchenPdfFormat, { title: string; about: string }> = {
+  design: {
+    title: 'Design quote',
+    about:
+      'Each section of the work with its price and what’s in it, without unit prices, for the customer to read. The ' +
+      'itemized quote stays the one for the carrier.',
+  },
+  itemized: {
+    title: 'PDF with 2D sketch',
+    about: 'The itemized PDF, line by line with unit prices, with the kitchen’s sketch after the total.',
+  },
+};
+
+interface KitchenPdfModalProps {
   /** The estimate to export; closed while there is none. */
   estimateId: string | null;
+  format: KitchenPdfFormat;
   onClose: () => void;
 }
 
-const KitchenDesignQuoteModal: React.FC<KitchenDesignQuoteModalProps> = ({ estimateId, onClose }) => {
+const KitchenPdfModal: React.FC<KitchenPdfModalProps> = ({ estimateId, format, onClose }) => {
   const [plan, setPlan] = useState(true);
   const [elevations, setElevations] = useState(false);
   const [views3d, setViews3d] = useState(true);
@@ -45,12 +65,13 @@ const KitchenDesignQuoteModal: React.FC<KitchenDesignQuoteModalProps> = ({ estim
     enabled: !!estimateId,
     gcTime: 0,
   });
+  const offers3d = format === 'design';
   const drawable = hasDrawing(sketch?.overlay_data);
   const withPlan = drawable && plan;
   const withElevations = drawable && elevations;
-  const with3d = drawable && views3d;
+  const with3d = offers3d && drawable && views3d;
 
-  const exportQuote = async () => {
+  const exportPdf = async () => {
     const id = estimateId!;
     try {
       let drawings;
@@ -69,7 +90,11 @@ const KitchenDesignQuoteModal: React.FC<KitchenDesignQuoteModalProps> = ({ estim
         }));
       }
       setBusy('Making the PDF…');
-      await cabinetEstimateService.exportDesignQuotePdf(id, { show_signature: signature, drawings });
+      if (format === 'design') {
+        await cabinetEstimateService.exportDesignQuotePdf(id, { show_signature: signature, drawings });
+      } else {
+        await cabinetEstimateService.exportPdf(id, { show_signature: signature, drawings });
+      }
       if (missed.length > 0) {
         message.warning(`The ${missed.join(' and ')} could not be drawn in this browser, so the PDF went without them`);
       }
@@ -83,10 +108,10 @@ const KitchenDesignQuoteModal: React.FC<KitchenDesignQuoteModalProps> = ({ estim
 
   return (
     <Modal
-      title="Design quote"
+      title={FORMATS[format].title}
       open={!!estimateId}
       onCancel={onClose}
-      onOk={exportQuote}
+      onOk={exportPdf}
       okText={busy ?? 'Export PDF'}
       okButtonProps={{ loading: !!busy, disabled: isLoading }}
       cancelButtonProps={{ disabled: !!busy }}
@@ -94,10 +119,7 @@ const KitchenDesignQuoteModal: React.FC<KitchenDesignQuoteModalProps> = ({ estim
       maskClosable={!busy}
       destroyOnClose
     >
-      <Text type="secondary">
-        Each section of the work with its price and what’s in it, without unit prices, for the customer to read. The
-        itemized quote stays the one for the carrier.
-      </Text>
+      <Text type="secondary">{FORMATS[format].about}</Text>
       <Space direction="vertical" size={8} style={{ display: 'flex', marginTop: 16 }}>
         <Checkbox checked={withPlan} disabled={!drawable || !!busy} onChange={(e) => setPlan(e.target.checked)}>
           Floor plan
@@ -105,9 +127,11 @@ const KitchenDesignQuoteModal: React.FC<KitchenDesignQuoteModalProps> = ({ estim
         <Checkbox checked={withElevations} disabled={!drawable || !!busy} onChange={(e) => setElevations(e.target.checked)}>
           Front elevations
         </Checkbox>
-        <Checkbox checked={with3d} disabled={!drawable || !!busy} onChange={(e) => setViews3d(e.target.checked)}>
-          3D views
-        </Checkbox>
+        {offers3d && (
+          <Checkbox checked={with3d} disabled={!drawable || !!busy} onChange={(e) => setViews3d(e.target.checked)}>
+            3D views
+          </Checkbox>
+        )}
         {with3d && (
           <Radio.Group
             size="small"
@@ -134,4 +158,4 @@ const KitchenDesignQuoteModal: React.FC<KitchenDesignQuoteModalProps> = ({ estim
   );
 };
 
-export default KitchenDesignQuoteModal;
+export default KitchenPdfModal;

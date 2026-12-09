@@ -155,14 +155,21 @@ export const cabinetEstimateService = {
 
   /**
    * The estimate's PDF. An option's can carry its 3D view (`render`, base64);
-   * the restoration's never does - it goes to the carrier as it is.
+   * the restoration's never does - it goes to the carrier as it is. Either can
+   * carry the kitchen's 2D sketch when asked (`drawings`: plan, elevations).
    */
-  async exportPdf(id: string, options?: { show_signature?: boolean; address?: string; render?: string | null }) {
-    const response = options?.render
+  async exportPdf(id: string, options?: {
+    show_signature?: boolean;
+    address?: string;
+    render?: string | null;
+    drawings?: Pick<KitchenDrawings, 'plan' | 'elevations'>;
+  }) {
+    const response = options?.render || options?.drawings
       ? await api.post(`${BASE_URL}/${id}/export/pdf`, {
-        render: options.render,
+        render: options.render ?? undefined,
+        drawings: options.drawings,
         show_signature: options.show_signature ?? true,
-      }, { responseType: 'blob', timeout: 60000 })
+      }, { responseType: 'blob', timeout: 120000 })
       : await api.get(`${BASE_URL}/${id}/export/pdf`, {
         responseType: 'blob',
         params: options?.show_signature === false ? { show_signature: false } : undefined,
