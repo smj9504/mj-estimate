@@ -108,8 +108,9 @@ import {
   reconcileAppliances,
 } from './sketchAppliances';
 import { settleBlindEnds, withPatches } from './blindCornerEnd';
-import { TRIM_FIELDS, TRIM_FIELD_LABELS, takeoffTrim, type TrimCounts } from './cabinetTrimTakeoff';
-import { perimeterTop, type PlanAngledCorners } from './cabinetCountertop';
+import { TRIM_FIELDS, TRIM_FIELD_LABELS, takeoffTrim } from './cabinetTrimTakeoff';
+import { perimeterTop } from './cabinetCountertop';
+import { planTakeoffOf, type PlanTakeoff } from './cabinetPlanTakeoff';
 import { applianceSolids, cabinetSolids, wallSolids } from './cabinet3dModel';
 import { backsplashLayout, faceKeeps, splashOnRun, splashPieces, type BacksplashSpec, type SplashFace, type SplashSpan } from './cabinetBacksplash';
 import { pxToIn } from './cabinetSketchLayout';
@@ -213,8 +214,6 @@ export interface CabinetSketchEditorProps {
    * `box`, splitting it off its row when the row is for several.
    */
   onCabinetEdited?: (key: string, box: BoxFields) => void;
-  /** "Use in estimate" on the plan's angled-joint count — set the Edit tab's Angled Joints to it. */
-  onApplyAngledJoints?: (count: number) => void;
   /** The Edit tab's island seating overhang, inches (0 = edge overhang only), for the island top. */
   islandSeatingIn?: number;
   /**
@@ -228,15 +227,12 @@ export interface CabinetSketchEditorProps {
   /** "Use in estimate" on the plan's perimeter countertop — set the Edit tab's countertop SF, and its angled corners, to it. */
   onApplyCountertop?: (top: { sf: number; angledCorners: number }) => void;
   /**
-   * The angled corners of the perimeter and island tops as drawn, once the
-   * sketch is open with cabinets in it and whenever they change: the Edit
-   * tab's Angled corners follow them.
+   * What the plan counts for the Edit tab (see cabinetPlanTakeoff): the
+   * tops' angled corners, Angled Joints, Trim & Finished Panels and the
+   * Peninsula Back Panel. Sent once the sketch has opened and whenever it
+   * changes; null while no cabinets are drawn. The Edit tab follows it.
    */
-  onAngledCorners?: (corners: PlanAngledCorners) => void;
-  /** "Use in estimate" on the plan's peninsula back — set the Edit tab's Peninsula Back Panel SF to it. */
-  onApplyPeninsulaBack?: (sf: number) => void;
-  /** "Use in estimate" on the plan's trim count — set the Edit tab's Trim & Finished Panels to it. */
-  onApplyTrim?: (counts: TrimCounts) => void;
+  onPlanTakeoff?: (takeoff: PlanTakeoff | null) => void;
   /** The Edit tab's Appliance Detach & Reset list (empty when that is off) — the appliances the sketch shows. */
   applianceList?: { type: string; qty: number }[];
   /** Bowls of the sink drawn on each sink base: the Edit tab's sink type. */
@@ -297,14 +293,11 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   onCabinetPlaced,
   onCabinetsRemoved,
   onCabinetEdited,
-  onApplyAngledJoints,
   islandSeatingIn = 0,
   islandTwoSided = false,
   onApplyIslandTopSf,
   onApplyCountertop,
-  onAngledCorners,
-  onApplyPeninsulaBack,
-  onApplyTrim,
+  onPlanTakeoff,
   applianceList = NO_LIST,
   sinkBowls: scopeSinkBowls = 1,
   products = null,
@@ -902,14 +895,24 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     () => perimeterTop(cabinets, appliances, walls, CABINET_PRESETS, scalePixelsPerFoot),
     [cabinets, appliances, walls, scalePixelsPerFoot]
   );
-  // Both tops' angled corners, to the Edit tab as they change; nothing while nothing is drawn.
-  const onAngledCornersRef = useRef(onAngledCorners);
-  onAngledCornersRef.current = onAngledCorners;
-  const drawn = cabinets.length > 0;
+  // What the Edit tab takes from the plan, sent as it changes (keyed by its
+  // numbers, so a drag that changes none of them sends nothing).
+  const takeoffKey = JSON.stringify(
+    planTakeoffOf({
+      cabinetCount: cabinets.length,
+      wallCount: walls.length,
+      perimeterCorners: counterTop.angledCorners,
+      islandCorners: islandTop.angledCorners,
+      angledJoints,
+      trim: trim.counts,
+      peninsulaBackSf: counterTop.openBackSf,
+    })
+  );
+  const onPlanTakeoffRef = useRef(onPlanTakeoff);
+  onPlanTakeoffRef.current = onPlanTakeoff;
   useEffect(() => {
-    if (!loaded || !drawn) return;
-    onAngledCornersRef.current?.({ perimeter: counterTop.angledCorners, island: islandTop.angledCorners });
-  }, [loaded, drawn, counterTop.angledCorners, islandTop.angledCorners]);
+    if (loaded) onPlanTakeoffRef.current?.(JSON.parse(takeoffKey) as PlanTakeoff | null);
+  }, [loaded, takeoffKey]);
 
   // The right-click panel: the cabinet it edits, and where it opened in the plan's frame.
   const [editPanel, setEditPanel] = useState<{ id: string; left: number; top: number } | null>(null);
@@ -1655,13 +1658,15 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     );
   });
 
-  // What the plan counts for the estimate, each with its "Use in estimate":
-  // as rows in the panel beside the form, or along the foot of the drawing.
+  // What the plan counts for the estimate: as rows in the panel beside the
+  // form, or along the foot of the drawing. The areas go in by "Use in
+  // estimate"; the trim, peninsula back and angled joints the Edit tab follows.
   const trimDetail = (
     <div style={{ maxWidth: 440, fontSize: 13 }}>
       {walls.length === 0 && (
         <div style={{ color: '#a65208', marginBottom: 6 }}>
-          No walls drawn yet, so every run end reads as open. Draw the walls first.
+          No walls drawn yet, so every run end reads as open. Draw the walls first: until then the
+          Edit tab&apos;s Trim &amp; Finished Panels are typed in by hand.
         </div>
       )}
       {TRIM_FIELDS.map((f) => (
@@ -1684,7 +1689,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
         appliance-wide gap in the run (nothing), or open (end panel). A tall beside a base shows above the counter. A Fridge Deep Upper marks the
         refrigerator opening. A dishwasher counts only once the Appliance Detach &amp; Reset list puts it
         on the plan. Island ends are priced by the island&apos;s End Panel SF, angled joints by Angled
-        Joints.
+        Joints.{walls.length > 0 && ' The Edit tab’s Trim & Finished Panels follow these counts: change the drawing to change them.'}
       </div>
     </div>
   );
@@ -1783,8 +1788,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
           key: 'peninsula',
           label: 'Peninsula back',
           value: `${counterTop.openBackLf} LF`,
-          tip: `Bases with no wall or cabinet behind them: the top runs ${TOP_EDGE_OVERHANG_IN}" past their backs, and each back takes a finished panel — ${counterTop.openBackSf} SF at the boxes' height. Use in estimate sets the Peninsula Back Panel.`,
-          use: onApplyPeninsulaBack ? () => onApplyPeninsulaBack(counterTop.openBackSf) : undefined,
+          tip: `Bases with no wall or cabinet behind them: the top runs ${TOP_EDGE_OVERHANG_IN}" past their backs, and each back takes a finished panel — ${counterTop.openBackSf} SF at the boxes' height. The Edit tab's Peninsula Back Panel follows it.`,
         }]
       : []),
     ...(islandTop.sf > 0
@@ -1806,7 +1810,6 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
           label: 'Trim & panels',
           value: String(trimTotal),
           detail: trimDetail,
-          use: onApplyTrim && walls.length > 0 ? () => onApplyTrim(trim.counts) : undefined,
         }]
       : []),
     ...(splashLayout.faces.length > 0
@@ -1824,8 +1827,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
           key: 'angled',
           label: 'Angled joints',
           value: String(angledJoints),
-          tip: 'Floor cabinets joined at an angle other than 90° in this plan. Each needs an angled filler and fitting, and an angled countertop cut; Angled Joints bills them.',
-          use: onApplyAngledJoints ? () => onApplyAngledJoints(angledJoints) : undefined,
+          tip: "Floor cabinets joined at an angle other than 90° in this plan. Each needs an angled filler and fitting, and an angled countertop cut; the Edit tab's Angled Joints follows this count and bills them.",
         }]
       : []),
     ...(appliances.length > 0

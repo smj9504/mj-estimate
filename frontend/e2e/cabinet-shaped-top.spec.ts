@@ -1,9 +1,10 @@
 import { test, expect as baseExpect, Page } from '@playwright/test';
 
 // A kitchen whose walls aren't square, with a peninsula: the Sketch draws
-// the countertop to the cabinets' shape, counts its angled corner and the
-// peninsula's open back, and "Use" puts them in the estimate. Runs against
-// the dev server with /api answered here.
+// the countertop to the cabinets' shape and counts its angled corner, the
+// peninsula's open back and the trim; "Use" puts the top's area in the
+// estimate, and the counts follow the plan on their own. Runs against the
+// dev server with /api answered here.
 
 const expect = baseExpect.configure({ timeout: 20_000 });
 
@@ -159,7 +160,7 @@ const countValue = (page: Page, label: string) =>
 test.describe('a countertop drawn to angled walls and a peninsula', () => {
   test.use({ viewport: { width: 1500, height: 1100 } });
 
-  test('the plan counts the angled corner and the open back, and Use puts them in the estimate', async ({ page }, testInfo) => {
+  test('the plan counts the angled corner and the open back, and Use puts the top in the estimate', async ({ page }, testInfo) => {
     await start(page);
     await page.locator('.konvajs-content').first().screenshot({ path: testInfo.outputPath('plan.png') });
 
@@ -175,13 +176,66 @@ test.describe('a countertop drawn to angled walls and a peninsula', () => {
     await expect(countValue(page, 'Peninsula back')).toHaveText('3 LF');
 
     await page.getByRole('button', { name: 'Use the countertop in the estimate' }).click();
-    await page.getByRole('button', { name: 'Use the peninsula back in the estimate' }).click();
+    // The peninsula back follows the plan: nothing to press.
+    await expect(page.getByRole('button', { name: 'Use the peninsula back in the estimate' })).toHaveCount(0);
 
     await page.getByRole('tab', { name: 'Edit' }).click();
     await expect(page.locator('#countertop_sqft')).toHaveValue(String(sf));
     await expect(page.locator('#countertop_angled_corners')).toHaveValue('1');
     // 36" of back, 34.5" high.
     await expect(page.locator('#peninsula_back_panel_sqft')).toHaveValue('8.6');
+    await expect(page.locator('#peninsula_back_panel_sqft')).toBeDisabled();
+  });
+
+  test('Trim & Finished Panels and Angled Joints follow the plan, from when the page opens', async ({ page }, testInfo) => {
+    // Counts typed in by hand before, and the Sketch not opened yet.
+    const typed = {
+      ...ESTIMATE,
+      filler_count: 5,
+      angled_joint_count: 0,
+      end_panel_counts: { base: 0, wall: 1, tall: 0, refrigerator: 0 },
+      dishwasher_return_panel_count: 2,
+    };
+    await start(page, { estimate: typed, openSketch: false });
+    const field = (name: string) => page.locator(`#${name}`);
+    const expectCounts = async (counts: Record<string, string>) => {
+      for (const [name, value] of Object.entries(counts)) await expect(field(name)).toHaveValue(value);
+    };
+    // The blind corner's free left end, DB15's free right end and the leg's
+    // free end take base panels; the leg's end at the blind corner's doors a filler.
+    await expectCounts({
+      filler_count: '1',
+      angled_joint_count: '1',
+      end_panel_base: '3',
+      end_panel_wall: '0',
+      end_panel_tall: '0',
+      end_panel_refrigerator: '0',
+      peninsula_back_panel_sqft: '8.6',
+      dishwasher_return_panel_count: '0',
+    });
+    for (const name of ['filler_count', 'angled_joint_count', 'end_panel_base', 'end_panel_refrigerator', 'dishwasher_return_panel_count']) {
+      await expect(field(name)).toBeDisabled();
+    }
+    await expect(page.getByTestId('trim-source')).toHaveText(/From the Sketch/);
+    await page
+      .locator('div')
+      .filter({ has: page.getByTestId('trim-source') })
+      .last()
+      .screenshot({ path: testInfo.outputPath('trim-from-sketch.png') });
+
+    // Take out the DB15 that turns with the angled wall: B15 now ends at the
+    // wall (a filler), and no joint is angled.
+    await page.getByRole('tab', { name: 'Sketch' }).click();
+    await page.locator('.konvajs-content').first().waitFor();
+    await page.getByRole('button', { name: 'Fit the drawing to the view' }).click();
+    await expect(page.getByRole('button', { name: 'Use the trim & panels in the estimate' })).toHaveCount(0);
+    const db15 = await onScreen(page, DB15.x - 7.5 * S, DB15.y + 32.5 * S);
+    await page.mouse.click(db15.x, db15.y);
+    await page.keyboard.press('Delete');
+    await expect(countValue(page, 'Countertop')).toHaveText(/^[\d.]+ SF$/);
+
+    await page.getByRole('tab', { name: 'Edit' }).click();
+    await expectCounts({ filler_count: '2', angled_joint_count: '0', end_panel_base: '2', peninsula_back_panel_sqft: '8.6' });
   });
 
   test('ticking Include Countertop brings the angled corner the plan has, and it follows the plan', async ({ page }, testInfo) => {

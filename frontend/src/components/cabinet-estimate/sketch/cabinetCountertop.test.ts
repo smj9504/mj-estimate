@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { perimeterTop, planAngledCorners } from './cabinetCountertop';
+import { perimeterTop } from './cabinetCountertop';
 import { islandTopAngledCorners, pointOnCabinet } from './cabinetSketchLayout';
 import type { PresetCatalog } from './cabinetSketchLayout';
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
@@ -176,19 +176,5 @@ describe('islandTopAngledCorners', () => {
     const b = cab('b', 'B30', a.width, 300, -45, { location: 'island' });
     expect(islandTopAngledCorners([a, b], SCALE)).toBe(1);
     expect(islandTopAngledCorners([{ ...a, location: 'perimeter' }, { ...b, location: 'perimeter' }], SCALE)).toBe(0);
-  });
-});
-
-describe('planAngledCorners', () => {
-  it("counts the perimeter top's and the island top's angled corners, and nothing with nothing drawn", () => {
-    // A perimeter run turning 45° away from the room, and an island with one angled joint.
-    const a = cab('a', 'B30', 0, 0);
-    const b = cab('b', 'B30', a.width, 0, -45);
-    const ia = cab('ia', 'B30', 0, 300, 0, { location: 'island' });
-    const ib = cab('ib', 'B30', ia.width, 300, -45, { location: 'island' });
-    expect(planAngledCorners([a, b, ia, ib], [], [], PRESETS, SCALE)).toEqual({ perimeter: 1, island: 1 });
-    expect(planAngledCorners([a, cab('c', 'B30', a.width, 0)], [], [], PRESETS, SCALE)).toEqual({ perimeter: 0, island: 0 });
-    // Nothing drawn: no count, so one typed in by hand stays.
-    expect(planAngledCorners([], [], [], PRESETS, SCALE)).toBeNull();
   });
 });

@@ -30,7 +30,6 @@ import {
   cabinetSizeIn,
   cornerFootprint,
   inToPx,
-  islandTopAngledCorners,
   pointOnCabinet,
   polygonUnion,
   pxToIn,
@@ -329,27 +328,11 @@ export function perimeterTop(
   };
 }
 
-/** The angled corners the plan's countertops have, each a cut templated on site. */
+/**
+ * The angled corners the plan's countertops have, each a cut templated on
+ * site: what the Edit tab's two Angled corners hold (see cabinetPlanTakeoff).
+ */
 export interface PlanAngledCorners {
   perimeter: number;
   island: number;
-}
-
-/**
- * How many angled corners the perimeter top and the island top have, as
- * drawn: what the Edit tab's two Angled corners hold. `null` with no
- * cabinets drawn, so a count typed in by hand stays.
- */
-export function planAngledCorners(
-  cabinets: CabinetSketchCabinet[],
-  appliances: CabinetSketchAppliance[],
-  walls: CabinetSketchWall[],
-  presets: PresetCatalog,
-  scalePx: number
-): PlanAngledCorners | null {
-  if (cabinets.length === 0) return null;
-  return {
-    perimeter: perimeterTop(cabinets, appliances, walls, presets, scalePx).angledCorners,
-    island: islandTopAngledCorners(cabinets, scalePx),
-  };
 }

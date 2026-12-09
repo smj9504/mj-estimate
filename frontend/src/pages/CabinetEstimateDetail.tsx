@@ -53,10 +53,9 @@ import KitchenSelections from '../components/cabinet-estimate/KitchenSelections'
 import { boxKey } from '../components/cabinet-estimate/sketch/cabinetSketchLayout';
 import { SINK_SPECIALTIES } from '../components/cabinet-estimate/sketch/sketchAppliances';
 import { ovenDetachReset } from '../components/cabinet-estimate/ovenDetachReset';
-import { planAngledCorners, type PlanAngledCorners } from '../components/cabinet-estimate/sketch/cabinetCountertop';
+import { planTakeoff, planTakeoffFields, type PlanTakeoff } from '../components/cabinet-estimate/sketch/cabinetPlanTakeoff';
 import { cabinetSketchService } from '../services/cabinetSketchService';
 import type { BoxFields } from '../components/cabinet-estimate/cabinetBoxChoices';
-import { TRIM_FIELDS, TRIM_FIELD_LABELS } from '../components/cabinet-estimate/sketch/cabinetTrimTakeoff';
 import type { CabinetBoxCreate, CabinetEstimate, CabinetEstimateUpdate } from '../types/cabinetEstimate';
 import { memberName } from '../types/cabinetEstimate';
 import type { CabinetTier } from '../types/cabinetEstimate';
@@ -623,36 +622,36 @@ const CabinetEstimateDetail: React.FC = () => {
     if (patch) form.setFieldsValue(patch);
   }, [perimeterBoxes, islandBoxes, form]);
 
-  // The countertops' angled corners follow the plan: counted from the saved
-  // sketch when the page opens, then live from the Sketch once it is open.
-  // With nothing drawn, they are typed in by hand.
-  const [liveCorners, setLiveCorners] = useState<PlanAngledCorners | null>(null);
+  // What the plan counts follows it (see cabinetPlanTakeoff): the countertops'
+  // angled corners, Angled Joints, Trim & Finished Panels and the Peninsula
+  // Back Panel. Counted from the saved sketch when the page opens, then live
+  // from the Sketch once it is open. Until the plan can count one, it is typed
+  // in by hand.
+  // undefined: the Sketch hasn't counted yet; null: it has, and nothing is drawn.
+  const [livePlan, setLivePlan] = useState<PlanTakeoff | null | undefined>(undefined);
   const { data: savedSketch } = useQuery({
-    queryKey: ['cabinet-sketch-corners', id],
+    queryKey: ['cabinet-sketch-takeoff', id],
     queryFn: () => cabinetSketchService.getSketch(id!),
     enabled: !!id && !sketchMounted,
     staleTime: Infinity,
     gcTime: 0,
   });
-  const savedCorners = useMemo(() => {
+  const savedPlan = useMemo(() => {
     const od = savedSketch?.overlay_data;
     if (!od) return null;
     const scale = savedSketch.scale_pixels_per_foot ?? 20;
-    return planAngledCorners(od.cabinets ?? [], od.appliances ?? [], od.walls ?? [], CABINET_PRESETS, scale);
+    return planTakeoff(od.cabinets ?? [], od.appliances ?? [], od.walls ?? [], CABINET_PRESETS, scale);
   }, [savedSketch]);
-  const planCorners = liveCorners ?? savedCorners;
-  // After the form is filled from the estimate (above), so a fresh copy of it doesn't put the saved count back.
+  const plan = livePlan !== undefined ? livePlan : savedPlan;
+  const planCorners = plan?.corners ?? null;
+  // After the form is filled from the estimate (above), so a fresh copy of it doesn't put the saved counts back.
   useEffect(() => {
-    if (!estimate || !planCorners) return;
-    const patch: { countertop_angled_corners?: number; island_countertop_angled_corners?: number } = {};
-    if ((form.getFieldValue('countertop_angled_corners') ?? 0) !== planCorners.perimeter) {
-      patch.countertop_angled_corners = planCorners.perimeter;
-    }
-    if ((form.getFieldValue('island_countertop_angled_corners') ?? 0) !== planCorners.island) {
-      patch.island_countertop_angled_corners = planCorners.island;
-    }
+    if (!estimate || !plan) return;
+    const patch = Object.fromEntries(
+      Object.entries(planTakeoffFields(plan)).filter(([name, value]) => (form.getFieldValue(name) ?? 0) !== value)
+    );
     if (Object.keys(patch).length > 0) form.setFieldsValue(patch);
-  }, [estimate, planCorners, form]);
+  }, [estimate, plan, form]);
 
   // ── Mutations ──
   const saveMutation = useMutation({
@@ -1195,7 +1194,7 @@ const CabinetEstimateDetail: React.FC = () => {
           const corners = angledCorners > 0 ? ` with ${angledCorners} angled corner${angledCorners === 1 ? '' : 's'}` : '';
           message.success(`Island countertop set to ${sf} SF${corners}${onEditTab} — Save or Save & Calculate to price it`);
         }}
-        onAngledCorners={setLiveCorners}
+        onPlanTakeoff={setLivePlan}
         onApplyCountertop={({ sf, angledCorners }) => {
           form.setFieldsValue({ countertop_sqft: sf, countertop_angled_corners: angledCorners });
           const corners = angledCorners > 0 ? ` with ${angledCorners} angled corner${angledCorners === 1 ? '' : 's'}` : '';
@@ -1203,19 +1202,6 @@ const CabinetEstimateDetail: React.FC = () => {
             `Countertop set to ${sf} SF${corners}${onEditTab} — ${includeCountertop ? '' : 'tick Include Countertop, then '}Save or Save & Calculate to price it`,
             6
           );
-        }}
-        onApplyPeninsulaBack={(sf) => {
-          form.setFieldsValue({ peninsula_back_panel_sqft: sf });
-          message.success(`Peninsula Back Panel set to ${sf} SF${onEditTab} — Save or Save & Calculate to price it`);
-        }}
-        onApplyAngledJoints={(count) => {
-          form.setFieldsValue({ angled_joint_count: count });
-          message.success(`Angled Joints set to ${count}${onEditTab} — Save or Save & Calculate to price it`);
-        }}
-        onApplyTrim={(counts) => {
-          form.setFieldsValue(counts);
-          const set = TRIM_FIELDS.map((f) => `${TRIM_FIELD_LABELS[f]} ${counts[f]}`).join(', ');
-          message.success(`Trim & Finished Panels set${onEditTab} (${set}) — Save or Save & Calculate to price them`, 6);
         }}
         backsplash={sketchBacksplash}
         onApplyBacksplash={({ tile, counter }) => {
@@ -2431,12 +2417,17 @@ const CabinetEstimateDetail: React.FC = () => {
                   </Row>
 
                   {/* Trim & finished panels — present on nearly every
-                      kitchen, so these are counted rather than assumed. */}
+                      kitchen, so these are counted rather than assumed:
+                      from the Sketch once it can (see cabinetPlanTakeoff). */}
                   <div style={{ borderTop: '1px solid #f0f0f0', margin: '8px 0 12px', paddingTop: 8 }}>
                     <Text type="secondary" style={{ fontSize: 12, display: 'block', marginBottom: 6 }}>
                       Trim &amp; Finished Panels
-                      <span style={{ marginLeft: 8, color: '#73726e' }}>
-                        — the Sketch tab counts these from the drawing: Trim &amp; panels → Use in estimate
+                      <span style={{ marginLeft: 8, color: '#73726e' }} data-testid="trim-source">
+                        {plan?.trim
+                          ? "— From the Sketch: change the drawing to change them (the Sketch's Trim & panels says where each goes)"
+                          : plan
+                            ? '— Angled Joints from the Sketch; the rest are counted there once its walls are drawn, typed in by hand until then'
+                            : '— counted from the Sketch once cabinets and walls are drawn there; typed in by hand until then'}
                       </span>
                     </Text>
                     <Row gutter={16}>
@@ -2447,7 +2438,7 @@ const CabinetEstimateDetail: React.FC = () => {
                           style={{ marginBottom: 8 }}
                           tooltip="Filler strips at run ends and inside corners. Walls are never plumb, so most kitchens need 2-6."
                         >
-                          <InputNumber min={0} max={30} size="small" style={{ width: '100%' }} />
+                          <InputNumber min={0} max={30} size="small" style={{ width: '100%' }} disabled={!!plan?.trim} />
                         </Form.Item>
                       </Col>
                       <Col xs={12} md={8}>
@@ -2455,9 +2446,9 @@ const CabinetEstimateDetail: React.FC = () => {
                           label="Angled Joints"
                           name="angled_joint_count"
                           style={{ marginBottom: 8 }}
-                          tooltip="Places a run or island turns at an angle other than 90°. Each adds a 45° angled filler and fitting, plus an angled countertop cut when a countertop is in scope. An angled top's extra slab is priced with the countertop: set its Angled corners there."
+                          tooltip="Places a run or island turns at an angle other than 90°. Each adds a 45° angled filler and fitting, plus an angled countertop cut when a countertop is in scope. An angled top's extra slab is priced with the countertop: its Angled corners. Counted from the Sketch once cabinets are drawn there."
                         >
-                          <InputNumber min={0} max={20} size="small" style={{ width: '100%' }} />
+                          <InputNumber min={0} max={20} size="small" style={{ width: '100%' }} disabled={!!plan} />
                         </Form.Item>
                       </Col>
                       <Col xs={12} md={8}>
@@ -2467,7 +2458,7 @@ const CabinetEstimateDetail: React.FC = () => {
                           style={{ marginBottom: 8 }}
                           tooltip="Finished panel where a base run ends in open space."
                         >
-                          <InputNumber min={0} max={20} size="small" style={{ width: '100%' }} />
+                          <InputNumber min={0} max={20} size="small" style={{ width: '100%' }} disabled={!!plan?.trim} />
                         </Form.Item>
                       </Col>
                       <Col xs={12} md={8}>
@@ -2476,7 +2467,7 @@ const CabinetEstimateDetail: React.FC = () => {
                           name="end_panel_wall"
                           style={{ marginBottom: 8 }}
                         >
-                          <InputNumber min={0} max={20} size="small" style={{ width: '100%' }} />
+                          <InputNumber min={0} max={20} size="small" style={{ width: '100%' }} disabled={!!plan?.trim} />
                         </Form.Item>
                       </Col>
                       <Col xs={12} md={8}>
@@ -2485,7 +2476,7 @@ const CabinetEstimateDetail: React.FC = () => {
                           name="end_panel_tall"
                           style={{ marginBottom: 8 }}
                         >
-                          <InputNumber min={0} max={20} size="small" style={{ width: '100%' }} />
+                          <InputNumber min={0} max={20} size="small" style={{ width: '100%' }} disabled={!!plan?.trim} />
                         </Form.Item>
                       </Col>
                       <Col xs={12} md={8}>
@@ -2493,9 +2484,9 @@ const CabinetEstimateDetail: React.FC = () => {
                           label="Fridge Deep Panels"
                           name="end_panel_refrigerator"
                           style={{ marginBottom: 8 }}
-                          tooltip="24&quot;-deep finished panel beside a refrigerator opening."
+                          tooltip="24&quot;-deep finished panel beside a refrigerator opening. The Sketch counts one on each open side of a Fridge Deep Upper."
                         >
-                          <InputNumber min={0} max={10} size="small" style={{ width: '100%' }} />
+                          <InputNumber min={0} max={10} size="small" style={{ width: '100%' }} disabled={!!plan?.trim} />
                         </Form.Item>
                       </Col>
                       <Col xs={12} md={8}>
@@ -2503,9 +2494,16 @@ const CabinetEstimateDetail: React.FC = () => {
                           label="Peninsula Back Panel (SF)"
                           name="peninsula_back_panel_sqft"
                           style={{ marginBottom: 8 }}
-                          tooltip="Finished panel on the open back of bases with no wall behind them (a peninsula), priced as an island's back panel. The Sketch measures it once the walls are drawn: Peninsula back → Use in estimate."
+                          tooltip="Finished panel on the open back of bases with no wall behind them (a peninsula), priced as an island's back panel. Measured from the Sketch once its walls are drawn."
                         >
-                          <InputNumber min={0} max={200} step={0.5} size="small" style={{ width: '100%' }} />
+                          <InputNumber
+                            min={0}
+                            max={200}
+                            step={0.5}
+                            size="small"
+                            style={{ width: '100%' }}
+                            disabled={plan?.peninsulaBackSf != null}
+                          />
                         </Form.Item>
                       </Col>
                       <Col xs={12} md={8}>
@@ -2513,9 +2511,9 @@ const CabinetEstimateDetail: React.FC = () => {
                           label="DW Return Panels"
                           name="dishwasher_return_panel_count"
                           style={{ marginBottom: 8 }}
-                          tooltip="Finished filler between the dishwasher opening and the adjacent cabinet or wall."
+                          tooltip="Finished filler between the dishwasher opening and the adjacent cabinet or wall. The Sketch counts a dishwasher once the Appliance Detach & Reset list puts it on the plan and it is dragged into its run."
                         >
-                          <InputNumber min={0} max={5} size="small" style={{ width: '100%' }} />
+                          <InputNumber min={0} max={5} size="small" style={{ width: '100%' }} disabled={!!plan?.trim} />
                         </Form.Item>
                       </Col>
                       <Col xs={12} md={8}>
