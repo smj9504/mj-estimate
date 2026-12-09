@@ -226,7 +226,7 @@ class CabinetEstimateBase(BaseModel):
     island_two_sided: bool = False
     # flat / shaker / beadboard: the island's back and ends
     island_panel_style: Optional[str] = Field("flat", max_length=20)
-    # none / corners / corners_between, and how many posts
+    # none / corners / corners_between / custom (placed on the Sketch), and how many posts
     island_posts: Optional[str] = Field("none", max_length=20)
     island_post_count: Optional[int] = Field(0, ge=0, le=60)
     countertop_material: Optional[str] = None

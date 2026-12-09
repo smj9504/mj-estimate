@@ -1156,7 +1156,8 @@ def calculate_estimate(
     island_two_sided: bool = False,
     # The island's back and ends: flat / shaker / beadboard
     # (ISLAND_PANEL_STYLE_PREMIUM), and its decorative posts: where
-    # (none / corners / corners_between) and how many.
+    # (none / corners / corners_between / custom, placed by hand on the
+    # Sketch) and how many.
     island_panel_style: str = "flat",
     island_posts: str = "none",
     island_post_count: int = 0,

@@ -137,6 +137,13 @@ def test_posts_are_priced_each_with_where_they_stand():
     )
     between = _line(_estimate(island_posts="corners_between", island_post_count=7), "Island Decorative Post (Pilaster)")
     assert between.notes.endswith("at the corners and between the back panels")
+    # Placed one by one on the Sketch: priced the same, each one counted.
+    placed = _estimate(island_posts="custom", island_post_count=3)
+    material = _line(placed, "Island Decorative Post (Pilaster)")
+    assert (material.quantity, material.notes.endswith("placed as the plan shows")) == (3, True)
+    assert _line(placed, "Island Decorative Post Installation").quantity == 3
+    text = " ".join(placed.methodology_lines) if hasattr(placed, "methodology_lines") else str(placed)
+    assert "3 decorative posts placed as the plan shows" in text
 
 
 def test_no_posts_without_a_rule_or_an_island():

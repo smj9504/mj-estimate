@@ -110,8 +110,11 @@ import {
   cutOutline,
   islandCornerSpots,
   islandShape,
+  POST_IN,
   type IslandCornerCut,
   type IslandDesign,
+  type IslandPost,
+  type IslandPostMark,
   type IslandPanelStyle,
   type IslandPostRule,
   type PlanIslandFinish,
@@ -260,6 +263,12 @@ export interface CabinetSketchEditorProps {
    * follow them. null while no island cabinet is drawn, so they are typed in.
    */
   onIslandFinish?: (finish: PlanIslandFinish | null) => void;
+  /**
+   * A decorative post was moved, added or taken away on the plan: from now
+   * on the posts stand where the Sketch places them (the Edit tab's
+   * "Placed on the Sketch"), starting from those it showed.
+   */
+  onIslandPostsPlaced?: () => void;
   /** "Use in estimate" on the plan's island back and ends — set the Edit tab's island back and end panels from these linear feet. */
   onApplyIslandPanels?: (lf: { back: number; end: number }) => void;
   /** "Use in estimate" on the plan's perimeter countertop — set the Edit tab's countertop SF, and its angled corners, to it. */
@@ -343,6 +352,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
   islandPanelStyle = 'flat',
   islandPosts = 'none',
   onIslandFinish,
+  onIslandPostsPlaced,
   onApplyIslandPanels,
   onApplyCountertop,
   onPlanTakeoff,
@@ -440,6 +450,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     setFinish,
     setBacksplash,
     setIslandCorners,
+    setIslandPosts,
     loadOverlayData,
     markSaved,
     undo,
@@ -839,7 +850,10 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
         return;
       }
 
-      if (clickedOnEmpty) deselect();
+      if (clickedOnEmpty) {
+        deselect();
+        setPickedPost(null);
+      }
     },
     [
       state.activeTool,
@@ -967,9 +981,16 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
 
   // The island finished as the estimate says: its corners cut as the sketch has them, the sides that show, the posts.
   const islandCorners = state.overlayData.island_corners ?? NO_CORNERS;
+  const islandPostsPlaced = state.overlayData.island_posts_placed ?? null;
   const islandDesign = useMemo<IslandDesign>(
-    () => ({ seatingIn: islandSeatingIn, corners: islandCorners, style: islandPanelStyle, posts: islandPosts }),
-    [islandSeatingIn, islandCorners, islandPanelStyle, islandPosts]
+    () => ({
+      seatingIn: islandSeatingIn,
+      corners: islandCorners,
+      style: islandPanelStyle,
+      posts: islandPosts,
+      placed: islandPostsPlaced,
+    }),
+    [islandSeatingIn, islandCorners, islandPanelStyle, islandPosts, islandPostsPlaced]
   );
   const islandFinish = useMemo(
     () => islandShape(cabinets, scalePixelsPerFoot, islandDesign, { walls, appliances, presets: CABINET_PRESETS, top: islandTop.outline }),
@@ -1007,6 +1028,73 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
       : undefined;
   };
 
+  // Posts placed by hand: drag one along the island, click one and press Delete, or click a dashed spot to add one.
+  // Any of these keeps the posts shown and changes them, and the Edit tab's rule becomes "Placed on the Sketch".
+  const [pickedPost, setPickedPost] = useState<number | null>(null);
+  const onPostsPlacedRef = useRef(onIslandPostsPlaced);
+  onPostsPlacedRef.current = onIslandPostsPlaced;
+  const placePosts = useCallback(
+    (change: (marks: IslandPostMark[]) => IslandPostMark[]) => {
+      const shown = islandFinish.posts.map((p) => p.mark).filter((m): m is IslandPostMark => !!m);
+      setIslandPosts(change(shown));
+      if (islandPosts !== 'custom') onPostsPlacedRef.current?.();
+    },
+    [islandFinish.posts, islandPosts, setIslandPosts]
+  );
+  const postSize = inToPx(POST_IN, scalePixelsPerFoot);
+  const movePost = useCallback(
+    (i: number, to: IslandPost) => {
+      const mark = to.mark;
+      // Not onto another post, nor where it already stands.
+      const onAnother = islandFinish.posts.some(
+        (p, j) => j !== i && Math.hypot(p.center.x - to.center.x, p.center.y - to.center.y) < postSize
+      );
+      const here = islandFinish.posts[i];
+      if (!mark || onAnother || (here && Math.hypot(here.center.x - to.center.x, here.center.y - to.center.y) < 0.01)) return;
+      placePosts((marks) => marks.map((m, j) => (j === i ? mark : m)));
+    },
+    [islandFinish.posts, placePosts, postSize]
+  );
+  const addPost = useCallback(
+    (spot: IslandPost) => {
+      const mark = spot.mark;
+      if (mark) placePosts((marks) => [...marks, mark]);
+    },
+    [placePosts]
+  );
+  const removePost = useCallback(
+    (i: number) => {
+      placePosts((marks) => marks.filter((_, j) => j !== i));
+      setPickedPost(null);
+    },
+    [placePosts]
+  );
+  const pickPost = useCallback(
+    (i: number) => {
+      deselect();
+      setPickedPost(i);
+    },
+    [deselect]
+  );
+  // Picking anything else puts the post down; so does it going away.
+  useEffect(() => {
+    if (selectedIds.size > 0) setPickedPost(null);
+  }, [selectedIds]);
+  useEffect(() => {
+    if (pickedPost !== null && pickedPost >= islandFinish.posts.length) setPickedPost(null);
+  }, [pickedPost, islandFinish.posts.length]);
+  const islandPicked = cabinets.some((c) => selectedIds.has(c.id) && c.location === 'island' && c.cab_type !== 'wall');
+  const postEditing =
+    state.activeTool === 'select' && islandPosts !== 'none'
+      ? {
+          picked: pickedPost,
+          showSpots: islandPicked || pickedPost !== null,
+          onPick: pickPost,
+          onMove: movePost,
+          onAdd: addPost,
+        }
+      : undefined;
+
   // The right-click panel: the cabinet it edits, and where it opened in the plan's frame.
   const [editPanel, setEditPanel] = useState<{ id: string; left: number; top: number } | null>(null);
   const closeEditPanel = useCallback(() => setEditPanel(null), []);
@@ -1030,6 +1118,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
         // Deselecting turns the pickers back to adding cabinets.
         if (editPanel) closeEditPanel();
         else if (wallDrawStartRef.current) stopWallChain();
+        else if (pickedPost !== null) setPickedPost(null);
         else deselect();
         return;
       }
@@ -1037,6 +1126,12 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
         e.preventDefault();
         if (e.shiftKey) redo();
         else undo();
+        return;
+      }
+      // A picked post goes; the cabinets stay.
+      if ((e.key === 'Delete' || e.key === 'Backspace') && pickedPost !== null) {
+        e.preventDefault();
+        removePost(pickedPost);
         return;
       }
       if ((e.key === 'Delete' || e.key === 'Backspace') && deletableIds.length > 0) {
@@ -1086,6 +1181,8 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     editPanel,
     closeEditPanel,
     setTool,
+    pickedPost,
+    removePost,
   ]);
 
   // The Edit form follows the selection: the box keys of the cabinets picked here.
@@ -1956,7 +2053,13 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
           tip: `The island's sides that show, each taking a finished panel (${
             islandPanelStyle === 'shaker' ? 'shaker frames' : islandPanelStyle === 'beadboard' ? 'beadboard' : 'flat'
           }): ${islandFinish.backLf} LF of back and ${islandFinish.endLf} LF of ends, a clipped corner's angled face among the ends. ${
-            postCount > 0 ? `${postCount} decorative posts stand at its corners${islandPosts === 'corners_between' ? ' and between the back panels' : ''}; the estimate counts them as drawn. ` : ''
+            postCount > 0
+              ? `${postCount} decorative posts stand ${
+                  islandPosts === 'custom'
+                    ? 'where they are placed'
+                    : `at its corners${islandPosts === 'corners_between' ? ' and between the back panels' : ''}`
+                }; the estimate counts them as drawn. Drag one to move it, or click it and press Delete; select the island to add one at a dashed spot. `
+              : ''
           }Use in estimate sets the Island Panels from these LF.`,
           use: onApplyIslandPanels
             ? () => onApplyIslandPanels({ back: islandFinish.backLf, end: islandFinish.endLf })
@@ -2630,7 +2733,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                     />
                   ))}
                 {/* The island's finished back and ends, and its posts. */}
-                <IslandFinishShapes shape={islandFinish} style={islandPanelStyle} zoom={viewport.zoom} />
+                <IslandFinishShapes shape={islandFinish} style={islandPanelStyle} zoom={viewport.zoom} editing={postEditing} />
                 {sinks.map((sink) => (
                   <SinkShape key={`sink-${sink.cabinet.id}`} bowls={sinkBowls} {...sink} />
                 ))}

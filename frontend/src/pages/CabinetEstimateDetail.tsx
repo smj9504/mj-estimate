@@ -691,7 +691,13 @@ const CabinetEstimateDetail: React.FC = () => {
     return planIslandFinish(
       cabinets,
       scale,
-      { seatingIn: islandSeatingIn, corners: od.island_corners ?? [], style: islandPanelStyle, posts: islandPosts },
+      {
+        seatingIn: islandSeatingIn,
+        corners: od.island_corners ?? [],
+        style: islandPanelStyle,
+        posts: islandPosts,
+        placed: od.island_posts_placed ?? null,
+      },
       {
         walls,
         appliances: od.appliances ?? [],
@@ -1297,6 +1303,13 @@ const CabinetEstimateDetail: React.FC = () => {
         islandPanelStyle={islandPanelStyle}
         islandPosts={islandPosts}
         onIslandFinish={setLiveIsland}
+        onIslandPostsPlaced={() => {
+          // A post moved, added or taken away on the Sketch: the posts are placed there from now on.
+          if (form.getFieldValue('island_posts') === 'custom') return;
+          form.setFieldsValue({ island_posts: 'custom' });
+          markDirtyRef.current();
+          message.info(`Decorative posts set to "Placed on the Sketch"${onEditTab} — Save to keep it`, 5);
+        }}
         onApplyIslandPanels={({ back, end }) => {
           const backSf = islandTwoSided ? 0 : Math.round(back * backPanelHeight * 10) / 10;
           const endSf = Math.round(end * endPanelHeight * 10) / 10;
@@ -2232,7 +2245,7 @@ const CabinetEstimateDetail: React.FC = () => {
                           label="Decorative posts"
                           preserve
                           style={{ marginBottom: 4 }}
-                          tooltip="Posts (pilasters, also called legs or columns) stand at the island's outside corners, and between its back panels if chosen. The Sketch places and counts them."
+                          tooltip="Posts (pilasters, also called legs or columns) stand at the island's outside corners, between its back panels too if chosen, or each where you place it on the Sketch. There, select the island to see a dashed square at each corner and panel break without a post: click one to add a post. Drag a post along the island to move it; click one and press Delete to take it away. The Sketch counts them."
                         >
                           <Select
                             options={ISLAND_POST_RULES}

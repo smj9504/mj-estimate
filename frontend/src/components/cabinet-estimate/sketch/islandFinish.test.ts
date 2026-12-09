@@ -216,3 +216,75 @@ describe('a dishwasher in the island', () => {
     expect(backs.map((f) => Math.round(f.lengthIn))).toEqual(expect.arrayContaining([54, 18]));
   });
 });
+
+describe('posts placed by hand', () => {
+  // The row's back is y = 0 (doors toward y = 24"), its ends x = 0 and x = 90".
+  const atCorners = islandShape(row, SCALE, design({ posts: 'corners' }));
+  const sameSpots = (a: { center: { x: number; y: number } }[], b: { center: { x: number; y: number } }[]) =>
+    a.length === b.length && a.every((p, i) => near(p.center, b[i].center));
+
+  it("'Placed on the Sketch' starts at the corners until a post is placed; none placed is none", () => {
+    expect(sameSpots(islandShape(row, SCALE, design({ posts: 'custom' })).posts, atCorners.posts)).toBe(true);
+    expect(islandShape(row, SCALE, design({ posts: 'custom', placed: [] })).posts).toHaveLength(0);
+  });
+
+  it('each post saves where it stands, and stands there again', () => {
+    const marks = atCorners.posts.map((p) => p.mark!);
+    expect(marks.every(Boolean)).toBe(true);
+    expect(sameSpots(islandShape(row, SCALE, design({ posts: 'custom', placed: marks })).posts, atCorners.posts)).toBe(true);
+  });
+
+  it('a dragged post stops at the whole inch along a side, or at a panel break or a corner near it', () => {
+    const along = atCorners.postAt({ x: px(40.4), y: px(-1) })!;
+    expect(near(along.at, { x: px(40), y: 0 })).toBe(true);
+    // It stands out from the back 1.25", like a corner post: its middle 0.5" in.
+    expect(along.center.y).toBeCloseTo(px(0.5));
+    expect(near(atCorners.postAt({ x: px(32), y: px(-3) })!.at, { x: px(30), y: 0 })).toBe(true);
+    const corner = atCorners.postAt({ x: px(88), y: px(-2) })!;
+    expect(near(corner.at, { x: px(90), y: 0 })).toBe(true);
+    expect(atCorners.posts.some((p) => near(p.center, corner.center))).toBe(true);
+    expect(near(atCorners.postAt({ x: px(95), y: px(12.2) })!.at, { x: px(90), y: px(12) })).toBe(true);
+  });
+
+  it('a post placed by hand moves with the island', () => {
+    const marks = [atCorners.postAt({ x: px(40), y: px(-1) })!.mark!];
+    const moved = row.map((c) => ({ ...c, x: c.x + px(10), y: c.y + px(5) }));
+    const shape = islandShape(moved, SCALE, design({ posts: 'custom', placed: marks }));
+    expect(shape.posts).toHaveLength(1);
+    expect(near(shape.posts[0].at, { x: px(50), y: px(5) })).toBe(true);
+  });
+
+  it('keeps a turned cabinet’s posts in its own frame', () => {
+    const turned = [base('t', 100, 100, 90)];
+    const shape = islandShape(turned, SCALE, design({ posts: 'corners' }));
+    const marks = shape.posts.map((p) => p.mark!);
+    expect(marks.some((m) => m.cabinet_id === 't' && m.x_in === 0 && m.y_in === 0)).toBe(true);
+    expect(sameSpots(islandShape(turned, SCALE, design({ posts: 'custom', placed: marks })).posts, shape.posts)).toBe(true);
+  });
+
+  it('a post is gone once its side no longer shows, or its cabinet is deleted', () => {
+    const marks = [atCorners.postAt({ x: px(91), y: px(12) })!.mark!];
+    expect(islandShape(row, SCALE, design({ posts: 'custom', placed: marks })).posts).toHaveLength(1);
+    const longer = [...row, base('d', 90, 0)];
+    expect(islandShape(longer, SCALE, design({ posts: 'custom', placed: marks })).posts).toHaveLength(0);
+    expect(islandShape(row.slice(0, 2), SCALE, design({ posts: 'custom', placed: marks })).posts).toHaveLength(0);
+  });
+
+  it('offers a post at each outside corner and panel break that has none', () => {
+    expect(islandShape(row, SCALE, design({ posts: 'none' })).postSpots).toHaveLength(6);
+    expect(atCorners.postSpots).toHaveLength(2);
+    expect(islandShape(row, SCALE, design({ posts: 'corners_between' })).postSpots).toHaveLength(0);
+  });
+
+  it('a post on the back of a dishwasher in the island is saved against the dishwasher', () => {
+    const dishwasher: CabinetSketchAppliance = { id: 'dw', type: 'dishwasher', x: px(30), y: 0, width: px(24), height: px(24), rotation: 0, host_id: null };
+    const run = [base('a', 0, 0), base('b', 54, 0)];
+    const context = { appliances: [dishwasher] };
+    const post = islandShape(run, SCALE, design({ posts: 'corners' }), context).postAt({ x: px(42), y: px(-1) })!;
+    expect(post.mark!.cabinet_id).toBe('dw');
+    expect([post.mark!.x_in, post.mark!.y_in]).toEqual([12, 0]);
+    const again = islandShape(run, SCALE, design({ posts: 'custom', placed: [post.mark!] }), context);
+    expect(again.posts).toHaveLength(1);
+    expect(near(again.posts[0].at, { x: px(42), y: 0 })).toBe(true);
+  });
+});

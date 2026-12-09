@@ -740,6 +740,8 @@ ISLAND_POST_PRICING = {
 ISLAND_POST_LABELS = {
     "corners": "at the corners",
     "corners_between": "at the corners and between the back panels",
+    # Each placed by hand on the Sketch.
+    "custom": "placed as the plan shows",
 }
 
 # Prefab island pricing (EA, supply only — by size x tier)

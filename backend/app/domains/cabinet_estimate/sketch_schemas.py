@@ -89,6 +89,19 @@ class CabinetSketchIslandCorner(BaseModel):
     size_in: float = Field(..., gt=0, le=48)
 
 
+class CabinetSketchIslandPost(BaseModel):
+    """A decorative post placed by hand on the island.
+
+    Where it stands, in the frame of the island cabinet it stands against:
+    inches along the cabinet's width and from its back toward its doors.
+    See the frontend's islandFinish.ts.
+    """
+
+    cabinet_id: str
+    x_in: float = Field(..., ge=-48, le=240)
+    y_in: float = Field(..., ge=-48, le=96)
+
+
 class CabinetSketchOverlayData(BaseModel):
     walls: List[CabinetSketchWall] = Field(default_factory=list)
     cabinets: List[CabinetSketchCabinet] = Field(default_factory=list)
@@ -109,6 +122,9 @@ class CabinetSketchOverlayData(BaseModel):
     backsplash_trim: Optional[Dict[str, List[float]]] = None
     # The island's corners cut at 45° or rounded.
     island_corners: Optional[List[CabinetSketchIslandCorner]] = None
+    # The island's decorative posts placed by hand ("Placed on the Sketch");
+    # None: never placed, so they start at the corners.
+    island_posts_placed: Optional[List[CabinetSketchIslandPost]] = Field(None, max_length=60)
 
 
 class CabinetSketchResponse(BaseModel):

@@ -16,7 +16,10 @@
  *   it: the back runs on across the dishwasher's, panelled like the rest,
  *   and an angled joint beside it is filled like a cabinet's.
  * - Posts: at every outside corner of the outline, and with
- *   'corners_between' at each break between back panels too.
+ *   'corners_between' at each break between back panels too. With 'custom'
+ *   each stands where the Sketch put it (IslandDesign.placed): on a corner
+ *   or anywhere along a finished side, and gone once that side no longer
+ *   shows (a cabinet or a wall against it, its cabinet deleted).
  *
  * The top's square feet stay the plan's islandTopPieces measure: a slab is
  * bought, and a top priced, as the full rectangle; each cut corner is a
@@ -44,8 +47,11 @@ export interface P {
 
 /** What the island's back and ends are finished in: a flat panel, shaker frames on it, or beadboard. */
 export type IslandPanelStyle = 'flat' | 'shaker' | 'beadboard';
-/** Where decorative posts stand: none, at the outside corners, or there and between the back panels. */
-export type IslandPostRule = 'none' | 'corners' | 'corners_between';
+/**
+ * Where decorative posts stand: none, at the outside corners, there and
+ * between the back panels, or each where the Sketch places it ('custom').
+ */
+export type IslandPostRule = 'none' | 'corners' | 'corners_between' | 'custom';
 export type IslandCornerName = 'back_left' | 'back_right' | 'front_right' | 'front_left';
 export type IslandCornerKind = 'clip' | 'round';
 
@@ -58,12 +64,26 @@ export interface IslandCornerCut {
   size_in: number;
 }
 
+/**
+ * A post placed by hand on the Sketch, saved with it: where it stands on the
+ * island's side, in the frame of the cabinet it stands against (inches along
+ * the cabinet's width, and from its back toward its doors), so it moves with
+ * the island.
+ */
+export interface IslandPostMark {
+  cabinet_id: string;
+  x_in: number;
+  y_in: number;
+}
+
 /** What the drawings need to draw the island's finish. */
 export interface IslandDesign {
   seatingIn: number;
   corners: IslandCornerCut[];
   style: IslandPanelStyle;
   posts: IslandPostRule;
+  /** The posts the Sketch placed, for 'custom'; null (never placed by hand) starts them at the corners. */
+  placed?: IslandPostMark[] | null;
 }
 
 export const PLAIN_ISLAND: IslandDesign = { seatingIn: 0, corners: [], style: 'flat', posts: 'none' };
@@ -77,6 +97,7 @@ export const ISLAND_POST_RULES: { value: IslandPostRule; label: string }[] = [
   { value: 'none', label: 'No posts' },
   { value: 'corners', label: 'At the corners' },
   { value: 'corners_between', label: 'Corners + between back panels' },
+  { value: 'custom', label: 'Placed on the Sketch' },
 ];
 
 export const CLIP_DEFAULT_IN = 10;
@@ -398,6 +419,10 @@ export interface IslandFace {
 export interface IslandPost {
   outline: P[];
   center: P;
+  /** Where it stands on the island: a corner of the outline, or a point along a finished side. */
+  at: P;
+  /** The same, as a post placed by hand is saved; null when no cabinet is under it. */
+  mark: IslandPostMark | null;
 }
 
 /** A half-plane a clipped corner keeps of a cabinet: what lies past the line through `p`, along `n`, is cut away. */
@@ -417,12 +442,38 @@ export interface IslandShape {
   cuts: IslandCut[];
   faces: IslandFace[];
   posts: IslandPost[];
+  /** Where a post could be added: each outside corner and panel break with none standing there yet. */
+  postSpots: IslandPost[];
+  /**
+   * The post a plan point would place, for dragging one: on the finished
+   * side nearest it, caught by a corner within 4" or a panel break within
+   * 3", else at the whole inch. Null with no finished side.
+   */
+  postAt: (p: P) => IslandPost | null;
   /** Linear feet of finished back and of finished ends (the clipped faces among them). */
   backLf: number;
   endLf: number;
 }
 
-const EMPTY: IslandShape = { body: [], top: [], clipped: 0, rounded: 0, cuts: [], faces: [], posts: [], backLf: 0, endLf: 0 };
+const EMPTY: IslandShape = {
+  body: [],
+  top: [],
+  clipped: 0,
+  rounded: 0,
+  cuts: [],
+  faces: [],
+  posts: [],
+  postSpots: [],
+  postAt: () => null,
+  backLf: 0,
+  endLf: 0,
+};
+
+/** Catches a dragged post: a corner this near the pointer, then a panel break this near, inches. */
+const POST_CORNER_SNAP_IN = 4;
+const POST_BREAK_SNAP_IN = 3;
+/** A saved post stands on a finished side only within this of it, inches: farther, the side is gone. */
+const POST_ON_SIDE_IN = 1;
 
 /** The island as the design finishes it: see the file comment. */
 export function islandShape(
@@ -549,45 +600,129 @@ export function islandShape(
     });
   }
 
-  // Posts: at the outside corners beside a finished face, and between back panels if asked.
-  const posts: IslandPost[] = [];
-  if (design.posts !== 'none') {
-    const size = inToPx(POST_IN, scalePx);
-    const out = inToPx(POST_PROUD_IN, scalePx) - size / 2;
-    const square = (center: P, facing: P): IslandPost => {
-      const f = mul(facing, size / 2);
-      const s = mul({ x: -facing.y, y: facing.x }, size / 2);
-      return { center, outline: [add(add(center, f), s), add(sub(center, s), f), sub(sub(center, f), s), add(sub(center, f), s)] };
-    };
-    const place = (post: IslandPost) => {
-      if (!posts.some((p) => len(sub(p.center, post.center)) < size)) posts.push(post);
-    };
-    for (const loop of loops) {
-      if (signedArea2(loop) <= 0) continue;
-      loop.forEach((at, i) => {
-        const { prev, next } = around(loop, i);
-        if (cross(sub(at, prev), sub(next, at)) <= 0) return;
-        if (!finished(body, prev, at) && !finished(body, at, next)) return;
-        if (atWall(body, at)) return;
-        const n1 = outward(prev, at);
-        const n2 = outward(at, next);
-        const square90 = Math.abs(dot(n1, n2)) < 0.1;
-        // A square corner: the post's two outer faces stand out past both sides; otherwise it faces out along the bisector.
-        const center = square90 ? add(at, mul(add(n1, n2), out)) : add(at, mul(unit(add(n1, n2)), out));
-        place(square(center, square90 ? n1 : unit(add(n1, n2))));
-      });
+  // Posts. One can stand at each outside corner beside a finished face (not at a wall), or anywhere along a finished side.
+  const size = inToPx(POST_IN, scalePx);
+  const outBy = inToPx(POST_PROUD_IN, scalePx) - size / 2;
+  // The cabinet a post stands against (or a dishwasher in the island's run, where no cabinet is nearer), and where
+  // on it in its own frame, as a post placed by hand is saved.
+  const standsOn = [...body.island, ...body.dishwashers];
+  const markOf = (at: P): IslandPostMark | null => {
+    let best: { c: CabinetSketchCabinet; d: number; local: P } | null = null;
+    for (const c of standsOn) {
+      const local = toCabinetLocal(c, at);
+      const d = Math.hypot(Math.max(-local.x, 0, local.x - c.width), Math.max(-local.y, 0, local.y - c.height));
+      if (d <= inToPx(12, scalePx) && (!best || d < best.d)) best = { c, d, local };
     }
-    if (design.posts === 'corners_between') {
-      for (const f of faces.filter((x) => x.kind === 'back')) {
-        const u = unit(sub(f.b, f.a));
-        for (const t of f.breaks) place(square(add(add(f.a, mul(u, t)), mul(f.out, out)), f.out));
+    if (!best) return null;
+    const inches = (v: number) => Math.round(pxToIn(v, scalePx) * 100) / 100;
+    return { cabinet_id: best.c.id, x_in: inches(best.local.x), y_in: inches(best.local.y) };
+  };
+  const square = (center: P, facing: P, at: P): IslandPost => {
+    const f = mul(facing, size / 2);
+    const s = mul({ x: -facing.y, y: facing.x }, size / 2);
+    return {
+      center,
+      outline: [add(add(center, f), s), add(sub(center, s), f), sub(sub(center, f), s), add(sub(center, f), s)],
+      at,
+      mark: markOf(at),
+    };
+  };
+  const cornerPosts: IslandPost[] = [];
+  for (const loop of loops) {
+    if (signedArea2(loop) <= 0) continue;
+    loop.forEach((at, i) => {
+      const { prev, next } = around(loop, i);
+      if (cross(sub(at, prev), sub(next, at)) <= 0) return;
+      if (!finished(body, prev, at) && !finished(body, at, next)) return;
+      if (atWall(body, at)) return;
+      const n1 = outward(prev, at);
+      const n2 = outward(at, next);
+      const square90 = Math.abs(dot(n1, n2)) < 0.1;
+      // A square corner: the post's two outer faces stand out past both sides; otherwise it faces out along the bisector.
+      const center = square90 ? add(at, mul(add(n1, n2), outBy)) : add(at, mul(unit(add(n1, n2)), outBy));
+      cornerPosts.push(square(center, square90 ? n1 : unit(add(n1, n2)), at));
+    });
+  }
+  // A post on a finished side, `t` (px) along it, standing out from it as far as a corner post.
+  const sidePost = (f: IslandFace, t: number) => {
+    const at = add(f.a, mul(unit(sub(f.b, f.a)), t));
+    return square(add(at, mul(f.out, outBy)), f.out, at);
+  };
+  const nearestSide = (p: P) => {
+    let best: { f: IslandFace; t: number; d: number } | null = null;
+    for (const f of faces) {
+      const u = unit(sub(f.b, f.a));
+      const t = Math.max(0, Math.min(len(sub(f.b, f.a)), dot(sub(p, f.a), u)));
+      const d = len(sub(p, add(f.a, mul(u, t))));
+      if (!best || d < best.d) best = { f, t, d };
+    }
+    return best;
+  };
+  const cornerNear = (p: P, within: number) => {
+    let best: IslandPost | null = null;
+    let nearest = within;
+    for (const post of cornerPosts) {
+      const d = len(sub(post.at, p));
+      if (d <= nearest) {
+        best = post;
+        nearest = d;
       }
     }
+    return best;
+  };
+  const postAt = (p: P): IslandPost | null => {
+    const corner = cornerNear(p, inToPx(POST_CORNER_SNAP_IN, scalePx));
+    if (corner) return corner;
+    const side = nearestSide(p);
+    if (!side) return null;
+    const { f, t } = side;
+    const panelBreak = f.breaks.find((b) => Math.abs(b - t) <= inToPx(POST_BREAK_SNAP_IN, scalePx));
+    const inch = inToPx(1, scalePx);
+    return sidePost(f, panelBreak ?? Math.max(0, Math.min(len(sub(f.b, f.a)), Math.round(t / inch) * inch)));
+  };
+  // A post placed by hand, where it stands now: on its corner, or at its point on a side that still shows.
+  const placedPost = (m: IslandPostMark): IslandPost | null => {
+    const c = standsOn.find((k) => k.id === m.cabinet_id);
+    if (!c) return null;
+    const p = pointOnCabinet(c, inToPx(m.x_in, scalePx), inToPx(m.y_in, scalePx));
+    const corner = cornerNear(p, body.tol * 2);
+    if (corner) return corner;
+    const side = nearestSide(p);
+    return side && side.d <= inToPx(POST_ON_SIDE_IN, scalePx) ? sidePost(side.f, side.t) : null;
+  };
+
+  // The posts the design asks for: placed by hand ('custom', starting at the corners until placed), or by rule.
+  const posts: IslandPost[] = [];
+  const free = (post: IslandPost) => !posts.some((p) => len(sub(p.center, post.center)) < size);
+  const place = (post: IslandPost | null) => {
+    if (post && free(post)) posts.push(post);
+  };
+  const rule = design.posts === 'custom' && !design.placed ? 'corners' : design.posts;
+  if (rule === 'custom') {
+    for (const m of design.placed ?? []) place(placedPost(m));
+  } else if (rule !== 'none') {
+    cornerPosts.forEach(place);
+    if (rule === 'corners_between') {
+      for (const f of faces.filter((x) => x.kind === 'back')) for (const t of f.breaks) place(sidePost(f, t));
+    }
   }
+  const postSpots = [...cornerPosts, ...faces.flatMap((f) => f.breaks.map((t) => sidePost(f, t)))].filter(free);
 
   const lf = (kind: IslandFace['kind']) =>
     Math.round((faces.filter((f) => f.kind === kind).reduce((sum, f) => sum + f.lengthIn, 0) / 12) * 10) / 10;
-  return { body: loops, top: topOut, clipped, rounded, cuts, faces, posts, backLf: lf('back'), endLf: lf('end') };
+  return {
+    body: loops,
+    top: topOut,
+    clipped,
+    rounded,
+    cuts,
+    faces,
+    posts,
+    postSpots,
+    postAt,
+    backLf: lf('back'),
+    endLf: lf('end'),
+  };
 }
 
 /** A cabinet's own frame: where a plan point is, x along its run and y toward its doors (pixels). */

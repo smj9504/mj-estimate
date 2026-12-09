@@ -193,8 +193,8 @@ class CabinetEstimate(Base, BaseModel):
     # finished panel), shaker (frames applied to it) or beadboard.
     island_panel_style = Column(String(20), default="flat")
     # Decorative posts (pilasters) on the island: where they stand (none /
-    # corners / corners_between, the back panels' breaks too) and how many;
-    # the Sketch counts them.
+    # corners / corners_between, the back panels' breaks too / custom, each
+    # placed by hand on the Sketch) and how many; the Sketch counts them.
     island_posts = Column(String(20), default="none")
     island_post_count = Column(Integer, default=0)
 

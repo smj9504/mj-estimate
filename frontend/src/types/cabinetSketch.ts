@@ -7,7 +7,7 @@
  */
 
 import type { CabinetLocation, CabType, DoorPattern } from './cabinetEstimate';
-import type { IslandCornerCut } from '../components/cabinet-estimate/sketch/islandFinish';
+import type { IslandCornerCut, IslandPostMark } from '../components/cabinet-estimate/sketch/islandFinish';
 
 export interface CabinetSketchWall {
   id: string;
@@ -118,6 +118,11 @@ export interface CabinetSketchOverlayData {
   backsplash_trim?: Record<string, number[]> | null;
   /** The island's corners cut at 45° (cabinets and top) or rounded (top only): see islandFinish.ts. */
   island_corners?: IslandCornerCut[] | null;
+  /**
+   * The island's decorative posts placed by hand, for the estimate's "Placed on the Sketch":
+   * see islandFinish.ts. Null: never placed, so they start at the corners.
+   */
+  island_posts_placed?: IslandPostMark[] | null;
 }
 
 export interface CabinetSketch {

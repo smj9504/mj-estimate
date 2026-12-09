@@ -19,7 +19,7 @@ import type {
   CabinetSketchSelection,
 } from '../types/cabinetSketch';
 import { EMPTY_CABINET_OVERLAY_DATA } from '../types/cabinetSketch';
-import type { IslandCornerCut } from '../components/cabinet-estimate/sketch/islandFinish';
+import type { IslandCornerCut, IslandPostMark } from '../components/cabinet-estimate/sketch/islandFinish';
 
 /** The sketch's backsplash choices, any of them, set together. */
 type BacksplashChoices = Partial<
@@ -66,6 +66,7 @@ type CabinetSketchAction =
   | { type: 'SET_FINISH'; payload: CabinetSketchFinish }
   | { type: 'SET_BACKSPLASH'; payload: BacksplashChoices }
   | { type: 'SET_ISLAND_CORNERS'; payload: IslandCornerCut[] }
+  | { type: 'SET_ISLAND_POSTS'; payload: IslandPostMark[] }
   | { type: 'LOAD_OVERLAY_DATA'; payload: CabinetSketchOverlayData }
   | { type: 'MARK_SAVED' }
   | { type: 'UNDO' }
@@ -443,6 +444,19 @@ function cabinetSketchReducer(
       };
     }
 
+    // The posts placed by hand on the island, as one undo step; none left is an empty list (not null, which
+    // means never placed, so they start at the corners).
+    case 'SET_ISLAND_POSTS': {
+      const { undoStack, redoStack } = pushUndo(state);
+      return {
+        ...state,
+        undoStack,
+        redoStack,
+        isDirty: true,
+        overlayData: { ...state.overlayData, island_posts_placed: action.payload },
+      };
+    }
+
     case 'LOAD_OVERLAY_DATA':
       return {
         ...state,
@@ -539,6 +553,8 @@ export interface CabinetSketchStateReturn {
   setBacksplash: (choices: BacksplashChoices) => void;
   /** The island's corners cut at 45° or rounded (islandFinish.ts). */
   setIslandCorners: (corners: IslandCornerCut[]) => void;
+  /** The posts placed by hand on the island (islandFinish.ts). */
+  setIslandPosts: (posts: IslandPostMark[]) => void;
   loadOverlayData: (data: CabinetSketchOverlayData) => void;
   markSaved: () => void;
 
@@ -641,6 +657,10 @@ export function useCabinetSketchState(
     (corners: IslandCornerCut[]) => dispatch({ type: 'SET_ISLAND_CORNERS', payload: corners }),
     []
   );
+  const setIslandPosts = useCallback(
+    (posts: IslandPostMark[]) => dispatch({ type: 'SET_ISLAND_POSTS', payload: posts }),
+    []
+  );
   const loadOverlayData = useCallback(
     (data: CabinetSketchOverlayData) => dispatch({ type: 'LOAD_OVERLAY_DATA', payload: data }),
     []
@@ -681,6 +701,7 @@ export function useCabinetSketchState(
     setFinish,
     setBacksplash,
     setIslandCorners,
+    setIslandPosts,
     loadOverlayData,
     markSaved,
     undo,

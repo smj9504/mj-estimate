@@ -126,6 +126,7 @@ export function drawingInput(
       corners: overlay.island_corners ?? [],
       style: (estimate.island_panel_style ?? 'flat') as IslandPanelStyle,
       posts: (estimate.island_posts ?? 'none') as IslandPostRule,
+      placed: overlay.island_posts_placed ?? null,
     },
     finish,
     surfaces: look.surfaces,
