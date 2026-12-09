@@ -23,6 +23,7 @@ import {
   Upload,
   AutoComplete,
   Radio,
+  Collapse,
 } from 'antd';
 import {
   PlusOutlined,
@@ -39,6 +40,7 @@ import {
   SendOutlined,
   MailOutlined,
   CameraOutlined,
+  InfoCircleOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import { useNavigate, useParams, useLocation } from 'react-router-dom';
@@ -123,6 +125,187 @@ const aiFloorNumber = (floor?: string): number | null => {
   const match = text.match(/\d+/);
   return match ? parseInt(match[0], 10) : null;
 };
+
+// Shown in the Import JSON guide and copied by Copy Example. Every key is one
+// handleJsonImport reads; the wording follows the AI Generate report rules.
+const JSON_IMPORT_EXAMPLE = `{
+  "site_findings": "Technician responded to a reported leak at the shower in the 2nd-floor master bathroom. Active water staining was visible on the 1st-floor ceiling directly below the bathroom. The leak was believed to be at the supply line running to the shower valve inside the wall. The homeowner reported no signs of leakage at the shower before this event.",
+  "work_performed": "Water supply to the affected line was isolated before any work began, and the bathroom floor and vanity were protected. A 1.5' x 1.5' section of tile and backer board was cut and removed around the shower valve; once exposed, the leak was traced to the supply line at the valve inlet. The failed section was replaced with Type L copper and soldered repair couplings, service was restored, and the repair held with no leaks under normal line pressure. The opening was temporarily sealed with plastic sheeting and tape before leaving.",
+  "technician_name": "Sam Taylor",
+  "license_number": "MP-12345",
+  "invoice_items": [
+    {
+      "name": "Emergency Dispatch Fee",
+      "description": "Emergency response and on-site assessment at the 2nd-floor shower",
+      "quantity": 1,
+      "unit": "EA",
+      "unit_cost": 175.00
+    },
+    {
+      "name": "Labor - Isolation, Protection & Access",
+      "description": "Isolate supply, protect bathroom floor and vanity, cut and remove tile and backer board around the shower valve",
+      "quantity": 1.25,
+      "unit": "HR",
+      "unit_cost": 185.00
+    },
+    {
+      "name": "Labor - Repair, Testing & Seal-up",
+      "description": "Replace failed supply section, restore service, check for leaks, temporarily seal the opening",
+      "quantity": 2,
+      "unit": "HR",
+      "unit_cost": 185.00
+    },
+    {
+      "name": "Materials",
+      "description": "1.5 ft 1/2in Type L copper ($14.25), 2 repair couplings ($11.40), solder & flux ($7.85), protection sheeting & tape ($18.60)",
+      "quantity": 1,
+      "unit": "LOT",
+      "unit_cost": 52.10
+    }
+  ],
+  "tax_amount": 3.13,
+  "discount": 0,
+  "warranty_info": "All work performed is covered by a 30-day workmanship warranty from the date of service.",
+  "terms_conditions": "Payment is due upon receipt.",
+  "notes": "The opening in the shower wall has been temporarily sealed, pending restoration by others, and the shower should stay out of use until the wall is restored. The affected materials should be dried and confirmed dry before restoration, and the 1st-floor ceiling below should also be evaluated for drying and any needed restoration. No other plumbing issues were found in the work area."
+}`;
+
+// The AI Prompt Template: AI Generate's rules (backend plumber_report/
+// ai_service.py — repair plan, report, invoice) in one prompt to paste into a
+// chat by hand. Its answer goes back in through Import JSON. Keep the two in
+// step when the backend rules change. Unlike AI Generate, nothing runs after
+// the answer, so the model works out the tax here itself.
+const MANUAL_AI_PROMPT = `You are an experienced licensed master plumber in the DMV area (DC, Maryland, Virginia).
+Write the field service report and the invoice for an emergency plumbing repair call.
+---
+JOB DETAILS (fill in before sending):
+- Floor: [e.g. 2nd floor]
+- Room: [e.g. master bathroom]
+- Fixture: [e.g. shower]
+- Leaking part: [e.g. water line / valve / supply connector / drain line / P-trap]
+- Pipe material: [copper / PEX / CPVC / PVC / cast iron / not specified]
+- Did the water reach the floor below? [Yes / No]
+- State: [MD / VA / DC] (for tax)
+Photos may be attached: BEFORE photos show what was found, AFTER photos show the finished repair.
+What a photo clearly shows counts as a fact; anything unclear does not.
+---
+STEP 1: WORK OUT THE PLUMBER'S PART (think it through; do not output it)
+How would a DMV plumber repair this leak, opening as little finished surface as possible?
+- Failed component: the line, valve, or connector the repair replaces, named by what it is
+  and where it runs (e.g. "supply line feeding the shower valve, inside the shower wall").
+- Access: tile, drywall, ceiling, access panel, under-sink cabinet, or exposed. When
+  something is cut, its size: about 1' x 1' to 1.5' x 1.5' for one supply line or valve;
+  2' x 2' to 2' x 3' for a drain, several fittings, or a search for the leak.
+- A fixture taken out to reach the work (toilet, vanity, dishwasher...), if any. The
+  plumber sets it back afterward, unless it can't go back until another trade finishes.
+- Repair method:
+  - flexible connector or stop valve: replace it whole
+  - copper: Type L copper and soldered repair couplings
+  - PEX: PEX and crimp couplings
+  - CPVC / PVC: solvent-welded repair couplings
+  - cast iron: PVC joined with shielded no-hub couplings
+  - not specified: "code-compliant pipe and fittings matching the existing line"; name no
+    material or joining method (solder, crimp, solvent weld) anywhere
+  - a joint closed up inside a wall or ceiling: never slip-joint or compression fittings
+- Hours on site: exposed connector 0.5-1; exposed stop valve or trap 0.75-1.5; pulling and
+  resetting an appliance or toilet add 0.5-1; a line behind tile or drywall, or a drain
+  through a ceiling or wall, 2.5-3.5.
+The plumber's part, in order: isolate the supply (a drain line: take the fixture out of
+service), protect finished surfaces, take out the fixture if any, cut the access opening,
+repair, restore service and check for leaks, set the fixture back, temporarily seal the
+opening with plastic sheeting and tape. Drying, removing wet materials, and rebuilding
+(tile, drywall, paint, carpentry, flooring) belong to other trades, never the plumber.
+---
+GROUND RULES: WHAT YOU CANNOT KNOW
+The report goes to an insurance adjuster and the property owner, so every sentence must
+stay true whatever actually happened. Never state or imply:
+- How the component failed (split, pinhole, cracked fitting), or whether it was the hot or
+  the cold side, unless a photo clearly shows it.
+- How long the leak ran, when it started, or how much water escaped.
+- Whether water was still running or had stopped on arrival; any valve position or pressure.
+- What the homeowner did or did not do before the technician arrived; any fault or delay.
+- That the failure was sudden or gradual.
+- The age, wear, or maintenance history of the plumbing.
+- Anything inside a wall before it was opened (insulation, framing, studs).
+- Water on any other floor, room, or unit beyond what JOB DETAILS says.
+- The pipe material when it is not specified (unless a photo clearly shows it).
+- A moisture-meter reading.
+---
+REPORT
+1. SITE FINDINGS (-> site_findings): why the technician was called and what was seen
+   before any work. No technician action at all (isolating, protecting, cutting, repairing).
+   - Open on the reported leak by floor, room, and fixture, e.g. "Technician responded to a
+     reported leak at the shower in the 2nd-floor master bathroom." Don't always start with
+     "Upon arrival".
+   - Water reached the floor below: "active water staining was visible on the 1st-floor
+     ceiling directly below the bathroom" (that floor's ceiling, under the room). It did
+     not: mention no other floor at all.
+   - Where the leak was: an exposed part, "the leak was at the stop valve under the sink";
+     behind tile, drywall, or a ceiling, only the suspected area, "a leak believed to be at
+     the supply line running through this section of wall".
+   - Once: "The homeowner reported no signs of leakage at the [fixture] before this event."
+   - Record only what was present: never "no moisture", "no staining", or any absence.
+   - Never "compromised", "failed section", or "damaged section".
+2. WORK PERFORMED (-> work_performed): the plumber's part, in order, in 3-4 sentences.
+   - Open with "Water supply to the affected line was isolated before any work began."
+     (a drain line: "The affected fixture was taken out of service before work began.")
+     Never who shut it off or when, or that the water was still running or already off.
+   - Whenever tile, drywall, or a ceiling was cut, give the opening's size, and where the
+     leak was confirmed once exposed ("once exposed, the leak was traced to ...").
+   - A detached fixture: detached before the work and set back at the end (new wax ring,
+     supply reconnected, as applicable).
+   - The leak check under normal line pressure (not a "pressure test"; a drain or appliance
+     gets a fill-and-drain check), that the repair held with no leaks, and the temporary
+     seal over the opening before leaving.
+3. WARRANTY (-> warranty_info): one sentence, a 30-day workmanship warranty from the date
+   of service.
+4. NOTES (-> notes): 2-3 sentences, agreeing with the sections above.
+   - Water or staining recorded above: the affected materials should be dried and confirmed
+     dry before restoration. None recorded: the opened cavity should be checked for
+     moisture before it is closed up (nothing cut: watch the area around the repair).
+   - Something cut open: it has been temporarily sealed, pending restoration by others; in
+     a shower or tub wall, the shower or tub stays out of use until the wall is restored.
+   - Water reached the floor below: that area should also be evaluated for drying and any
+     needed restoration.
+   - No other plumbing issues were found in the work area.
+---
+INVOICE (-> invoice_items): 3 to 6 lines, in this order.
+1. "Emergency Dispatch Fee": 1 EA, $125-$200, "Emergency response and on-site assessment".
+   Never call the leak active, ongoing, or stopped.
+2. Labor at $185.00/HR: one line when nothing was cut open; 2-3 phases when an opening was
+   cut (e.g. "Labor - Isolation, Protection & Access", "Labor - Repair, Testing & Seal-up").
+   Quarter hours, adding up to the hours on site.
+3. A fixture detached and set back: "Labor - [Fixture] Detach & Reset", 0.5-1.5 HR. Its
+   detach and reset go on this line only.
+4. "Materials": 1 LOT. List every item with its quantity and cost, adding up exactly to the
+   LOT price: pipe no longer than the opening's longest side, 2 couplings per replaced
+   section, solder and flux or primer and cement, a wax ring for a reset toilet,
+   protection sheeting and tape. Realistic DMV costs, e.g. Type L copper $8-12/ft, PEX
+   $1-2/ft, CPVC $3-5/ft, copper fittings $3-8 each, CPVC/PVC fittings $1-3, angle stop
+   valve $12-25, supply line $8-15, wax ring $8-15, protection and tape $15-25 around a
+   cut opening. No round or placeholder numbers.
+Bill each task once: no "Drywall Removal" or "Tile Detach" line beside an access phase, and
+no drying or rebuilding on this invoice.
+tax_amount: 6% of the Materials line in MD and DC, 0 in VA, to the cent. No tax line item.
+---
+TONE: a professional field report by a licensed technician: clear, factual, plain. Not legal
+writing, not defensive. Avoid: wear and tear, deterioration, age-related, neglect,
+deferred maintenance.
+---
+OUTPUT FORMAT: Return ONLY a valid JSON object (no markdown, no code fences) in this shape.
+Every name, description, quantity, and price comes from the rules above.
+{
+  "site_findings": "...",
+  "work_performed": "...",
+  "invoice_items": [
+    { "name": "Emergency Dispatch Fee", "description": "...", "quantity": 1, "unit": "EA", "unit_cost": 0.00 },
+    { "name": "Labor - ...", "description": "...", "quantity": 0, "unit": "HR", "unit_cost": 185.00 },
+    { "name": "Materials", "description": "...", "quantity": 1, "unit": "LOT", "unit_cost": 0.00 }
+  ],
+  "tax_amount": 0.00,
+  "warranty_info": "...",
+  "notes": "..."
+}`;
 
 // Before/after repair photos for the AI generator only — sent with the
 // generate request and never saved to the report.
@@ -2054,12 +2237,9 @@ const PlumberReportCreation: React.FC = () => {
             type="primary"
             icon={<CopyOutlined />}
             onClick={() => {
-              const el = document.getElementById('plumber-prompt-text');
-              if (el) {
-                navigator.clipboard.writeText(el.innerText).then(() => {
-                  message.success('Prompt copied to clipboard');
-                });
-              }
+              navigator.clipboard.writeText(MANUAL_AI_PROMPT).then(() => {
+                message.success('Prompt copied to clipboard');
+              });
             }}
           >
             Copy to Clipboard
@@ -2079,107 +2259,7 @@ const PlumberReportCreation: React.FC = () => {
             whiteSpace: 'pre-wrap',
             fontFamily: 'monospace',
           }}
-        >{`You are an experienced licensed master plumber in the DMV area (DC, Maryland, Virginia).
-Write a professional plumber's service report for an emergency repair call.
----
-JOB DETAILS (fill in before sending):
-- Incident type: [e.g. burst shower valve, broken supply line, etc.]
-- Location in home: [e.g. master bathroom shower]
-- State: [MD / VA / DC] (for tax rate)
-- Total invoice amount: [$X,XXX]
-- Work performed: Based on the incident type and location provided above,
-  infer the most realistic and typical scope of work a licensed plumber
-  would perform for this type of emergency repair in the DMV area.
-- Materials used: Infer the most commonly used, code-compliant materials
-  for this type of repair.
-- Labor hours: Estimate realistic labor hours by phase based on the scope
-  of work inferred above. Total hours should be consistent with the
-  specified invoice amount.
----
-REPORT REQUIREMENTS:
-1. SITE FINDINGS & ASSESSMENT (→ site_findings)
-   - Describe the failure as sudden and unexpected
-   - State that no prior signs of leakage were reported by the homeowner
-   - Use factual, field technician language — not legal or overly formal
-   - Do NOT mention age of components, wear and tear, or maintenance history
-   - Do NOT describe the water supply as "still pressurized," "still on,"
-     or otherwise note how long water ran before shut-off — avoid any
-     phrasing that implies the leak was left active or that shut-off was
-     delayed. Focus only on what was observed (active discharge, location,
-     affected area).
-   - Do NOT estimate or describe how long the leak had been running, how
-     much water escaped, or the duration of the event in any form
-     ("ran for some time," "significant water had escaped," "had been
-     leaking for a while," etc.). Describe only the condition observed
-     at the moment of arrival.
-   - Do NOT imply any fault, delay, or omission on the homeowner's part —
-     no suggestion that the leak was noticed late, reported late, could
-     have been caught earlier, or that the homeowner should have acted
-     sooner. The homeowner's only stated role is that no prior signs of
-     leakage were reported.
-   - Use "sudden burst" or "sudden failure" once naturally — do not repeat excessively
-2. WORK PERFORMED (→ work_performed)
-   - Written as a narrative paragraph describing the full scope of work
-   - Group related tasks together
-   - Frame the water shut-off as an immediate action taken upon arrival
-     (e.g. "technician immediately isolated and shut off the main supply
-     to stop the active discharge") rather than a static condition found
-   - Keep it concise but clear
-   - Written as a field technician would describe it
-3. INVOICE (→ invoice_items)
-   - 5 line items maximum
-   - Include: Emergency Dispatch Fee, Labor (broken into 2-3 phases), Materials (grouped)
-   - tax_amount and total must match the specified invoice amount
-4. WARRANTY & NOTES (→ warranty_info, notes)
-   - warranty_info: 30-day labor warranty statement (1 sentence)
-   - notes: Brief technician notes — 2-3 sentences max with follow-up advisory
-TONE: Professional field report. Written as a licensed technician, not a lawyer.
-Avoid: wear and tear, deterioration, age-related, neglect, deferred maintenance,
-       excessive repetition of "sudden," overly legal or defensive phrasing,
-       any note on water pressure state at arrival, any phrasing that
-       suggests the leak ran unattended or that shut-off was delayed,
-       any estimate of leak duration or volume of water escaped, and any
-       language implying homeowner fault, late discovery, or delayed reporting.
----
-OUTPUT FORMAT: Return ONLY a valid JSON object (no markdown, no code fences).
-Use the exact structure below:
-{
-  "site_findings": "Upon arrival at the property, technician observed...",
-  "work_performed": "Upon arrival, technician immediately isolated and shut off the main water supply to stop the active discharge...",
-  "invoice_items": [
-    {
-      "name": "Emergency Dispatch Fee",
-      "description": "After-hours emergency response and site assessment",
-      "quantity": 1,
-      "unit": "EA",
-      "unit_cost": 250.00
-    },
-    {
-      "name": "Labor — Demolition & Access",
-      "description": "Removed damaged drywall section to expose failed supply line",
-      "quantity": 3,
-      "unit": "HR",
-      "unit_cost": 185.00
-    },
-    {
-      "name": "Labor — Repair & Reassembly",
-      "description": "Replaced burst section with new copper pipe, soldered joints",
-      "quantity": 4,
-      "unit": "HR",
-      "unit_cost": 185.00
-    },
-    {
-      "name": "Materials",
-      "description": "3/4in Type L copper pipe, couplings, flux, solder, pipe hangers",
-      "quantity": 1,
-      "unit": "LOT",
-      "unit_cost": 385.00
-    }
-  ],
-  "tax_amount": 0,
-  "warranty_info": "All labor performed is covered under a 30-day workmanship warranty.",
-  "notes": "Recommend allowing 48-72 hours drying time before any wall restoration. Tile and drywall restoration to be handled by separate trades."
-}`}</div>
+        >{MANUAL_AI_PROMPT}</div>
       </Modal>
 
       {/* JSON Import Modal */}
@@ -2195,7 +2275,7 @@ Use the exact structure below:
           setJsonPasteModalVisible(false);
           setJsonPasteValue('');
         }}
-        width={600}
+        width={800}
         footer={[
           <Button key="close" onClick={() => {
             setJsonPasteModalVisible(false);
@@ -2221,7 +2301,69 @@ Use the exact structure below:
           value={jsonPasteValue}
           onChange={(e) => setJsonPasteValue(e.target.value)}
           placeholder='Paste JSON here... e.g. { "site_findings": "...", "work_performed": "...", ... }'
-          style={{ fontFamily: 'monospace', fontSize: 12 }}
+          style={{ fontFamily: 'monospace', fontSize: 12, marginBottom: 12 }}
+        />
+
+        {/* JSON Format Guide */}
+        <Collapse
+          size="small"
+          items={[{
+            key: 'guide',
+            label: <span><InfoCircleOutlined style={{ marginRight: 6 }} />JSON Format Guide & Example</span>,
+            children: (
+              <div>
+                <Typography.Paragraph type="secondary" style={{ marginBottom: 8, fontSize: 13 }}>
+                  Every field is optional: only the fields given are filled, the rest stay as they are.
+                  <Typography.Text code>invoice_items</Typography.Text> replaces all invoice items.
+                </Typography.Paragraph>
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: 12, marginBottom: 12 }}>
+                  <div>
+                    <Typography.Text strong style={{ fontSize: 12 }}>Available Fields:</Typography.Text>
+                    <ul style={{ fontSize: 12, margin: '4px 0', paddingLeft: 16 }}>
+                      <li><Typography.Text code>site_findings</Typography.Text> — Site Findings & Assessment</li>
+                      <li><Typography.Text code>work_performed</Typography.Text> — Work Performed</li>
+                      <li><Typography.Text code>technician_name</Typography.Text>, <Typography.Text code>license_number</Typography.Text></li>
+                      <li><Typography.Text code>invoice_items[]</Typography.Text> — name, description, quantity, unit, unit_cost</li>
+                      <li><Typography.Text code>tax_amount</Typography.Text>, <Typography.Text code>discount</Typography.Text> — dollar amounts</li>
+                      <li><Typography.Text code>warranty_info</Typography.Text>, <Typography.Text code>terms_conditions</Typography.Text>, <Typography.Text code>notes</Typography.Text></li>
+                    </ul>
+                  </div>
+                  <div>
+                    <Typography.Text strong style={{ fontSize: 12 }}>Unit Examples:</Typography.Text>
+                    <div style={{ fontSize: 11, marginTop: 4, lineHeight: '1.8' }}>
+                      EA=Each, HR=Hour, LOT=Lot (materials), LF=Lin Ft, SF=Sq Ft
+                    </div>
+                  </div>
+                </div>
+                <Typography.Text strong style={{ fontSize: 12 }}>Full Example:</Typography.Text>
+                <pre style={{
+                  background: '#f5f5f5', padding: 12, borderRadius: 6, fontSize: 11,
+                  maxHeight: 280, overflow: 'auto', marginTop: 4, lineHeight: '1.5',
+                  border: '1px solid #e8e8e8', whiteSpace: 'pre-wrap',
+                }}>
+{JSON_IMPORT_EXAMPLE}
+                </pre>
+                <Space style={{ marginTop: 8 }}>
+                  <Button
+                    size="small"
+                    icon={<CopyOutlined />}
+                    onClick={() => {
+                      navigator.clipboard.writeText(JSON_IMPORT_EXAMPLE);
+                      message.success('Example JSON copied to clipboard!');
+                    }}
+                  >
+                    Copy Example
+                  </Button>
+                  <Button
+                    size="small"
+                    onClick={() => setJsonPasteValue(JSON_IMPORT_EXAMPLE)}
+                  >
+                    Paste Example Above
+                  </Button>
+                </Space>
+              </div>
+            ),
+          }]}
         />
       </Modal>
 
