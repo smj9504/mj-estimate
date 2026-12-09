@@ -1050,7 +1050,7 @@ function fillerObject(filler: FillerSolid, paint: Paint): THREE.Group {
 /** A piece of the island's finish (islandDecor), in plan coordinates: a panel, a frame, a groove, a post. */
 function decorObject(piece: DecorPrism, paint: Paint): THREE.Mesh {
   const mesh = new THREE.Mesh(prism(piece.outline, piece.y0, piece.y1), paint.mat(piece.surface));
-  return piece.edges === false ? mesh : paint.outline(mesh, COLORS.faceEdge);
+  return piece.edges === false ? mesh : paint.outline(mesh, piece.surface === 'box' ? COLORS.boxEdge : COLORS.faceEdge);
 }
 
 /**

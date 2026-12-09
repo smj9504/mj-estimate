@@ -21,12 +21,12 @@ import {
   buildElevations,
   cabinetSizeIn,
   cornerFootprint,
-  islandJointFillers,
 } from './cabinetSketchLayout';
 import { drawingInput, planFrame, wallLengthPlace } from './kitchenDrawingModel';
 import type { KitchenDrawingInput, PlanFrame } from './kitchenDrawingModel';
 import { applianceSpec, sinkSpan } from './sketchAppliances';
 import { islandTop, perimeterTop } from './cabinetCountertop';
+import { runJointFillers } from './cabinetRunJoints';
 import { cutOutline, islandShape } from './islandFinish';
 import IslandFinishShapes from './IslandFinishShapes';
 
@@ -72,11 +72,13 @@ const PlanPicture = React.forwardRef<Konva.Stage, { input: KitchenDrawingInput; 
   // The island as the Sketch finishes it: its corners cut, its finished sides and posts.
   const isle = islandShape(cabinets, scale, input.island, {
     walls,
+    appliances,
+    presets: CABINET_PRESETS,
     top: islandTop(cabinets, appliances, walls, CABINET_PRESETS, scale, input.islandSeatingIn).outline,
   });
   // The countertops as the Sketch shades them: the perimeter's, cut to its runs and corners, and the island's.
   const outline = [...perimeterTop(cabinets, appliances, walls, CABINET_PRESETS, scale).outline, ...isle.top];
-  const fillers = islandJointFillers(cabinets, scale).map((f) => f.wedge);
+  const fillers = runJointFillers(cabinets, appliances, CABINET_PRESETS, scale).map((f) => f.wedge);
   const sinks = cabinets.flatMap((c) => {
     const { width, depth } = cabinetSizeIn(c, CABINET_PRESETS, scale);
     const span = sinkSpan(c, CABINET_PRESETS, width);

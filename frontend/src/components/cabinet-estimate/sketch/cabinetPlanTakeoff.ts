@@ -17,13 +17,14 @@
 
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
 import { islandTop, perimeterTop, type PlanAngledCorners } from './cabinetCountertop';
-import { countAngledJoints, type PresetCatalog } from './cabinetSketchLayout';
+import type { PresetCatalog } from './cabinetSketchLayout';
+import { runAngledJoints } from './cabinetRunJoints';
 import { takeoffTrim, type TrimCounts } from './cabinetTrimTakeoff';
 
 export interface PlanTakeoff {
   /** The perimeter top's and the island top's angled corners. */
   corners: PlanAngledCorners;
-  /** Floor cabinets joined at an angle other than 90°. */
+  /** Floor cabinets, or a dishwasher in a run and the cabinet beside it, joined at an angle other than 90° (runAngledJoints). */
   angledJoints: number;
   /** Fillers and finished panels; null until walls are drawn. */
   trim: TrimCounts | null;
@@ -69,7 +70,7 @@ export function planTakeoff(
     wallCount: walls.length,
     perimeterCorners: top.angledCorners,
     islandCorners: islandTop(cabinets, appliances, walls, presets, scalePx).angledCorners,
-    angledJoints: countAngledJoints(cabinets, scalePx),
+    angledJoints: runAngledJoints(cabinets, appliances, presets, scalePx).length,
     trim: takeoffTrim(cabinets, appliances, walls, presets, scalePx).counts,
     peninsulaBackSf: top.openBackSf,
   });

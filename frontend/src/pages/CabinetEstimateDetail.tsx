@@ -692,7 +692,12 @@ const CabinetEstimateDetail: React.FC = () => {
       cabinets,
       scale,
       { seatingIn: islandSeatingIn, corners: od.island_corners ?? [], style: islandPanelStyle, posts: islandPosts },
-      { walls, top: islandTop(cabinets, od.appliances ?? [], walls, CABINET_PRESETS, scale, islandSeatingIn).outline }
+      {
+        walls,
+        appliances: od.appliances ?? [],
+        presets: CABINET_PRESETS,
+        top: islandTop(cabinets, od.appliances ?? [], walls, CABINET_PRESETS, scale, islandSeatingIn).outline,
+      }
     );
   }, [savedSketch, islandSeatingIn, islandPanelStyle, islandPosts]);
   const planIsland = liveIsland !== undefined ? liveIsland : savedIsland;

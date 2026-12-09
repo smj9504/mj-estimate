@@ -89,8 +89,6 @@ import {
   snapCabinetToNeighbors,
   snapDroppedCabinet,
   snapGroupToNeighbors,
-  countAngledJoints,
-  islandJointFillers,
   layoutIslandSides,
   TOP_EDGE_OVERHANG_IN,
   cabinetSizeIn,
@@ -107,6 +105,7 @@ import { settleBlindEnds, withPatches } from './blindCornerEnd';
 import { TRIM_FIELDS, TRIM_FIELD_LABELS, takeoffTrim } from './cabinetTrimTakeoff';
 import { ISLAND_SEATING_OPTIONS, islandTop as islandTopOf, perimeterTop } from './cabinetCountertop';
 import { planTakeoffOf, type PlanTakeoff } from './cabinetPlanTakeoff';
+import { runAngledJoints, runJointFillers } from './cabinetRunJoints';
 import {
   cutOutline,
   islandCornerSpots,
@@ -920,21 +919,25 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     },
     [selectedAngle, turnSelected]
   );
-  // Floor cabinets joined at an angle in the plan — what the Edit tab's Angled Joints should count.
-  const angledJoints = useMemo(() => countAngledJoints(cabinets, scalePixelsPerFoot), [cabinets, scalePixelsPerFoot]);
+  // Floor cabinets (or a dishwasher in a run and the cabinet beside it) joined at an angle in the plan — what the
+  // Edit tab's Angled Joints should count — and the tapered filler that closes the wedge each leaves.
+  const runJoints = useMemo(
+    () => ({
+      count: runAngledJoints(cabinets, appliances, CABINET_PRESETS, scalePixelsPerFoot).length,
+      fillers: runJointFillers(cabinets, appliances, CABINET_PRESETS, scalePixelsPerFoot).map((f) => f.wedge),
+    }),
+    [cabinets, appliances, scalePixelsPerFoot]
+  );
+  const angledJoints = runJoints.count;
   // The fillers and finished panels the plan calls for — what the Edit tab's Trim & Finished Panels should hold.
   const trim = useMemo(
     () => takeoffTrim(cabinets, appliances, walls, CABINET_PRESETS, scalePixelsPerFoot),
     [cabinets, appliances, walls, scalePixelsPerFoot]
   );
   const trimTotal = TRIM_FIELDS.reduce((sum, f) => sum + trim.counts[f], 0);
-  // The island countertop as the plan has it — any shape, angled or not — its outline and area,
-  // and the fillers that close the wedges between the boxes of its angled joints.
+  // The island countertop as the plan has it — any shape, angled or not — its outline and area.
   const islandTop = useMemo(
-    () => ({
-      ...islandTopOf(cabinets, appliances, walls, CABINET_PRESETS, scalePixelsPerFoot, islandSeatingIn),
-      fillers: islandJointFillers(cabinets, scalePixelsPerFoot).map((f) => f.wedge),
-    }),
+    () => islandTopOf(cabinets, appliances, walls, CABINET_PRESETS, scalePixelsPerFoot, islandSeatingIn),
     [cabinets, appliances, walls, scalePixelsPerFoot, islandSeatingIn]
   );
   // The perimeter countertop as the plan has it: cut to the runs, into the corners where they turn
@@ -969,12 +972,13 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
     [islandSeatingIn, islandCorners, islandPanelStyle, islandPosts]
   );
   const islandFinish = useMemo(
-    () => islandShape(cabinets, scalePixelsPerFoot, islandDesign, { walls, top: islandTop.outline }),
-    [cabinets, scalePixelsPerFoot, islandDesign, walls, islandTop.outline]
+    () => islandShape(cabinets, scalePixelsPerFoot, islandDesign, { walls, appliances, presets: CABINET_PRESETS, top: islandTop.outline }),
+    [cabinets, scalePixelsPerFoot, islandDesign, walls, appliances, islandTop.outline]
   );
   const cornerSpots = useMemo(
-    () => islandCornerSpots(cabinets, scalePixelsPerFoot, islandSeatingIn, { walls, top: islandTop.outline }),
-    [cabinets, scalePixelsPerFoot, islandSeatingIn, walls, islandTop.outline]
+    () =>
+      islandCornerSpots(cabinets, scalePixelsPerFoot, islandSeatingIn, { walls, appliances, presets: CABINET_PRESETS, top: islandTop.outline }),
+    [cabinets, scalePixelsPerFoot, islandSeatingIn, walls, appliances, islandTop.outline]
   );
   // Each island cabinet a clipped corner cuts into, drawn cut.
   const islandCuts = useMemo(() => {
@@ -1984,7 +1988,7 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
           key: 'angled',
           label: 'Angled joints',
           value: String(angledJoints),
-          tip: "Floor cabinets joined at an angle other than 90° in this plan. Each needs an angled filler and fitting, and an angled countertop cut; the Edit tab's Angled Joints follows this count and bills them.",
+          tip: "Floor cabinets, or a dishwasher and the cabinet beside it, joined at an angle other than 90° in this plan. Each needs an angled filler and fitting, and an angled countertop cut; the Edit tab's Angled Joints follows this count and bills them.",
         }]
       : []),
     ...(appliances.length > 0
@@ -2589,8 +2593,8 @@ const CabinetSketchEditor: React.FC<CabinetSketchEditorProps> = ({
                     listening={false}
                   />
                 )}
-                {/* The tapered filler in each angled island joint, so the boxes read as one run. */}
-                {islandTop.fillers.map((wedge, i) => (
+                {/* The tapered filler in each angled joint, the island's and the perimeter's, so the boxes read as one run. */}
+                {runJoints.fillers.map((wedge, i) => (
                   <Line
                     key={`filler-${i}`}
                     points={wedge.flatMap((p) => [p.x, p.y])}

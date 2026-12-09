@@ -20,7 +20,6 @@ import {
   cabinetDepthIn,
   cabinetSizeIn,
   cornerKind,
-  islandJointFillers,
   mountHeightsIn,
   polygonUnion,
   pxToIn,
@@ -32,6 +31,7 @@ import type { PresetCatalog } from './cabinetSketchLayout';
 import { COUNTER_TOP_IN, REVEAL_IN, TOE_KICK_IN, facesFor, fridgeOpeningHeight, ovenOpening } from './cabinetFronts';
 import { applianceSpec, middleOf, onFootprint, sinkSpan, spanSinkLayout } from './sketchAppliances';
 import { islandTop, perimeterTop } from './cabinetCountertop';
+import { runJointFillers } from './cabinetRunJoints';
 import { clipHalfPlane, islandShape, localCuts, PLAIN_ISLAND, POST_IN, type IslandDesign, type IslandShape } from './islandFinish';
 import type { ApplianceSpec, LocalRect } from './sketchAppliances';
 import type { Face } from './cabinetFronts';
@@ -467,14 +467,25 @@ export function perimeterTopSlabs(
 }
 
 /**
- * The tapered fillers of an angled island (islandJointFillers), stood up:
- * on the door side, from a toe kick set back like the cabinets' to the
- * lower of the two box tops; at the backs, a panel from the floor.
+ * The tapered fillers of the runs' angled joints (runJointFillers: the
+ * island's and the perimeter's, a dishwasher's among them), stood up: on
+ * the door side, from a toe kick set back like the cabinets' to the lower
+ * of the two box tops; at the backs, a panel from the floor.
  */
-export function islandFillerSolids(solids: CabinetSolid[], scalePixelsPerFoot: number): FillerSolid[] {
-  const heightOf = new Map(solids.map((s) => [s.cabinet.id, s.height]));
-  return islandJointFillers(
+export function runFillerSolids(
+  solids: CabinetSolid[],
+  appliances: CabinetSketchAppliance[],
+  presets: PresetCatalog,
+  scalePixelsPerFoot: number
+): FillerSolid[] {
+  const heightOf = new Map<string, number>([
+    ...solids.map((s): [string, number] => [s.cabinet.id, s.height]),
+    ...appliances.map((a): [string, number] => [a.id, applianceSpec(a.type).height]),
+  ]);
+  return runJointFillers(
     solids.map((s) => s.cabinet),
+    appliances,
+    presets,
     scalePixelsPerFoot
   ).map(({ wedge, atFront, a, b }) => {
     const [hinge, ...outer] = wedge.map((p) => toPlanIn(p, scalePixelsPerFoot));
@@ -553,7 +564,7 @@ export interface DecorPrism {
   outline: Pt2[];
   y0: number;
   y1: number;
-  surface: 'face' | 'toe';
+  surface: 'face' | 'toe' | 'box';
   edges?: boolean;
 }
 
@@ -593,34 +604,43 @@ function cutSolid(solid: CabinetSolid, shape: IslandShape, scalePx: number): Cab
 export function islandDecor(shape: IslandShape, style: IslandDesign['style'], scalePx: number, height: number): DecorPrism[] {
   const inch = (p: { x: number; y: number }): Pt2 => toPlanIn(p, scalePx);
   const out: DecorPrism[] = [];
-  if (style !== 'flat') {
-    for (const f of shape.faces) {
-      const a = inch(f.a);
-      const b = inch(f.b);
-      const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
-      if (length < 1) continue;
-      const u: Pt2 = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
-      const n: Pt2 = [f.out.x, f.out.y];
-      const at = (t: number, o: number): Pt2 => [a[0] + u[0] * t + n[0] * o, a[1] + u[1] * t + n[1] * o];
-      const strip = (t0: number, t1: number, o0: number, o1: number): Pt2[] => [at(t0, o0), at(t1, o0), at(t1, o1), at(t0, o1)];
-      out.push({ outline: strip(0, length, 0, SKIN_IN), y0: 0, y1: height, surface: 'face' });
-      if (style === 'shaker') {
-        const k = pxToIn(1, scalePx);
-        const stops = [0, ...f.breaks.map((t) => t * k), length];
-        out.push({ outline: strip(0, length, SKIN_IN, FRAME_IN), y0: 0, y1: BASE_IN, surface: 'face' });
-        out.push({ outline: strip(0, length, SKIN_IN, FRAME_IN), y0: height - STILE_IN, y1: height, surface: 'face' });
-        for (let i = 0; i + 1 < stops.length; i++) {
-          const [s0, s1] = [stops[i], stops[i + 1]];
-          const stile = Math.min(STILE_IN, (s1 - s0) / 3);
-          out.push({ outline: strip(s0, s0 + stile, SKIN_IN, FRAME_IN), y0: BASE_IN, y1: height - STILE_IN, surface: 'face' });
-          out.push({ outline: strip(s1 - stile, s1, SKIN_IN, FRAME_IN), y0: BASE_IN, y1: height - STILE_IN, surface: 'face' });
-        }
-      } else {
-        out.push({ outline: strip(0, length, SKIN_IN, FRAME_IN), y0: 0, y1: BASE_IN, surface: 'face' });
-        out.push({ outline: strip(0, length, SKIN_IN, FRAME_IN), y0: height - CAP_IN, y1: height, surface: 'face' });
-        for (let t = GROOVE_EVERY_IN; t < length - 1; t += GROOVE_EVERY_IN) {
-          out.push({ outline: strip(t - 0.08, t + 0.08, SKIN_IN, SKIN_IN + 0.04), y0: BASE_IN, y1: height - CAP_IN, surface: 'toe', edges: false });
-        }
+  for (const f of shape.faces) {
+    const a = inch(f.a);
+    const b = inch(f.b);
+    const length = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (length < 1) continue;
+    const u: Pt2 = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+    const n: Pt2 = [f.out.x, f.out.y];
+    const at = (t: number, o: number): Pt2 => [a[0] + u[0] * t + n[0] * o, a[1] + u[1] * t + n[1] * o];
+    const strip = (t0: number, t1: number, o0: number, o1: number): Pt2[] => [at(t0, o0), at(t1, o0), at(t1, o1), at(t0, o1)];
+    if (style === 'flat') {
+      // Flat is the boxes' own finished sides; where a dishwasher's back or side is the face, a flat panel like
+      // them, over a toe band like theirs.
+      const k = pxToIn(1, scalePx);
+      for (const [t0, t1] of f.bare) {
+        const outline = strip(t0 * k, t1 * k, 0, SKIN_IN);
+        out.push({ outline, y0: 0, y1: TOE_KICK_IN, surface: 'toe', edges: false });
+        out.push({ outline, y0: TOE_KICK_IN, y1: height, surface: 'box' });
+      }
+      continue;
+    }
+    out.push({ outline: strip(0, length, 0, SKIN_IN), y0: 0, y1: height, surface: 'face' });
+    if (style === 'shaker') {
+      const k = pxToIn(1, scalePx);
+      const stops = [0, ...f.breaks.map((t) => t * k), length];
+      out.push({ outline: strip(0, length, SKIN_IN, FRAME_IN), y0: 0, y1: BASE_IN, surface: 'face' });
+      out.push({ outline: strip(0, length, SKIN_IN, FRAME_IN), y0: height - STILE_IN, y1: height, surface: 'face' });
+      for (let i = 0; i + 1 < stops.length; i++) {
+        const [s0, s1] = [stops[i], stops[i + 1]];
+        const stile = Math.min(STILE_IN, (s1 - s0) / 3);
+        out.push({ outline: strip(s0, s0 + stile, SKIN_IN, FRAME_IN), y0: BASE_IN, y1: height - STILE_IN, surface: 'face' });
+        out.push({ outline: strip(s1 - stile, s1, SKIN_IN, FRAME_IN), y0: BASE_IN, y1: height - STILE_IN, surface: 'face' });
+      }
+    } else {
+      out.push({ outline: strip(0, length, SKIN_IN, FRAME_IN), y0: 0, y1: BASE_IN, surface: 'face' });
+      out.push({ outline: strip(0, length, SKIN_IN, FRAME_IN), y0: height - CAP_IN, y1: height, surface: 'face' });
+      for (let t = GROOVE_EVERY_IN; t < length - 1; t += GROOVE_EVERY_IN) {
+        out.push({ outline: strip(t - 0.08, t + 0.08, SKIN_IN, SKIN_IN + 0.04), y0: BASE_IN, y1: height - CAP_IN, surface: 'toe', edges: false });
       }
     }
   }
@@ -641,7 +661,7 @@ export function islandDecor(shape: IslandShape, style: IslandDesign['style'], sc
  * The island as the 3D view draws it, finished as `design` says: its
  * cabinets cut at clipped corners, its top in one piece with those corners
  * cut and rounded (`top`, plan pixels, before the cuts: the plan's outline),
- * the fillers of its angled joints, and its panels and posts.
+ * and its panels and posts. Its angled joints' fillers are the runs' (runFillerSolids).
  */
 export function islandModel(
   solids: CabinetSolid[],
@@ -655,12 +675,13 @@ export function islandModel(
   solids: CabinetSolid[];
   slabs: CounterSlab[];
   appliances: ApplianceSolid[];
-  fillers: FillerSolid[];
   decor: DecorPrism[];
 } {
   const cabinets = solids.map((s) => s.cabinet);
   const shape = islandShape(cabinets, scalePixelsPerFoot, design, {
     walls,
+    appliances,
+    presets,
     top: islandTop(cabinets, appliances, walls, presets, scalePixelsPerFoot, design.seatingIn).outline,
   });
   const cut = solids.map((s) => (s.cabinet.location === 'island' ? cutSolid(s, shape, scalePixelsPerFoot) : s));
@@ -671,7 +692,6 @@ export function islandModel(
     solids: cut,
     slabs: top.slabs,
     appliances: top.appliances,
-    fillers: islandFillerSolids(cut, scalePixelsPerFoot),
     decor: islandDecor(shape, design.style, scalePixelsPerFoot, height),
   };
 }

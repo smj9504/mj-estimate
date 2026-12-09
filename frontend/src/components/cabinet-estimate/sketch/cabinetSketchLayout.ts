@@ -914,11 +914,21 @@ export function islandTopPieces(
  * of their joined ends (a's, then b's), so the island reads as one run.
  * `atFront` when it fills the door side (the backs meet), not the backs.
  */
-export function islandJointFillers(
-  cabinets: CabinetSketchCabinet[],
-  scalePixelsPerFoot: number
-): { wedge: Pt[]; atFront: boolean; a: CabinetSketchCabinet; b: CabinetSketchCabinet }[] {
-  return angledJointsAmong(islandFloor(cabinets), scalePixelsPerFoot).map(({ a, b, aEnd, bEnd, opensBack }) => {
+export function islandJointFillers(cabinets: CabinetSketchCabinet[], scalePixelsPerFoot: number): JointFiller[] {
+  return jointFillersAmong(islandFloor(cabinets), scalePixelsPerFoot);
+}
+
+/** The tapered filler of an angled joint: its wedge (the shared inside corner first), its side, and the two boxes. */
+export interface JointFiller {
+  wedge: Pt[];
+  atFront: boolean;
+  a: CabinetSketchCabinet;
+  b: CabinetSketchCabinet;
+}
+
+/** The tapered filler in each angled joint among these boxes, as islandJointFillers has an island's. */
+export function jointFillersAmong(boxes: CabinetSketchCabinet[], scalePixelsPerFoot: number): JointFiller[] {
+  return angledJointsAmong(boxes, scalePixelsPerFoot).map(({ a, b, aEnd, bEnd, opensBack }) => {
     const outY = (c: CabinetSketchCabinet) => (opensBack ? 0 : c.height);
     const hinge = pointOnCabinet(a, aEnd, opensBack ? a.height : 0);
     return { wedge: [hinge, pointOnCabinet(a, aEnd, outY(a)), pointOnCabinet(b, bEnd, outY(b))], atFront: !opensBack, a, b };

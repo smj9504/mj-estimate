@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import type { CabinetSketchCabinet } from '../../../types/cabinetSketch';
+import type { CabinetSketchAppliance, CabinetSketchCabinet } from '../../../types/cabinetSketch';
 import { cutOutline, islandCornerSpots, islandShape, toCabinetLocal, type IslandDesign } from './islandFinish';
 import { islandTopPieces, pointOnCabinet, topAreaSf } from './cabinetSketchLayout';
 
@@ -167,5 +167,52 @@ describe('islandShape', () => {
     expect(local.some((p) => near(p, { x: 0, y: px(6) }))).toBe(true);
     const corner = pointOnCabinet(turned[0], 0, 0);
     expect(near(toCabinetLocal(turned[0], corner), { x: 0, y: 0 })).toBe(true);
+  });
+});
+
+describe('a dishwasher in the island', () => {
+  // A B30, a 24" dishwasher, and a B30: the dishwasher stands in the island's run.
+  const dw = (xIn: number): CabinetSketchAppliance => ({ id: 'dw', type: 'dishwasher', x: px(xIn), y: 0, width: px(24), height: px(24), rotation: 0, host_id: null });
+  const run = [base('a', 0, 0), base('b', 54, 0)];
+
+  it('the back runs on across it, one panel per box, and it is the only stretch with no cabinet behind', () => {
+    const shape = islandShape(run, SCALE, design(), { appliances: [dw(30)] });
+    const backs = shape.faces.filter((f) => f.kind === 'back');
+    expect(backs).toHaveLength(1);
+    expect(backs[0].lengthIn).toBeCloseTo(84);
+    expect(backs[0].breaks.map((t) => Math.round(t / 2))).toEqual([30, 54]);
+    expect(backs[0].bare.map(([t0, t1]) => [Math.round(t0 / 2), Math.round(t1 / 2)])).toEqual([[30, 54]]);
+    // Just the island's two ends: none in the dishwasher's slot.
+    expect(shape.faces.filter((f) => f.kind === 'end')).toHaveLength(2);
+    expect(shape.backLf).toBe(7);
+    // Without it, the two cabinets are two islands, each with its own back and ends.
+    const without = islandShape(run, SCALE, design());
+    expect(without.body).toHaveLength(2);
+    expect(without.faces.filter((f) => f.kind === 'end')).toHaveLength(4);
+  });
+
+  it('at the end of the island, its side is a finished end too', () => {
+    const shape = islandShape([base('a', 0, 0)], SCALE, design({ posts: 'corners' }), { appliances: [dw(30)] });
+    const right = shape.faces.find((f) => f.kind === 'end' && Math.abs(f.a.x - px(54)) < 0.01 && Math.abs(f.b.x - px(54)) < 0.01)!;
+    expect(right.bare).toHaveLength(1);
+    // A post at each of the four outside corners, the dishwasher's two among them.
+    expect(shape.posts).toHaveLength(4);
+    // No corner of the dishwasher takes a clip or a round.
+    expect(islandCornerSpots([base('a', 0, 0)], SCALE, 0, { appliances: [dw(30)] }).every((s) => s.cabinet_id === 'a')).toBe(true);
+  });
+
+  it('a cabinet turned off it at an angle is filled at the joint like a cabinet, not panelled there', () => {
+    // A B18 turned 45° toward the backs at the dishwasher's right end: the wedge opens at the fronts.
+    const end: CabinetSketchCabinet = { ...base('e', 54, 0, -45, 18) };
+    const shape = islandShape([base('a', 0, 0), end], SCALE, design(), { appliances: [dw(30)] });
+    expect(shape.body).toHaveLength(1);
+    // The wedge's outer side, from the dishwasher's front corner to the B18's, is a door-side filler: no panel on it.
+    const p = pointOnCabinet({ x: px(30), y: 0, rotation: 0 }, px(24), px(24));
+    const q = pointOnCabinet(end, 0, end.height);
+    expect(shape.faces.some((f) => near(f.a, p) && near(f.b, q))).toBe(false);
+    expect(shape.faces.some((f) => near(f.a, q) && near(f.b, p))).toBe(false);
+    // The back runs straight from the B30 across the dishwasher to the hinge, then turns along the B18's back.
+    const backs = shape.faces.filter((f) => f.kind === 'back');
+    expect(backs.map((f) => Math.round(f.lengthIn))).toEqual(expect.arrayContaining([54, 18]));
   });
 });

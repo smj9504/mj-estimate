@@ -11,6 +11,7 @@ import {
   applianceSolids,
   cabinetSolids,
   islandModel,
+  runFillerSolids,
   mainFacing,
   perimeterTopSlabs,
   modelBounds,
@@ -107,7 +108,7 @@ export async function renderKitchenViews(
 
   const content = buildCabinetScene(isle.solids, wallModels, NOTHING_SELECTED, {
     counters: [...perimeter.slabs, ...isle.slabs],
-    fillers: isle.fillers,
+    fillers: runFillerSolids(isle.solids, appliances, presets, scale),
     decor: isle.decor,
     appliances: applianceModels,
     finish: realistic ? input.finish : null,

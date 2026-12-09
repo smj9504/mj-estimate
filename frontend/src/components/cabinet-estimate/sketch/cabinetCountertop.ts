@@ -176,6 +176,49 @@ const axis = (rotation: number): Pt => ({
 });
 const side = (a: Pt, b: Pt, p: Pt) => Math.sign((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x));
 
+/**
+ * The dishwashers standing in a run, each as a box the run's code takes
+ * like a cabinet's (the dishwasher's id, pose and size): one standing on
+ * its own with a base at an end, an inch off, or joined to a base's end at
+ * an angle. It takes the location of that base, so a dishwasher in an
+ * island is an island box: under the island's top, finished across its
+ * back with the island's, and filled at an angled joint like a cabinet.
+ */
+export function dishwashersInRuns(
+  cabinets: CabinetSketchCabinet[],
+  appliances: CabinetSketchAppliance[],
+  presets: PresetCatalog,
+  scalePx: number
+): CabinetSketchCabinet[] {
+  if (scalePx <= 0) return [];
+  const probe = inToPx(PROBE_IN, scalePx);
+  const bases = cabinets.filter(
+    (c) => c.cab_type !== 'wall' && c.cab_type !== 'tall' && cabinetSizeIn(c, presets, scalePx).height < COUNTER_TOP_IN
+  );
+  const shapes = bases.map((c) => ({ c, polys: shapeOf(c, presets, scalePx).map((p) => p.pts.map(([x, y]) => pointOnCabinet(c, x, y))) }));
+  const boxes: CabinetSketchCabinet[] = [];
+  for (const a of appliances) {
+    if (a.host_id || applianceSpec(a.type).model !== 'dishwasher') continue;
+    const box: CabinetSketchCabinet = {
+      id: a.id,
+      preset_code: '',
+      cab_type: 'base',
+      x: a.x,
+      y: a.y,
+      width: a.width,
+      height: a.height,
+      rotation: a.rotation,
+      label: 'DW',
+    };
+    const ends = [pointOnCabinet(a, -probe, a.height / 2), pointOnCabinet(a, a.width + probe, a.height / 2)];
+    const touching = shapes.find(({ polys }) => ends.some((p) => polys.some((poly) => inConvex(p, poly))))?.c;
+    const joint = touching ? null : angledJointsAmong([box, ...bases], scalePx).find((j) => j.a.id === a.id || j.b.id === a.id);
+    const beside = touching ?? (joint ? (joint.a.id === a.id ? joint.b : joint.a) : null);
+    if (beside) boxes.push({ ...box, location: beside.location ?? 'perimeter' });
+  }
+  return boxes;
+}
+
 /** Something under the top: a base, or a dishwasher standing in the run. */
 interface Under {
   id: string;
@@ -307,8 +350,7 @@ function countertop(
     ...floorCabinets.map((c) => ({ id: c.id, polys: shapeOf(c, presets, scalePx).map((p) => p.pts.map((q) => toPlan(c, q))) })),
     ...freeOnFloor.map((a) => ({ id: a.id, polys: [boxPiece(a.width, a.height).pts.map((q) => toPlan(a, q))] })),
   ];
-  const blockedBy = (p: Pt, self: string, ids?: Set<string>) =>
-    blockers.some((b) => b.id !== self && (!ids || ids.has(b.id)) && b.polys.some((poly) => inConvex(p, poly)));
+  const blockedBy = (p: Pt, self: string) => blockers.some((b) => b.id !== self && b.polys.some((poly) => inConvex(p, poly)));
 
   const rangeBase = (c: CabinetSketchCabinet) => RANGE_BASES.has(presets[c.preset_code]?.specialty ?? '');
   const tops = floorCabinets.filter((c) => {
@@ -317,18 +359,17 @@ function countertop(
     return cabinetSizeIn(c, presets, scalePx).height < COUNTER_TOP_IN;
   });
   if (tops.length === 0) return NO_TOP;
-  const topIds = new Set(tops.map((c) => c.id));
   const under: Under[] = tops.map((c) => ({
     id: c.id,
     pose: c,
     pieces: shapeOf(c, presets, scalePx),
     heightIn: cabinetSizeIn(c, presets, scalePx).height,
   }));
-  // A dishwasher in the run, beside one of those bases: the top runs over it.
-  for (const a of freeOnFloor) {
-    if (applianceSpec(a.type).model !== 'dishwasher') continue;
-    const ends: Local[] = [[-probe, a.height / 2], [a.width + probe, a.height / 2]];
-    if (!ends.some((p) => blockedBy(toPlan(a, p), a.id, topIds))) continue;
+  // A dishwasher in the run (dishwashersInRuns), the island's or the perimeter's: the top runs over it.
+  const byId = new Map(freeOnFloor.map((a) => [a.id, a]));
+  for (const box of dishwashersInRuns(cabinets, appliances, presets, scalePx)) {
+    const a = byId.get(box.id);
+    if (!a || (box.location === 'island') !== island) continue;
     under.push({ id: a.id, pose: a, pieces: [boxPiece(a.width, a.height)], heightIn: applianceSpec(a.type).height });
   }
 

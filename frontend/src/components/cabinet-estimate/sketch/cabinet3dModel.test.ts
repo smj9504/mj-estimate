@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import {
   applianceSolids,
   cabinetSolids,
-  islandFillerSolids,
+  islandDecor,
+  runFillerSolids,
   islandTopSlabs,
   mainFacing,
   modelBounds,
@@ -13,6 +14,8 @@ import {
   type FrontRun,
 } from './cabinet3dModel';
 import { reconcileCabinets, snapCabinetToNeighbors, type PresetCatalog, type SketchBoxSource } from './cabinetSketchLayout';
+import { TOE_KICK_IN } from './cabinetFronts';
+import { PLAIN_ISLAND, islandShape } from './islandFinish';
 import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
 
 const SCALE = 20; // px per foot
@@ -345,7 +348,7 @@ describe('island top and fillers', () => {
     const side = isle('side', { rotation: -45 });
     const joined = { ...side, ...snapCabinetToNeighbors({ ...side, x: 93, y: 42 }, [a], SCALE)! };
     const solids = solidsOf([a, joined]);
-    const [filler, ...rest] = islandFillerSolids(solids, SCALE);
+    const [filler, ...rest] = runFillerSolids(solids, [], PRESETS, SCALE);
     expect(rest).toHaveLength(0);
     expect(filler).toMatchObject({ height: 34.5, toeKick: 4 });
     // Hinged at the backs' shared corner, out to the two front corners 24" away; the toe kick 3" short of them.
@@ -354,6 +357,40 @@ describe('island top and fillers', () => {
     for (const [x, z] of filler.toeOutline!.slice(1)) expect(Math.hypot(x - hinge[0], z - hinge[1])).toBeCloseTo(21);
     // The top covers the joint in one piece.
     expect(islandSlabs(solids)).toHaveLength(1);
+  });
+
+  it('closes the wedge between a dishwasher and a cabinet turned off it, in an island or on the perimeter', () => {
+    // A B30, a dishwasher, and a B30 turned 45° toward the backs at the dishwasher's right end.
+    const dw: CabinetSketchAppliance = { id: 'dw', type: 'dishwasher', x: 90, y: 40, width: 40, height: 40, rotation: 0, host_id: null };
+    for (const location of ['island', 'perimeter'] as const) {
+      const cabinets = [isle('a', { location }), isle('e', { x: 130, rotation: -45, location })];
+      const [filler, ...rest] = runFillerSolids(solidsOf(cabinets), [dw], PRESETS, SCALE);
+      expect(rest).toHaveLength(0);
+      // On the door side, over a toe kick, up to the boxes' tops.
+      expect(filler).toMatchObject({ height: 34.5, toeKick: 4 });
+      // Hinged at the backs' shared corner (the dishwasher's back right), out 24" to the two front corners.
+      const [hinge, ...outer] = filler.outline;
+      expect(hinge[0]).toBeCloseTo((130 / SCALE) * 12);
+      expect(hinge[1]).toBeCloseTo((40 / SCALE) * 12);
+      for (const [x, z] of outer) expect(Math.hypot(x - hinge[0], z - hinge[1])).toBeCloseTo(24);
+    }
+  });
+
+  it("panels a dishwasher's back in a flat-finished island, where the cabinets show their own", () => {
+    const dw: CabinetSketchAppliance = { id: 'dw', type: 'dishwasher', x: 90, y: 40, width: 40, height: 40, rotation: 0, host_id: null };
+    const cabinets = [isle('a'), isle('b', { x: 130 })];
+    const shape = islandShape(cabinets, SCALE, { ...PLAIN_ISLAND, style: 'flat' }, { appliances: [dw], presets: PRESETS });
+    const [toe, panel, ...rest] = islandDecor(shape, 'flat', SCALE, 34.5);
+    expect(rest).toHaveLength(0);
+    // Over a toe band, as a cabinet's back is.
+    expect(toe).toMatchObject({ surface: 'toe', y0: 0, y1: TOE_KICK_IN });
+    expect(panel).toMatchObject({ surface: 'box', y0: TOE_KICK_IN, y1: 34.5 });
+    // Across the dishwasher's 24", on its back.
+    expect(span(panel.outline, 0)).toBeCloseTo(24);
+    expect(Math.min(...panel.outline.map(([, z]) => z))).toBeCloseTo(24 - 0.25);
+    // Shaker panels run across it with the rest: one face, framed at each box.
+    const shaker = islandDecor({ ...shape }, 'shaker', SCALE, 34.5);
+    expect(shaker.filter((d) => d.surface === 'face' && span(d.outline, 0) > 80)).not.toHaveLength(0);
   });
 });
 

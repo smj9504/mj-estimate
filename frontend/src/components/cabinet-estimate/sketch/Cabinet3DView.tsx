@@ -46,6 +46,7 @@ import {
   applianceSolids,
   cabinetSolids,
   islandModel,
+  runFillerSolids,
   perimeterTopSlabs,
   mainFacing,
   modelBounds,
@@ -342,7 +343,7 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
   );
   const wallModels = useMemo(() => wallSolids(walls, scalePixelsPerFoot), [walls, scalePixelsPerFoot]);
   // The island and the perimeter tops in one piece each, as the plan draws them (the cabinets under
-  // them, sceneSolids, lay none of their own), the fillers closing the island's angled joints, and the appliances.
+  // them, sceneSolids, lay none of their own), the fillers closing the runs' angled joints, and the appliances.
   const { sceneSolids, extras } = useMemo(() => {
     const perimeter = perimeterTopSlabs(
       solids,
@@ -361,7 +362,7 @@ const Cabinet3DView = forwardRef<Cabinet3DViewHandle, Cabinet3DViewProps>(functi
       sceneSolids: isle.solids,
       extras: {
         counters: [...perimeter.slabs, ...isle.slabs],
-        fillers: isle.fillers,
+        fillers: runFillerSolids(isle.solids, appliances, presets, scalePixelsPerFoot),
         decor: isle.decor,
         appliances: isle.appliances,
       },

@@ -12,7 +12,9 @@
  * - Faces: the outline's sides that aren't door fronts, each a back (along
  *   the cabinets' backs) or an end (the sides and the clipped faces), with
  *   where its panels break: at each cabinet behind it, and no panel wider
- *   than PANEL_MAX_IN.
+ *   than PANEL_MAX_IN. A dishwasher standing in the island's run is part of
+ *   it: the back runs on across the dishwasher's, panelled like the rest,
+ *   and an angled joint beside it is filled like a cabinet's.
  * - Posts: at every outside corner of the outline, and with
  *   'corners_between' at each break between back panels too.
  *
@@ -21,16 +23,18 @@
  * fee of its own. Plan pixels throughout, like cabinetSketchLayout.
  */
 
-import type { CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
+import type { CabinetSketchAppliance, CabinetSketchCabinet, CabinetSketchWall } from '../../../types/cabinetSketch';
+import { dishwashersInRuns } from './cabinetCountertop';
 import {
   TOP_EDGE_OVERHANG_IN,
   inToPx,
-  islandJointFillers,
   islandTopPieces,
+  jointFillersAmong,
   pointOnCabinet,
   polygonUnion,
   pxToIn,
   signedArea2,
+  type PresetCatalog,
 } from './cabinetSketchLayout';
 
 export interface P {
@@ -110,6 +114,9 @@ const islandFloor = (cabinets: CabinetSketchCabinet[]) =>
 
 const cornerLocal = (c: CabinetSketchCabinet, name: IslandCornerName): [number, number] =>
   name === 'back_left' ? [0, 0] : name === 'back_right' ? [c.width, 0] : name === 'front_right' ? [c.width, c.height] : [0, c.height];
+
+/** Distance from a point to the line through `a` along the unit `u`. */
+const distToLine = (p: P, a: P, u: P) => Math.abs(cross(u, sub(p, a)));
 
 function distToSegment(p: P, a: P, b: P): number {
   const d = sub(b, a);
@@ -218,7 +225,10 @@ function maxRound(prev: P, at: P, next: P, body: P, scalePx: number): number {
 }
 
 interface Body {
+  /** The island's floor cabinets: the corners a clip or a round goes on. */
   island: CabinetSketchCabinet[];
+  /** Its dishwashers (dishwashersInRuns), as boxes: no box side of their own to show where the island is finished. */
+  dishwashers: CabinetSketchCabinet[];
   loops: P[][];
   /** The drawn walls, as segments with half their thickness: a side against one is not finished. */
   walls: { a: P; b: P; half: number }[];
@@ -228,24 +238,29 @@ interface Body {
   tol: number;
 }
 
-function bodyOf(cabinets: CabinetSketchCabinet[], scalePx: number, walls: CabinetSketchWall[] = []): Body {
+function bodyOf(cabinets: CabinetSketchCabinet[], scalePx: number, { walls = [], appliances = [], presets = {} }: IslandContext): Body {
   const island = islandFloor(cabinets);
-  const rects = island.map((c) => [
+  const dishwashers = island.length
+    ? dishwashersInRuns(cabinets, appliances, presets, scalePx).filter((d) => d.location === 'island')
+    : [];
+  const boxes = [...island, ...dishwashers];
+  const rects = boxes.map((c) => [
     pointOnCabinet(c, 0, 0),
     pointOnCabinet(c, c.width, 0),
     pointOnCabinet(c, c.width, c.height),
     pointOnCabinet(c, 0, c.height),
   ]);
-  const fillers = islandJointFillers(island, scalePx);
+  const fillers = jointFillersAmong(boxes, scalePx);
   const loops = polygonUnion([...rects, ...fillers.map((f) => f.wedge)]);
   return {
     island,
+    dishwashers,
     loops,
     fronts: [
-      ...island.map((c) => [pointOnCabinet(c, 0, c.height), pointOnCabinet(c, c.width, c.height)] as [P, P]),
+      ...boxes.map((c) => [pointOnCabinet(c, 0, c.height), pointOnCabinet(c, c.width, c.height)] as [P, P]),
       ...fillers.filter((f) => f.atFront).map((f) => [f.wedge[1], f.wedge[2]] as [P, P]),
     ],
-    backs: island.map((c) => ({ cabinet: c, a: pointOnCabinet(c, 0, 0), b: pointOnCabinet(c, c.width, 0) })),
+    backs: boxes.map((c) => ({ cabinet: c, a: pointOnCabinet(c, 0, 0), b: pointOnCabinet(c, c.width, 0) })),
     walls: walls.map((w) => ({ a: { x: w.start_x, y: w.start_y }, b: { x: w.end_x, y: w.end_y }, half: (w.thickness || 0) / 2 })),
     tol: inToPx(0.5, scalePx),
   };
@@ -341,9 +356,15 @@ function spotsOf(body: Body, top: P[][], scalePx: number, seatingIn: number): Is
   });
 }
 
-/** What else islandShape and islandCornerSpots go by: the drawn walls, and the island top's outline as the plan draws it. */
+/**
+ * What else islandShape and islandCornerSpots go by: the drawn walls, the
+ * appliances and the catalog (for a dishwasher standing in the island's
+ * run), and the island top's outline as the plan draws it.
+ */
 export interface IslandContext {
   walls?: CabinetSketchWall[];
+  appliances?: CabinetSketchAppliance[];
+  presets?: PresetCatalog;
   /** The island top's outline before any corner is cut; islandTopPieces' by default. */
   top?: P[][];
 }
@@ -353,9 +374,10 @@ export function islandCornerSpots(
   cabinets: CabinetSketchCabinet[],
   scalePx: number,
   seatingIn = 0,
-  { walls = [], top }: IslandContext = {}
+  context: IslandContext = {}
 ): IslandCornerSpot[] {
-  const body = bodyOf(cabinets, scalePx, walls);
+  const body = bodyOf(cabinets, scalePx, context);
+  const { top } = context;
   if (body.island.length === 0) return [];
   return spotsOf(body, top ?? topLoops(cabinets, scalePx, seatingIn), scalePx, seatingIn);
 }
@@ -368,6 +390,8 @@ export interface IslandFace {
   out: P;
   breaks: number[];
   lengthIn: number;
+  /** Stretches along it (px from a) with no cabinet side behind: a dishwasher's back or side, panelled in any style. */
+  bare: [number, number][];
 }
 
 /** A decorative post, its plan outline (a square) and the way its front faces. */
@@ -405,9 +429,10 @@ export function islandShape(
   cabinets: CabinetSketchCabinet[],
   scalePx: number,
   design: IslandDesign = PLAIN_ISLAND,
-  { walls = [], top: drawnTop }: IslandContext = {}
+  context: IslandContext = {}
 ): IslandShape {
-  const body = bodyOf(cabinets, scalePx, walls);
+  const body = bodyOf(cabinets, scalePx, context);
+  const drawnTop = context.top;
   if (body.island.length === 0) return EMPTY;
   const top = drawnTop ?? topLoops(cabinets, scalePx, design.seatingIn);
   const spots = spotsOf(body, top, scalePx, design.seatingIn);
@@ -501,7 +526,26 @@ export function islandShape(
         for (let j = 1; j < pieces; j++) breaks.push(stops[k] + (span * j) / pieces);
         if (k + 2 < stops.length) breaks.push(stops[k + 1]);
       }
-      faces.push({ a, b, kind, out: outward(a, b), breaks: [...new Set(breaks.map((t) => Math.round(t * 1000) / 1000))], lengthIn: pxToIn(length, scalePx) });
+      // Where a dishwasher's back or side is this face: no box side there to show.
+      const bare = body.dishwashers.flatMap((d) => {
+        const corners = [pointOnCabinet(d, 0, 0), pointOnCabinet(d, d.width, 0), pointOnCabinet(d, d.width, d.height), pointOnCabinet(d, 0, d.height)];
+        return corners.flatMap((p, k) => {
+          const q = corners[(k + 1) % 4];
+          if (distToLine(p, a, u) > body.tol || distToLine(q, a, u) > body.tol) return [];
+          const [t0, t1] = [along(p), along(q)].sort((x, y) => x - y);
+          const [s0, s1] = [Math.max(t0, 0), Math.min(t1, length)];
+          return s1 - s0 > body.tol ? [[s0, s1] as [number, number]] : [];
+        });
+      });
+      faces.push({
+        a,
+        b,
+        kind,
+        out: outward(a, b),
+        breaks: [...new Set(breaks.map((t) => Math.round(t * 1000) / 1000))],
+        lengthIn: pxToIn(length, scalePx),
+        bare,
+      });
     });
   }
 

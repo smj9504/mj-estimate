@@ -57,12 +57,16 @@ describe('planTakeoff', () => {
     expect(takeoff([a, cab('c', a.width, 0)])).toMatchObject({ corners: { perimeter: 0, island: 0 }, angledJoints: 0 });
   });
 
-  it("counts the island top's angled corner across a dishwasher in the island", () => {
+  it("counts the angled corner and the angled joint across a dishwasher in the island", () => {
     // An island base, a dishwasher, and a base turned 45° at the end: the joint is the dishwasher's and the turned base's.
     const ia = cab('ia', 0, 300, 0, { location: 'island' });
     const ib = cab('ib', px(54), 300, -45, { location: 'island' });
     const dw: CabinetSketchAppliance = { id: 'dw', type: 'dishwasher', x: px(30), y: 300, width: px(24), height: px(24), rotation: 0, host_id: null };
-    expect(planTakeoff([ia, ib], [dw], [], PRESETS, SCALE)!.corners).toEqual({ perimeter: 0, island: 1 });
+    const t = planTakeoff([ia, ib], [dw], [], PRESETS, SCALE)!;
+    expect(t.corners).toEqual({ perimeter: 0, island: 1 });
+    // The joint is an angled joint too: an angled filler in its wedge, billed like a cabinet's.
+    expect(t.angledJoints).toBe(1);
+    expect(countAngledJoints([ia, ib], SCALE)).toBe(0);
   });
 
   it('leaves the trim and the peninsula back to be typed in until walls are drawn', () => {

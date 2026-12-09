@@ -31,8 +31,8 @@
  * corner run, or open at a run end.
  *
  * Left out: island cabinets (the island's End / Back Panel SF prices
- * their ends), and the ends of an angled joint (Angled Joints bills their
- * filler). The ends are seen at the heights they stand at — a base's among
+ * their ends), and the ends of an angled joint, a dishwasher's among them
+ * (Angled Joints bills their filler). The ends are seen at the heights they stand at — a base's among
  * floor cabinets and appliances, an upper's among uppers and talls.
  *
  * Pure functions, like cabinetSketchLayout.ts.
@@ -633,19 +633,26 @@ export function takeoffTrim(
   for (const a of appliances) {
     if (a.host_id || a.type !== 'dishwasher') continue;
     const near = others(a.id, (o) => o.floor);
+    const depthIn = pxToIn(a.height, scalePx);
     const sides = localFaces(a, presets, scalePx).map((face) => {
-      const hit = lookOut(a, face, near, scalePx).mid;
+      const look = lookOut(a, face, near, scalePx);
+      const hit = look.mid;
       return {
         end: face.end,
         touching: hit && hit.obstacle.kind !== 'wall' && hit.dist <= TOUCH_IN ? hit : null,
         besideWall: wallBeside(a, face, wallObstacles, scalePx),
+        // Joined to a cabinet at an angle: its angled filler is the Angled Joints line, as a cabinet's is.
+        angled: look.all.some(
+          (h) => h && h.dist <= depthIn && h.obstacle.pose && offQuarterDeg(a.rotation, h.obstacle.pose.rotation) > QUARTER_TOL_DEG
+        ),
       };
     });
     // Not yet dragged into a run (it starts in a row under the drawing): nothing to count.
     if (!sides.some(({ touching }) => touching && touching.obstacle.kind !== 'appliance')) continue;
     // In an island, the island's end panel finishes it.
     if (sides.some(({ touching }) => touching?.obstacle.location === 'island')) continue;
-    for (const { end, touching, besideWall } of sides) {
+    for (const { end, touching, besideWall, angled } of sides) {
+      if (angled) continue;
       const where = `Dishwasher, ${end} side`;
       if (touching) {
         if (touching.edge === 'front') count('dishwasher_return_panel_count', where, 'inside corner');

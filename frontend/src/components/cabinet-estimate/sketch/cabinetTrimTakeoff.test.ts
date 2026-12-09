@@ -215,6 +215,15 @@ describe('takeoffTrim', () => {
     expect(counts([a, joined], corner)).toEqual(only({ filler_count: 1, end_panel_base: 1 }));
   });
 
+  it('leaves a dishwasher joined to a cabinet at an angle to Angled Joints: no return panel there', () => {
+    // Out from the north wall (as a peninsula: nothing behind it), a B30 off the west wall, a dishwasher,
+    // and a B30 turned 45° toward the backs at the dishwasher's right end. Before, its side there took a return panel.
+    const turned = cab('B30', 54, 100, { rotation: -45 });
+    expect(counts([cab('B30', 0, 100), turned], corner, [dw(30, 100)])).toEqual(only({ filler_count: 1, end_panel_base: 1 }));
+    // Square to it instead, at an open run end, it takes one.
+    expect(counts([cab('B30', 0, 0)], corner, [dw(30, 0)]).dishwasher_return_panel_count).toBe(1);
+  });
+
   it('finishes a peninsula end across a walkway from a wall', () => {
     // Backed onto nothing, its end 42" short of the east wall.
     const walls = [...corner, wallV(162, 0, 240, 'right')];
