@@ -880,7 +880,13 @@ SCOPE_ITEMS = {
     # Floor surcharge: $75/floor above ground level
     "delivery_floor_surcharge": 82,  # +9%
     # Plumbing
-    "plumbing_disconnect": 248,      # +10%
+    "plumbing_disconnect": 248,      # +10%; sink, disposal and DW
+    # The dishwasher's part of the disconnect, taken off it when the
+    # Appliance Detach & Reset carries the dishwasher: its D&R (Xactimate
+    # DWRS) disconnects its own supply and drain. Marginal labor, as the
+    # under-sink parts below: 15-25 min at $80-$130/hr. My call 2026-12-10,
+    # not yet OK'd.
+    "plumbing_disconnect_dw": 40,
     # Reconnect = trip/setup + the core sink hookup (drain + supply).
     # Market: a simple drop-in reconnect at the same hole/drain runs
     # $150-$250, and the minimum service fee ($100-$175) already covers
@@ -902,6 +908,10 @@ SCOPE_ITEMS = {
     # No published figure exists for marginal add-on labor, so it is
     # derived: residential plumbers run $80-$130/hr, and these parts take
     # 15-25 min each for a crew already under the sink -> ~$25-$45.
+    # 2026-12-10: the P-trap, supply lines and angle stops are billed at
+    # their part alone (the material side): putting them in is the
+    # reconnect's sink drain and supply hookup, and a carrier review caught
+    # the labor billed twice. Their labor side is no longer billed.
     "p_trap_assembly": 80,           # $45 part + $35 labor; 1 per sink
     "supply_line_each": 43,          # $18 braided riser + $25; 2 per sink
     "angle_stop_each": 65,           # $25 valve + $40; 2 per sink
@@ -918,7 +928,9 @@ SCOPE_ITEMS = {
     "instant_hot_dispenser": 540,    # $340 unit + $200 labor
     # DW hookup parts. The dishwasher's own detach/reset is NOT here -
     # it lives in APPLIANCE_RR_PRICING["dishwasher"], and so does the
-    # disposer, so plumbing must not re-charge either one.
+    # disposer, so plumbing must not re-charge either one. With the
+    # dishwasher in the Appliance Detach & Reset, its D&R hooks these up,
+    # so they are billed at their part alone, as the sink's are.
     "dw_supply_line": 43,            # $18 line + $25
     "dw_angle_stop": 65,             # $25 valve + $40
     # Sink (supply only — install included in reconnect).
@@ -994,7 +1006,10 @@ SCOPE_ITEMS = {
     # fine. Billed as a 2-week allowance, the usual kitchen duration.
     # MD/VA are separate regimes and are not covered by this line.
     "dc_dumpster_public_space_permit": 110,
-    # Site protection & cleanup: scale with kitchen size (total LF)
+    # Site protection & cleanup: scale with kitchen size (total LF).
+    # Cleanup is the cleaning: no haul-off is in it. With a dumpster on the
+    # job its line says "Final Cleanup" alone, the dumpster being the
+    # debris removal.
     "site_protection_base": 82,      # +9%
     "site_protection_per_lf": 3.3,   # +10%
     "cleanup_base": 82,              # +9%
@@ -1004,6 +1019,11 @@ SCOPE_ITEMS = {
     "hardware_install_per_opening": 9,  # +12%
     # Electrical disconnect/reconnect (disposal, DW, under-cab light, range)
     "electrical_disconnect_reconnect": 358,  # market $200-$400, +10%
+    # Taken off it for the dishwasher, and for the range, when the
+    # Appliance Detach & Reset carries it and reconnects its power. About
+    # 30 min of an electrician's time a connection. My call 2026-12-10,
+    # not yet OK'd.
+    "electrical_appliance_reconnect": 50,
     # Permit allowance. Kept as the fallback when the jurisdiction cannot
     # be determined from the zip; the real figure is computed by
     # permit_fee() below, which scales with project cost the way the
@@ -1376,7 +1396,9 @@ COUNTERTOP_SHAPED_CORNER_EACH = {
 # templated on site, and its angled pieces nest badly on the slab: 20-35%
 # more slab (the research above). Billed as 20% more countertop SF, the low
 # end of that, on the top that has angled corners (the Sketch counts each
-# top's), and said so on the countertop line.
+# top's), on a line of its own at the material price alone: fabricating
+# and setting the top is in its measured SF (2026-12-10, after a carrier
+# review caught the extra SF at the installed rate).
 COUNTERTOP_ANGLED_EXTRA_SLAB = 0.20
 
 # ── Island top overhang supports ──

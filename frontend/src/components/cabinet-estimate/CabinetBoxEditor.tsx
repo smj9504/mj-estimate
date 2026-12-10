@@ -19,6 +19,7 @@ import {
   NO_DOOR_SPECIALTIES,
   PLAIN_DOOR,
   TALL_DOOR_PATTERN_OPTIONS,
+  cabinetLf,
   specialtyName,
 } from './cabinetBoxChoices';
 
@@ -616,8 +617,8 @@ const CabinetBoxEditor: React.FC<CabinetBoxEditorProps> = ({
   };
 
   // Summary
-  const baseLF = boxes.filter(b => b.cab_type === 'base').reduce((sum, b) => sum + (b.width_inches * b.qty) / 12, 0);
-  const wallLF = boxes.filter(b => b.cab_type === 'wall').reduce((sum, b) => sum + (b.width_inches * b.qty) / 12, 0);
+  const baseLF = cabinetLf(boxes, 'base');
+  const wallLF = cabinetLf(boxes, 'wall');
   const tallCount = boxes.filter(b => b.cab_type === 'tall').reduce((sum, b) => sum + b.qty, 0);
   const totalBoxes = boxes.reduce((sum, b) => sum + b.qty, 0);
 
@@ -843,7 +844,7 @@ const CabinetBoxEditor: React.FC<CabinetBoxEditorProps> = ({
     const options = getOptionsForType(type, wallHeight);
     const summary = type === 'tall'
       ? `${sectionBoxes.reduce((s, b) => s + b.qty, 0)} EA`
-      : `${sectionBoxes.reduce((s, b) => s + (b.width_inches * b.qty) / 12, 0).toFixed(1)} LF`;
+      : `${cabinetLf(sectionBoxes, type).toFixed(1)} LF`;
     const noun = label.replace(' Cabinets', '').toLowerCase();
     return (
       <div key={type} className="ce-section">
@@ -928,7 +929,7 @@ const CabinetBoxEditor: React.FC<CabinetBoxEditorProps> = ({
 
     const summary = type === 'tall'
       ? `${sectionBoxes.reduce((s, b) => s + b.qty, 0)} EA`
-      : `${sectionBoxes.reduce((s, b) => s + (b.width_inches * b.qty) / 12, 0).toFixed(1)} LF`;
+      : `${cabinetLf(sectionBoxes, type).toFixed(1)} LF`;
 
     return (
       <div key={type} style={{ marginBottom: 20 }}>

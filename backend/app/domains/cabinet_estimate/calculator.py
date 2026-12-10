@@ -112,6 +112,35 @@ class BoxInput:
 # base's sink, is in the rest.
 BLIND_CORNER_COVERED_IN = 24
 
+# Boxes that hold a place in a run but are no cabinet: a slide-in range
+# stands in the gap between its neighbours with nothing under it. Such a box
+# takes no base LF - no cabinet supply, install, toe kick, demo, or the
+# countertop splash a base suggests - only its finished end panels.
+OPENING_SPECIALTIES = {"range_base_slide_in"}
+
+# Appliances whose detach & reset makes the electrical connection a range
+# needs: the Electrical Disconnect & Reconnect line's "range".
+RANGE_APPLIANCES = {
+    "range_gas", "range_electric", "range_gas_slide", "range_electric_slide",
+    "range_dropin", "cooktop_gas", "cooktop_electric",
+}
+
+# Light rail runs under the uppers that hang over the counter. An upper this
+# tall or shorter hangs higher - over a refrigerator, a range or a window, or
+# stacked on another - and a fridge deep upper or a microwave cabinet is over
+# an appliance: none has under-cabinet lights for a rail to hide.
+LIGHT_RAIL_SHORT_UPPER_IN = 24
+_NO_LIGHT_RAIL_SPECIALTIES = {"refrigerator_wall_deep", "otr_microwave_wall"}
+
+
+def _takes_light_rail(box: BoxInput) -> bool:
+    return (
+        box.cab_type == "wall"
+        and box.height_inches > LIGHT_RAIL_SHORT_UPPER_IN
+        and box.specialty_type not in _NO_LIGHT_RAIL_SPECIALTIES
+    )
+
+
 # Boxes with no door to put a pattern in: all drawers, or an open bay.
 _NO_DOOR_SPECIALTIES = {
     "drawer_base",
@@ -289,7 +318,10 @@ def _calc_location_cabinets(
     loc_label = "Island" if loc == "island" else ""
     prefix = f"{loc_label} " if loc_label else ""
 
-    base_boxes = [b for b in boxes if b.cab_type == "base"]
+    base_boxes = [
+        b for b in boxes
+        if b.cab_type == "base" and b.specialty_type not in OPENING_SPECIALTIES
+    ]
     wall_boxes = [b for b in boxes if b.cab_type == "wall"]
     tall_boxes = [b for b in boxes if b.cab_type == "tall"]
 
@@ -1636,14 +1668,39 @@ def calculate_estimate(
             notes=floor_note,
         ))
 
+    # Appliances the Detach & Reset line carries (section 11). Each one's
+    # D&R makes its own connections - a dishwasher's supply, drain and power,
+    # a range's gas and power - so the plumbing and electrical lines don't
+    # bill them a second time.
+    dr_types: set = set()
+    if include_appliance_rr and appliance_list:
+        for appl in appliance_list:
+            atype = appl.get("type", "")
+            if atype == "garbage_disposal" and include_plumbing:
+                continue  # the plumbing supplies a new one instead
+            if appliance_prices.get(atype) and (appl.get("qty", 1) or 0) > 0:
+                dr_types.add(atype)
+    dw_in_dr = "dishwasher" in dr_types
+    range_in_dr = bool(dr_types & RANGE_APPLIANCES)
+
     # Plumbing
     if include_plumbing:
+        disconnect_cost = SCOPE_ITEMS["plumbing_disconnect"]
+        disconnect_what = "sink, disposal, DW supply/drain"
+        disconnect_note = None
+        if dw_in_dr:
+            disconnect_cost = round(max(
+                disconnect_cost - SCOPE_ITEMS["plumbing_disconnect_dw"], 0,
+            ), 2)
+            disconnect_what = "sink, disposal"
+            disconnect_note = (
+                "The dishwasher's supply and drain are in its Detach & Reset"
+            )
         plumbing_items = [
             (
-                "Plumbing Disconnect "
-                "(sink, disposal, DW supply/drain)",
-                SCOPE_ITEMS["plumbing_disconnect"],
-                None,
+                f"Plumbing Disconnect ({disconnect_what})",
+                disconnect_cost,
+                disconnect_note,
                 0.0,
             ),
             (
@@ -1651,8 +1708,8 @@ def calculate_estimate(
                 "(trip + sink drain & supply hookup)",
                 SCOPE_ITEMS["plumbing_reconnect"],
                 (
-                    "Core hookup and trip charge; parts below are "
-                    "itemized at marginal labor"
+                    "Trip and the sink's drain and supply hookup; the "
+                    "under-sink parts it puts in are billed as parts only"
                 ),
                 0.0,
             ),
@@ -1759,8 +1816,15 @@ def calculate_estimate(
                 product_lines.append(f"Sink: {product_name(sink_product)}")
 
         # Under-sink components, per sink: 1 P-trap, 2 supply lines,
-        # 2 angle stops. Material share is the part's share of
-        # part + marginal labor.
+        # 2 angle stops. Putting them in is the reconnect's sink drain and
+        # supply hookup, so each is billed at its part alone: the material
+        # side of its price, from the active book.
+        def part_only(key: str, share: float) -> float:
+            return round(
+                SCOPE_ITEMS[key] * price_share(f"SCOPE_ITEMS.{key}", share), 2,
+            )
+
+        sink_part_note = "Part only; the Plumbing Reconnect hooks it up"
         under_sink = list(sink_lines)
         if sink_count > 1:
             # The trip is in plumbing_reconnect; each extra sink adds its
@@ -1795,19 +1859,19 @@ def calculate_estimate(
         under_sink += [
             faucet_line,
             (
-                "P-Trap Assembly (sink drain)",
-                SCOPE_ITEMS["p_trap_assembly"], 1 * sink_count, price_share("SCOPE_ITEMS.p_trap_assembly", 0.56),
-                "Part + marginal labor; crew already on site",
+                "P-Trap Assembly (sink drain) - part only",
+                part_only("p_trap_assembly", 0.56), 1 * sink_count, 1.0,
+                sink_part_note,
             ),
             (
-                "Supply Line - Braided (hot/cold)",
-                SCOPE_ITEMS["supply_line_each"], 2 * sink_count, price_share("SCOPE_ITEMS.supply_line_each", 0.42),
-                None,
+                "Supply Line - Braided (hot/cold) - part only",
+                part_only("supply_line_each", 0.42), 2 * sink_count, 1.0,
+                sink_part_note,
             ),
             (
-                "Angle Stop Valve (hot/cold)",
-                SCOPE_ITEMS["angle_stop_each"], 2 * sink_count, price_share("SCOPE_ITEMS.angle_stop_each", 0.38),
-                None,
+                "Angle Stop Valve (hot/cold) - part only",
+                part_only("angle_stop_each", 0.38), 2 * sink_count, 1.0,
+                sink_part_note,
             ),
         ]
         if include_aav:
@@ -1834,7 +1898,21 @@ def calculate_estimate(
                 SCOPE_ITEMS["instant_hot_dispenser"], 1, price_share("SCOPE_ITEMS.instant_hot_dispenser", 0.63),
                 "Unit + tank mount, 2-3 hr install",
             ))
-        if include_dw_hookup:
+        if include_dw_hookup and dw_in_dr:
+            # The dishwasher's Detach & Reset hooks it back up: the parts
+            # alone, not the hookup again.
+            dw_note = "Part only; the dishwasher's Detach & Reset hooks it up"
+            under_sink.extend([
+                (
+                    "DW Supply Line - Braided - part only",
+                    part_only("dw_supply_line", 0.42), 1, 1.0, dw_note,
+                ),
+                (
+                    "DW Angle Stop Valve - part only",
+                    part_only("dw_angle_stop", 0.38), 1, 1.0, dw_note,
+                ),
+            ])
+        elif include_dw_hookup:
             under_sink.extend([
                 (
                     "DW Supply Line - Braided",
@@ -1936,8 +2014,13 @@ def calculate_estimate(
         (cleanup_base, "SCOPE_ITEMS.cleanup_base"),
         (cleanup_lf, "SCOPE_ITEMS.cleanup_per_lf"),
     ], MATERIAL_SHARE["cleanup"])
+    # With a dumpster on the job, haul-off is the dumpster's line and this
+    # one is the cleaning alone: it never carried a haul-off price.
     line_items.append(LineItem(
-        description="Final Cleanup & Debris Removal",
+        description=(
+            "Final Cleanup" if include_dumpster
+            else "Final Cleanup & Debris Removal"
+        ),
         quantity=1,
         unit="EA",
         unit_price=cleanup_cost,
@@ -1945,6 +2028,10 @@ def calculate_estimate(
         material_share=cleanup_share,
         category="misc",
         location="shared",
+        notes=(
+            "Sweep, vacuum and wipe-down; debris haul-off is the dumpster"
+            if include_dumpster else None
+        ),
     ))
 
     # ── 7. Backsplash ──
@@ -2093,30 +2180,80 @@ def calculate_estimate(
         )
 
     def _shaped_top(sqft: float, corners: int, loc: str) -> tuple:
-        """The SF a top is priced on, and what its line says about its
-        shape: one with angled corners is templated on site and cut from
+        """The SF a top is priced on, the extra slab its angled pieces
+        take, and what its line says about its shape: one with angled
+        corners is templated on site and cut from
         COUNTERTOP_ANGLED_EXTRA_SLAB more slab; a perimeter top over a
         peninsula runs past its open back."""
         measured = round(sqft, 2)
-        qty = measured
+        extra = 0.0
         notes = []
         if corners and corners > 0:
-            qty = round(measured * (1 + COUNTERTOP_ANGLED_EXTRA_SLAB), 2)
+            extra = round(measured * COUNTERTOP_ANGLED_EXTRA_SLAB, 2)
             where = "the angled walls" if loc == "perimeter" else "the island's angles"
             notes.append(
                 f"Cut to {where}: {corners} angled "
-                f"corner{'' if corners == 1 else 's'}, templated on site; "
-                f"{COUNTERTOP_ANGLED_EXTRA_SLAB * 100:.0f}% extra slab for "
-                f"the angled pieces ({measured:g} SF measured + "
-                f"{round(qty - measured, 2):g} SF)"
+                f"corner{'' if corners == 1 else 's'}, templated on site"
             )
         if loc == "perimeter" and peninsula_back_panel_sqft and peninsula_back_panel_sqft > 0:
             notes.append("Overhangs the open back of the peninsula 1.5\"")
-        return qty, "; ".join(notes) or None
+        return measured, extra, "; ".join(notes) or None
 
-    def _product_countertop_line(
-        sqft: float, table_material: Optional[str], loc: str, shape_note: Optional[str] = None,
+    def _extra_slab_line(
+        measured: float, extra: float, label: str, material_unit: float, loc: str,
     ) -> LineItem:
+        """The extra slab an angled top's pieces take, at the material
+        price alone: fabricating and setting it is in the measured SF."""
+        return LineItem(
+            description=(
+                f"{'Island ' if loc == 'island' else ''}Countertop - {label} "
+                f"- Extra Slab for Angled Pieces (material only)"
+            ),
+            quantity=extra,
+            unit="SF",
+            unit_price=material_unit,
+            total=round(extra * material_unit, 2),
+            material_share=1.0,
+            category="countertop",
+            location=loc,
+            notes=(
+                f"{COUNTERTOP_ANGLED_EXTRA_SLAB * 100:.0f}% extra slab for "
+                f"the angled pieces ({measured:g} SF measured + {extra:g} SF); "
+                f"material only - fabrication and install are on the "
+                f"measured SF"
+            ),
+        )
+
+    def _table_top_lines(
+        measured: float, extra: float, note: Optional[str], material: str,
+        description: str, loc: str,
+    ) -> List[LineItem]:
+        info = COUNTERTOP_MATERIALS.get(material, {"rate": 35, "label": material})
+        rate = info["rate"]
+        share = price_share(
+            f"COUNTERTOP_MATERIALS.{material}.rate", MATERIAL_SHARE["countertop"],
+        )
+        lines = [LineItem(
+            description=description.format(label=info["label"]),
+            quantity=measured,
+            unit="SF",
+            unit_price=rate,
+            total=round(measured * rate, 2),
+            material_share=share,
+            category="countertop",
+            location=loc,
+            notes=note,
+        )]
+        if extra > 0:
+            lines.append(_extra_slab_line(
+                measured, extra, info["label"], round(rate * share, 2), loc,
+            ))
+        return lines
+
+    def _product_countertop_lines(
+        sqft: float, extra: float, table_material: Optional[str], loc: str,
+        shape_note: Optional[str] = None,
+    ) -> List[LineItem]:
         mat = table_material or "Quartz"
         table_rate = COUNTERTOP_MATERIALS.get(mat, {"rate": 90})["rate"]
         table_share = price_share(
@@ -2125,7 +2262,7 @@ def calculate_estimate(
         labor = round(table_rate * (1 - table_share), 2)
         material = round(with_handling(ct_product_sf) * COUNTERTOP_OVERAGE, 2)
         unit = round(material + labor, 2)
-        return LineItem(
+        lines = [LineItem(
             description=(
                 f"{'Island ' if loc == 'island' else ''}Countertop - "
                 f"{product_name(countertop_product)} (supply + install)"
@@ -2145,80 +2282,48 @@ def calculate_estimate(
                     f"fabrication, template and install at ${labor:,.2f}/SF",
                 ),
             ])),
-        )
+        )]
+        if extra > 0:
+            lines.append(_extra_slab_line(
+                round(sqft, 2), extra, product_name(countertop_product),
+                material, loc,
+            ))
+        return lines
 
     if include_countertop and countertop_sqft:
-        ct_qty, ct_note = _shaped_top(
+        ct_qty, ct_extra, ct_note = _shaped_top(
             countertop_sqft, countertop_angled_corners, "perimeter",
         )
     if include_countertop and countertop_sqft and ct_product_sf is not None:
-        line_items.append(_product_countertop_line(
-            ct_qty, countertop_material, "perimeter", ct_note,
+        line_items.extend(_product_countertop_lines(
+            ct_qty, ct_extra, countertop_material, "perimeter", ct_note,
         ))
         product_lines.append(
             f"Countertop: {product_name(countertop_product)} "
             f"({countertop_sqft:g} SF)"
         )
     elif include_countertop and countertop_sqft:
-        ct_mat = countertop_material or "Laminate"
-        ct_info = COUNTERTOP_MATERIALS.get(
-            ct_mat, {"rate": 35, "label": ct_mat},
-        )
-        ct_rate = ct_info["rate"]
-        ct_label = ct_info["label"]
-        ct_total = round(ct_qty * ct_rate, 2)
-        line_items.append(LineItem(
-            description=(
-                f"Countertop - {ct_label} "
-                f"(supply + install)"
-            ),
-            quantity=ct_qty,
-            unit="SF",
-            unit_price=ct_rate,
-            total=ct_total,
-            material_share=price_share(
-                f"COUNTERTOP_MATERIALS.{ct_mat}.rate", MATERIAL_SHARE["countertop"],
-            ),
-            category="countertop",
-            location="perimeter",
-            notes=ct_note,
+        line_items.extend(_table_top_lines(
+            ct_qty, ct_extra, ct_note, countertop_material or "Laminate",
+            "Countertop - {label} (supply + install)", "perimeter",
         ))
 
     # ── 8b. Countertop (island, custom build only) ──
     if include_countertop and island_countertop_sqft and not is_prefab:
-        ict_qty, ict_note = _shaped_top(
+        ict_qty, ict_extra, ict_note = _shaped_top(
             island_countertop_sqft, island_countertop_angled_corners, "island",
         )
     if (include_countertop and island_countertop_sqft and not is_prefab
             and ct_product_sf is not None):
-        line_items.append(_product_countertop_line(
-            ict_qty,
+        line_items.extend(_product_countertop_lines(
+            ict_qty, ict_extra,
             island_countertop_material or countertop_material, "island",
             ict_note,
         ))
     elif include_countertop and island_countertop_sqft and not is_prefab:
-        ict_mat = island_countertop_material or "Laminate"
-        ict_info = COUNTERTOP_MATERIALS.get(
-            ict_mat, {"rate": 35, "label": ict_mat},
-        )
-        ict_rate = ict_info["rate"]
-        ict_label = ict_info["label"]
-        ict_total = round(ict_qty * ict_rate, 2)
-        line_items.append(LineItem(
-            description=(
-                f"Island Countertop - {ict_label} "
-                f"(supply + install)"
-            ),
-            quantity=ict_qty,
-            unit="SF",
-            unit_price=ict_rate,
-            total=ict_total,
-            material_share=price_share(
-                f"COUNTERTOP_MATERIALS.{ict_mat}.rate", MATERIAL_SHARE["countertop"],
-            ),
-            category="countertop",
-            location="island",
-            notes=ict_note,
+        line_items.extend(_table_top_lines(
+            ict_qty, ict_extra, ict_note, island_countertop_material or "Laminate",
+            "Island Countertop - {label} (supply + install)", "island",
         ))
 
     # ── 8b1. Island top corners cut at 45° or rounded ──
@@ -2421,14 +2526,25 @@ def calculate_estimate(
 
     # ── 11b. Electrical Disconnect/Reconnect ──
     if include_electrical:
-        elec_cost = SCOPE_ITEMS[
-            "electrical_disconnect_reconnect"
+        # The dishwasher and the range come off the electrician's visit when
+        # their Detach & Reset reconnects them, each at its share.
+        in_dr = [
+            what for what, carried in (("DW", dw_in_dr), ("range", range_in_dr))
+            if carried
         ]
+        elec_what = [
+            what for what in ("DW", "under-cabinet lighting", "range")
+            if what not in in_dr
+        ]
+        elec_cost = round(max(
+            SCOPE_ITEMS["electrical_disconnect_reconnect"]
+            - len(in_dr) * SCOPE_ITEMS["electrical_appliance_reconnect"],
+            0,
+        ), 2)
         line_items.append(LineItem(
             description=(
                 "Electrical Disconnect & Reconnect "
-                "(DW, under-cabinet "
-                "lighting, range)"
+                f"({', '.join(elec_what)})"
             ),
             quantity=1,
             unit="EA",
@@ -2439,7 +2555,13 @@ def calculate_estimate(
             ),
             category="misc",
             location="shared",
-            notes="Licensed electrician",
+            notes="; ".join(filter(None, [
+                "Licensed electrician",
+                (
+                    f"the {' and '.join(in_dr)} reconnected in "
+                    f"{'its' if len(in_dr) == 1 else 'their'} Detach & Reset"
+                ) if in_dr else None,
+            ])),
         ))
 
     # ── 11c. Outlet Relocation ──
@@ -2533,7 +2655,7 @@ def calculate_estimate(
                 location="island" if has_island_top else "perimeter",
                 notes=(
                     "Fabrication for a non-90° corner; the extra slab is "
-                    "in the countertop SF"
+                    "its own line, material only"
                 ),
             ))
             if not (countertop_angled_corners or (
@@ -2594,9 +2716,34 @@ def calculate_estimate(
 
     # ── 11h. Light rail molding ──
     # Trim under the wall cabinets that conceals under-cabinet lighting.
-    # Defaults to the wall run when no explicit length is given.
+    # With no length typed in, it runs under the uppers over the counter:
+    # not one that hangs higher (_takes_light_rail).
     if include_light_rail:
-        lr_lf = light_rail_lf if light_rail_lf else wall_lf
+        lr_note = "Conceals under-cabinet lighting"
+        if light_rail_lf:
+            lr_lf = light_rail_lf
+        else:
+            lr_lf = sum(
+                b.width_inches * b.qty for b in boxes if _takes_light_rail(b)
+            ) / 12
+            higher = sorted({
+                b.code for b in boxes
+                if b.cab_type == "wall" and not _takes_light_rail(b)
+            })
+            if higher:
+                lr_note += (
+                    f"; none under {', '.join(higher)}, which "
+                    f"{'hangs' if len(higher) == 1 else 'hang'} over an "
+                    f"appliance or window"
+                )
+                if lr_lf <= 0:
+                    warnings.append(
+                        f"Light rail: every wall cabinet hangs over an "
+                        f"appliance or window ({LIGHT_RAIL_SHORT_UPPER_IN}\"H "
+                        f"or shorter, a fridge deep upper or a microwave "
+                        f"cabinet), so none is billed. Type the length in "
+                        f"to bill it."
+                    )
         lr_lf = round(lr_lf or 0, 2)
         if lr_lf > 0:
             lr_mat = LIGHT_RAIL_PRICING["material_per_lf"]
@@ -2613,7 +2760,7 @@ def calculate_estimate(
                 ) if lr_unit else 0.0,
                 category="premium",
                 location="perimeter",
-                notes="Conceals under-cabinet lighting",
+                notes=lr_note,
             ))
 
     # ── 12. Dumpster ──

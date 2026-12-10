@@ -36,6 +36,23 @@ export const NO_DOOR_SPECIALTIES: SpecialtyType[] = [
 ];
 
 export const hasDoors = (specialty?: SpecialtyType | null) => !specialty || !NO_DOOR_SPECIALTIES.includes(specialty);
+
+/**
+ * Boxes that hold a place in a run but are no cabinet: a slide-in range
+ * stands in the gap with nothing under it. They take no cabinet LF, as the
+ * calculator prices it (its OPENING_SPECIALTIES): no supply, install, toe
+ * kick, demo, countertop or 4" splash over them.
+ */
+export const OPENING_SPECIALTIES: SpecialtyType[] = ['range_base_slide_in'];
+
+/** Linear feet of cabinet among the boxes of one type: a range's opening left out. */
+export const cabinetLf = (
+  boxes: readonly { cab_type: CabType; specialty_type?: SpecialtyType | null; width_inches: number; qty: number }[],
+  cabType: CabType
+) =>
+  boxes
+    .filter((b) => b.cab_type === cabType && !(b.specialty_type && OPENING_SPECIALTIES.includes(b.specialty_type)))
+    .reduce((sum, b) => sum + (b.width_inches * b.qty) / 12, 0);
 /** Only wall and base boxes take a glass insert (the Edit tab has no Glass column for talls). */
 export const takesGlass = (cabType: CabType, specialty?: SpecialtyType | null) =>
   (cabType === 'wall' || cabType === 'base') && hasDoors(specialty);

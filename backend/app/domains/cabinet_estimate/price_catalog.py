@@ -37,6 +37,7 @@ _SCOPE_GROUPS = {
     "cleanup_base": "Site & Permit", "cleanup_per_lf": "Site & Permit",
     "permit_allowance": "Site & Permit",
     "electrical_disconnect_reconnect": "Electrical", "outlet_relocation_each": "Electrical",
+    "electrical_appliance_reconnect": "Electrical",
 }
 
 PRICE_TABLES = [
@@ -69,6 +70,7 @@ PRICE_TABLES = [
             "delivery_floor_surcharge": LABOR,
             "plumbing_disconnect": LABOR, "plumbing_reconnect": LABOR,
             "plumbing_reconnect_additional_sink": LABOR,
+            "plumbing_disconnect_dw": LABOR, "electrical_appliance_reconnect": LABOR,
             "faucet_supply": MATERIAL, "disposal_supply": MATERIAL,
             "countertop_reset_per_lf": LABOR, "countertop_reset_min": LABOR,
             "backsplash_misc_per_sf": MATERIAL,
@@ -102,6 +104,8 @@ PRICE_TABLES = [
             "dc_dumpster_public_space_permit": "DC public space permit (dumpster)",
             "demo_min": "Demo minimum", "delivery_min": "Delivery minimum",
             "countertop_reset_min": "Countertop reset minimum",
+            "plumbing_disconnect_dw": "Plumbing disconnect: off for a DW in Appliance D&R",
+            "electrical_appliance_reconnect": "Electrical: off per DW / range in Appliance D&R",
         },
     ),
     TableSpec("APPLIANCE_RESET_PRICES", "Appliance Detach & Reset", kind=LABOR,

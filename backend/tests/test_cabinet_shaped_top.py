@@ -50,21 +50,29 @@ def _line(result, start):
     return li
 
 
-def test_a_top_with_angled_corners_takes_20_percent_more_slab_and_says_why():
-    plain = _line(_estimate(include_countertop=True, countertop_sqft=42, countertop_material="Quartz"), "Countertop - ")
+def test_a_top_with_angled_corners_takes_20_percent_more_slab_at_its_material_price():
+    plain_r = _estimate(include_countertop=True, countertop_sqft=42, countertop_material="Quartz")
+    plain = _line(plain_r, "Countertop - Quartz (supply")
     assert plain.quantity == 42
     assert not plain.notes
+    assert not [li for li in plain_r.line_items if "Extra Slab" in li.description]
 
-    shaped = _line(
-        _estimate(include_countertop=True, countertop_sqft=42, countertop_material="Quartz", countertop_angled_corners=3),
-        "Countertop - ",
+    shaped_r = _estimate(
+        include_countertop=True, countertop_sqft=42, countertop_material="Quartz", countertop_angled_corners=3,
     )
-    assert shaped.quantity == pytest.approx(50.4)
+    shaped = _line(shaped_r, "Countertop - Quartz (supply")
+    # The measured top at the installed rate...
+    assert shaped.quantity == 42
     assert shaped.unit_price == plain.unit_price
-    assert shaped.notes == (
-        "Cut to the angled walls: 3 angled corners, templated on site; "
-        "20% extra slab for the angled pieces (42 SF measured + 8.4 SF)"
-    )
+    assert shaped.notes == "Cut to the angled walls: 3 angled corners, templated on site"
+    # ...and the extra slab its angled pieces take at the slab's price alone:
+    # fabricating and setting it is in the measured SF.
+    extra = _line(shaped_r, "Countertop - Quartz - Extra Slab for Angled Pieces (material only)")
+    assert extra.quantity == pytest.approx(8.4)
+    assert extra.unit_price == pytest.approx(round(plain.unit_price * plain.material_share, 2))
+    assert extra.unit_price < plain.unit_price
+    assert extra.material_share == 1.0
+    assert extra.notes.startswith("20% extra slab for the angled pieces (42 SF measured + 8.4 SF); material only")
 
 
 def test_an_angled_island_top_is_priced_on_its_own_corners():
@@ -74,9 +82,13 @@ def test_an_angled_island_top_is_priced_on_its_own_corners():
         island_countertop_sqft=30, island_countertop_angled_corners=1,
     )
     assert _line(r, "Countertop - ").quantity == 40
-    island = _line(r, "Island Countertop")
-    assert island.quantity == 36
+    island = _line(r, "Island Countertop - Laminate (supply")
+    assert island.quantity == 30
     assert island.notes.startswith("Cut to the island's angles: 1 angled corner, templated on site")
+    extra = _line(r, "Island Countertop - Laminate - Extra Slab")
+    assert extra.quantity == 6
+    assert extra.location == "island"
+    assert not [li for li in r.line_items if li.description.startswith("Countertop - Laminate - Extra")]
 
 
 def test_angled_joints_with_no_angled_top_warn_that_the_slab_is_missed():
@@ -170,7 +182,9 @@ def test_the_fields_are_saved_and_calculated(service):
     assert job["peninsula_back_panel_sqft"] == 14.4
     assert sorted(b["code"] for b in job["boxes"]) == ["B36", "BBC45", "SBBC54"]
     names = {li["description"]: li for li in service.calculate(job["id"])["line_items"]}
-    assert names["Countertop - Quartz (supply + install)"]["quantity"] == pytest.approx(50.4)
+    assert names["Countertop - Quartz (supply + install)"]["quantity"] == pytest.approx(42)
+    extra = names["Countertop - Quartz - Extra Slab for Angled Pieces (material only)"]
+    assert extra["quantity"] == pytest.approx(8.4)
     assert "Peninsula Back Panel Installation" in names
     assert 'Undermount SS Single Bowl Sink 27" - supply only' in names
 

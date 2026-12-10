@@ -64,7 +64,7 @@ import {
   type PlanIslandFinish,
 } from '../components/cabinet-estimate/sketch/islandFinish';
 import { cabinetSketchService } from '../services/cabinetSketchService';
-import type { BoxFields } from '../components/cabinet-estimate/cabinetBoxChoices';
+import { cabinetLf, type BoxFields } from '../components/cabinet-estimate/cabinetBoxChoices';
 import type { CabinetBoxCreate, CabinetEstimate, CabinetEstimateUpdate, CabinetLocation } from '../types/cabinetEstimate';
 import { memberName } from '../types/cabinetEstimate';
 import type { CabinetTier } from '../types/cabinetEstimate';
@@ -1467,8 +1467,7 @@ const CabinetEstimateDetail: React.FC = () => {
   };
 
   // Inspect with nothing selected: the total, what the plan measures, and the estimate's essentials
-  const lf = (boxes: CabinetBoxCreate[], type: string) =>
-    boxes.filter((b) => b.cab_type === type).reduce((s, b) => s + (b.width_inches * b.qty) / 12, 0);
+  const lf = cabinetLf;
   const boxCount = [...perimeterBoxes, ...islandBoxes].reduce((s, b) => s + b.qty, 0);
   const pricingLabel = pricingInfo?.pricing_bases?.find((b) => b.key === pricingBasis)?.label ?? pricingBasis;
   const editLink = (onClick: () => void, what: string) => (
@@ -2323,9 +2322,7 @@ const CabinetEstimateDetail: React.FC = () => {
                     {({ getFieldValue }) => {
                       if (!getFieldValue('include_countertop')) return null;
                       if (getFieldValue('island_type') === 'prefab' || islandBoxes.length === 0) return null;
-                      const islandBaseLf = islandBoxes
-                        .filter((b) => b.cab_type === 'base')
-                        .reduce((sum, b) => sum + (b.width_inches * b.qty) / 12, 0);
+                      const islandBaseLf = cabinetLf(islandBoxes, 'base');
                       // A straight island's top: unlike a perimeter run it overhangs both
                       // ends and the back too (1.5"), the back by the seating overhang when
                       // there is one; cabinets on both sides make it one row half as long,
@@ -2743,7 +2740,7 @@ const CabinetEstimateDetail: React.FC = () => {
                                 label="Light Rail (LF)"
                                 name="light_rail_lf"
                                 style={{ marginBottom: 8 }}
-                                tooltip="Leave blank to use the total wall cabinet run."
+                                tooltip='Leave blank for the wall cabinets over the counter: one 24"H or shorter, a fridge deep upper or a microwave cabinet hangs over an appliance or window, with no lights for a rail to hide, and is left out.'
                               >
                                 <InputNumber min={0} max={200} step={0.5} size="small" style={{ width: '100%' }} placeholder="auto" />
                               </Form.Item>
@@ -2780,9 +2777,8 @@ const CabinetEstimateDetail: React.FC = () => {
                   <Form.Item noStyle shouldUpdate={(prev, cur) => prev.include_countertop !== cur.include_countertop}>
                     {({ getFieldValue }) => {
                       if (!getFieldValue('include_countertop')) return null;
-                      const perimBaseLf = perimeterBoxes
-                        .filter((b) => b.cab_type === 'base')
-                        .reduce((sum, b) => sum + (b.width_inches * b.qty) / 12, 0);
+                      // No counter, and no 4" splash, over a slide-in range's opening.
+                      const perimBaseLf = cabinetLf(perimeterBoxes, 'base');
                       const suggestedSf = Math.round(perimBaseLf * 2.125 * 10) / 10;
                       return (
                         <>
@@ -2893,11 +2889,7 @@ const CabinetEstimateDetail: React.FC = () => {
                       <Form.Item noStyle shouldUpdate={(prev, cur) => prev.include_drywall_repair !== cur.include_drywall_repair}>
                         {({ getFieldValue }) => {
                           if (!getFieldValue('include_drywall_repair')) return null;
-                          const totalLf = allBoxes.reduce((sum, b) => {
-                            if (b.cab_type === 'base' || b.cab_type === 'wall')
-                              return sum + (b.width_inches * b.qty) / 12;
-                            return sum;
-                          }, 0);
+                          const totalLf = cabinetLf(allBoxes, 'base') + cabinetLf(allBoxes, 'wall');
                           const suggestedDwSf = Math.round(totalLf * 4 * 10) / 10;
                           return (
                             <div style={{ marginLeft: 24 }}>
