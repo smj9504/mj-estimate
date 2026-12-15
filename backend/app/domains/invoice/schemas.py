@@ -218,6 +218,7 @@ class InvoiceBase(BaseModel):
     company: Optional[CompanyInfo] = None  # For custom companies
     client: ClientInfo
     client_id: Optional[UUID] = None  # Reference to Client management system
+    claim_id: Optional[UUID] = None  # The claim this invoice belongs to
     client_company_id: Optional[UUID] = None  # Optional reference to registered company as client
     show_insurance: Optional[bool] = False
     insurance: Optional[InsuranceInfo] = None
@@ -338,6 +339,7 @@ class InvoiceUpdate(BaseModel):
     company: Optional[CompanyInfo] = None
     client: Optional[ClientInfo] = None
     client_id: Optional[UUID] = None  # Reference to Client management system
+    claim_id: Optional[UUID] = None  # The claim this invoice belongs to
     client_company_id: Optional[UUID] = None  # Optional reference to registered company as client
     show_insurance: Optional[bool] = None
     insurance: Optional[InsuranceInfo] = None
@@ -433,6 +435,7 @@ class InvoiceResponse(BaseModel):
     
     # Client info
     client_id: Optional[UUID] = None  # Reference to Client management system
+    claim_id: Optional[UUID] = None  # The claim this invoice belongs to
     client_name: Optional[str] = None
     client_company_id: Optional[UUID] = None  # Optional reference to registered company
     client_address: Optional[str]

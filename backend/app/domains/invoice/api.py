@@ -28,7 +28,7 @@ from app.common.services.pdf_service import get_pdf_service
 from app.common.utils.security import validate_file_path, PathTraversalError
 from app.common.utils.temp_file import temp_file_handler, get_temp_dir
 from app.core.database_factory import get_db_session as get_db
-from app.domains.auth.company_scope import document_condition, require_client, require_document
+from app.domains.auth.company_scope import document_condition, require_claim, require_client, require_document
 from app.domains.auth.dependencies import get_current_staff
 from app.domains.auth.document_access import owner_names, owner_to_list, require_document_access
 from app.domains.invoice.models import Invoice, InvoiceRevision
@@ -231,6 +231,9 @@ def create_invoice(
     # The client's details are copied in below, so it must be one this person may see
     if invoice_data.client_id:
         require_client(db, current_staff, invoice_data.client_id)
+    # Linking a claim files the invoice under it, so it must be one this person may see
+    if invoice_data.claim_id:
+        require_claim(db, current_staff, invoice_data.claim_id)
 
     # Initialize repository with the injected db session for consistent transaction management
     from app.domains.invoice.repository import get_invoice_repository
@@ -405,6 +408,7 @@ def create_invoice(
 
         # Client information - directly on Invoice model
         'client_id': str(invoice_data.client_id) if invoice_data.client_id else None,
+        'claim_id': str(invoice_data.claim_id) if invoice_data.claim_id else None,
         'client_name': invoice_data.client.name if invoice_data.client else '',
         'client_company_id': str(invoice_data.client_company_id) if invoice_data.client_company_id else None,
         'client_address': invoice_data.client.address if invoice_data.client else '',
@@ -525,6 +529,7 @@ def create_invoice(
         company_email=company_email,
         company_logo=company_logo,
         client_id=created_invoice.get('client_id'),
+        claim_id=created_invoice.get('claim_id'),
         client_name=created_invoice.get('client_name', ''),
         client_address=created_invoice.get('client_address'),
         client_city=created_invoice.get('client_city'),
@@ -666,6 +671,12 @@ def update_invoice(
         except Exception as e:
             logger.error(f"Error generating new invoice number: {e}")
             # Don't fail the update if invoice number generation fails
+
+    # Linking a different claim files the invoice under it, so it must be one this person may see
+    if update_dict.get('claim_id'):
+        update_dict['claim_id'] = str(update_dict['claim_id'])
+        if update_dict['claim_id'] != str(existing.get('claim_id') or ''):
+            require_claim(db, _staff, update_dict['claim_id'])
 
     # Handle client information - fetch from Client model if client_id is provided
     client_id_value = update_dict.get('client_id')
@@ -1040,6 +1051,7 @@ def update_invoice(
         company_email=company_email,
         company_logo=company_logo,
         client_id=updated_invoice.get('client_id'),
+        claim_id=updated_invoice.get('claim_id'),
         client_name=updated_invoice.get('client_name') or '',
         client_address=updated_invoice.get('client_address'),
         client_city=updated_invoice.get('client_city'),
@@ -1457,6 +1469,7 @@ def add_payment(
         company_email=updated_invoice.get('company_email'),
         company_logo=updated_invoice.get('company_logo'),
         client_id=updated_invoice.get('client_id'),
+        claim_id=updated_invoice.get('claim_id'),
         client_name=updated_invoice.get('client_name', ''),
         client_address=updated_invoice.get('client_address'),
         client_city=updated_invoice.get('client_city'),
@@ -1545,6 +1558,7 @@ def remove_payment(
         company_email=updated_invoice.get('company_email'),
         company_logo=updated_invoice.get('company_logo'),
         client_id=updated_invoice.get('client_id'),
+        claim_id=updated_invoice.get('claim_id'),
         client_name=updated_invoice.get('client_name', ''),
         client_address=updated_invoice.get('client_address'),
         client_city=updated_invoice.get('client_city'),
@@ -1635,6 +1649,7 @@ def get_invoice(
             company_email=invoice.get('company_email'),
             company_logo=invoice.get('company_logo'),
             client_id=invoice.get('client_id'),
+            claim_id=invoice.get('claim_id'),
             client_name=invoice.get('client_name', ''),
             client_address=invoice.get('client_address'),
             client_city=invoice.get('client_city'),

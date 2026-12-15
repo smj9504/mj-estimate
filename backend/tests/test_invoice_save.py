@@ -183,3 +183,52 @@ def test_the_invoice_is_saved_even_if_the_project_cannot_be(env, project, monkey
     invoice = new_invoice(env)
     add_doc(env, project, invoice, 1)
     assert save(env, invoice, items=[item(rate=500)])['total'] == 500
+
+
+# ---------------------------------------------------------------------------
+# Filing an invoice under a claim
+# ---------------------------------------------------------------------------
+
+def a_claim(env):  # noqa: F811
+    with env.database.get_session() as s:
+        client = Client(display_name='Pat Example', owners=[])
+        s.add(client)
+        s.flush()
+        claim = Claim(client_id=client.id, claim_number='C-2')
+        s.add(claim)
+        s.commit()
+        return str(claim.id)
+
+
+def test_an_invoice_is_filed_under_its_claim_when_made(env):  # noqa: F811
+    claim = a_claim(env)
+    invoice = new_invoice(env, claim_id=claim)
+    assert invoice['claim_id'] == claim
+    assert env.api.get(f"{INVOICES}/{invoice['id']}").json()['claim_id'] == claim
+
+
+def test_an_invoice_is_filed_under_a_claim_later(env):  # noqa: F811
+    claim = a_claim(env)
+    invoice = new_invoice(env)
+    assert invoice.get('claim_id') is None
+    saved = save(env, invoice, status='pending', claim_id=claim)
+    assert (saved['claim_id'], saved['status']) == (claim, 'pending')
+    # A save that leaves it out keeps it
+    assert save(env, invoice, status='paid')['claim_id'] == claim
+
+
+def test_a_claim_they_cannot_see_is_refused(env):  # noqa: F811
+    from types import SimpleNamespace
+    from app.domains.auth.dependencies import get_current_staff
+    from app.domains.staff.models import StaffRole
+    from test_document_duplicate import ME, app
+
+    claim = a_claim(env)
+    invoice = new_invoice(env)
+    app.dependency_overrides[get_current_staff] = lambda: SimpleNamespace(
+        id=ME, role=StaffRole.technician, username='tech')
+    response = env.api.put(f"{INVOICES}/{invoice['id']}", json={**PLAIN, 'claim_id': claim})
+    assert response.status_code == 404, response.text
+    response = env.api.post(f"{INVOICES}/", json={
+        'invoice_number': 'INV-9', 'client': {'name': 'Pat'}, 'items': [], 'claim_id': claim})
+    assert response.status_code == 404, response.text
