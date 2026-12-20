@@ -233,6 +233,73 @@ def get_ewa_template_config(company_code: Optional[str] = None) -> dict:
 EWA_TEMPLATE_CONFIG = EWA_TEMPLATE_CONFIGS[EWA_DEFAULT_COMPANY_CODE]
 
 
+def _css_string(value: str) -> str:
+    """Text for inside a CSS "..." string: quotes, backslashes, angle brackets and
+    control characters escaped, so a typed address can't end the string or the
+    <style> element it sits in."""
+    return ''.join(
+        f'\\{ord(ch):x} ' if ch in '\\"<>' or ord(ch) < 0x20 else ch
+        for ch in value or ''
+    )
+
+
+def _report_page_css(
+    report_label: str,
+    property_address: str,
+    *,
+    page_margin: str,
+    first_page_margin: str,
+    footer_line: bool,
+) -> str:
+    """@page rules for the Plumber's and Electrician reports, in the downloaded PDF
+    and the browser's print alike. Every page gets its own margins, so page 2 on
+    starts below a top margin, and the footer (report #, page x/y, address) sits in
+    the bottom margin from page 2 on, never over the text. Page 1 has no footer.
+    Chrome and Edge draw these footer boxes from version 131; a browser that can't
+    still keeps the margins."""
+    label = _css_string(report_label)
+    address = _css_string(property_address)
+    # Page margin boxes don't take the body's font, so name it here
+    box = "font-family: Arial, sans-serif; font-size: 8pt; color: #666;"
+    if footer_line:
+        box += " border-top: 0.5pt solid #ccc; padding-top: 3px;"
+    return f"""
+        @page {{
+            size: letter;
+            margin: {page_margin};
+            @bottom-left {{ content: "{label}"; {box} }}
+            @bottom-center {{ content: "Page " counter(page) "/" counter(pages); {box} }}
+            @bottom-right {{ content: "{address}"; {box} }}
+        }}
+
+        @page :first {{
+            margin: {first_page_margin};
+            @bottom-left {{ content: none; }}
+            @bottom-center {{ content: none; }}
+            @bottom-right {{ content: none; }}
+        }}
+
+        /* The page footer stands in for the one at the end of the report */
+        @media print {{
+            .report-footer {{ display: none !important; }}
+        }}
+        """
+
+
+# Page 1 of the print starts a little lower than the PDF's, as it always has
+_PLUMBER_PDF_PAGE = dict(
+    page_margin="0.4in 0.4in 0.5in 0.4in",
+    first_page_margin="0.2in 0.4in 0.3in 0.4in",
+    footer_line=True,
+)
+_PLUMBER_PRINT_PAGE = {**_PLUMBER_PDF_PAGE, "first_page_margin": "0.25in 0.4in 0.3in 0.4in"}
+_ELECTRICIAN_PAGE = dict(
+    page_margin="0.5in 0.4in 0.5in 0.4in",
+    first_page_margin="0.5in 0.4in 0.3in 0.4in",
+    footer_line=False,
+)
+
+
 def _has_content(html: Optional[str]) -> bool:
     """Whether rich text prints anything: not only tags, spaces and line breaks"""
     html = html or ''
@@ -1816,51 +1883,9 @@ print(os.path.getsize(output_path))
         else:
             property_address = ''
 
-        # Page CSS for footer (WeasyPrint PDF)
-        # First page: no footer
-        # Pages 2+: footer with report#, page number, address
-        page_css = f"""
-        @page {{
-            size: letter;
-            margin: 0.2in 0.4in 0.5in 0.4in;
-
-            @bottom-left {{
-                content: "{report_label}";
-                font-size: 8pt;
-                color: #666;
-                border-top: 0.5pt solid #ccc;
-                padding-top: 3px;
-            }}
-
-            @bottom-center {{
-                content: "Page " counter(page) "/" counter(pages);
-                font-size: 8pt;
-                color: #666;
-                border-top: 0.5pt solid #ccc;
-                padding-top: 3px;
-            }}
-
-            @bottom-right {{
-                content: "{property_address}";
-                font-size: 8pt;
-                color: #666;
-                border-top: 0.5pt solid #ccc;
-                padding-top: 3px;
-            }}
-        }}
-
-        @page :first {{
-            margin: 0.2in 0.4in 0.3in 0.4in;
-            @bottom-left {{ content: none; }}
-            @bottom-center {{ content: none; }}
-            @bottom-right {{ content: none; }}
-        }}
-
-        .report-footer {{
-            display: none !important;
-        }}
-        """
-        stylesheets.append(CSS(string=page_css))
+        stylesheets.append(CSS(string=_report_page_css(
+            report_label, property_address, **_PLUMBER_PDF_PAGE,
+        )))
 
         # Generate PDF - same pattern as invoice: stylesheets param
         pdf_document = _render_html_pdf(
@@ -1932,9 +1957,6 @@ print(os.path.getsize(output_path))
         else:
             property_address = ''
 
-        report_label_safe = html_escape(report_label)
-        property_address_safe = html_escape(property_address)
-
         # Print button style (screen only — CSS already hides it on print)
         print_btn_style = """
         .print-btn {
@@ -1947,48 +1969,11 @@ print(os.path.getsize(output_path))
         .print-btn:hover { background: #374151; }
         """
 
-        # Print footer: hidden on first page / single-page reports.
-        # JS (onbeforeprint) detects multi-page content and adds .footer-active
-        # so the footer only appears starting from page 2 onwards.
-        # Browser @page margin boxes are not supported in Chrome/Edge, so we use
-        # position:fixed which repeats on every page — hidden by default until JS enables it.
-        print_hf_css = """
-        /* Screen: hide print-only footer */
-        .print-running-footer { display: none; }
-
-        @media print {
-            /* Default: footer hidden (no footer on first page or single-page reports) */
-            .print-running-footer {
-                display: none;
-            }
-            /* JS adds .footer-active when content spans multiple pages */
-            .print-running-footer.footer-active {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                position: fixed;
-                bottom: 0;
-                left: 0.3in;
-                right: 0.3in;
-                padding: 4px 0 0.2in 0;
-                border-top: 0.5pt solid #ccc;
-                font-size: 8pt;
-                color: #666;
-            }
-            /* Hide the original template footer */
-            .report-footer { display: none !important; }
-
-            /* Top/bottom margins with extra bottom room for footer */
-            .page-wrapper {
-                padding: 0.25in 0.4in 0.45in 0.4in !important;
-            }
-        }
-
-        @page {
-            size: letter;
-            margin: 0 !important;
-        }
-        """
+        # Printing: the PDF's own @page rules, so each printed page has its
+        # margins and the footer from page 2 on sits below the text, not on it.
+        print_hf_css = _report_page_css(
+            report_label, property_address, **_PLUMBER_PRINT_PAGE,
+        )
 
         html_content = html_content.replace(
             '<link rel="stylesheet" href="style.css">',
@@ -2001,46 +1986,6 @@ print(os.path.getsize(output_path))
             '<body>'
             '<button class="print-btn" onclick="window.print()">&#128438; Print / Save as PDF</button>'
         )
-
-        # Insert fixed footer (position:fixed in print CSS
-        # renders on every page, anchored to page bottom).
-        footer_div = (
-            f'<div class="print-running-footer">'
-            f'<span>{report_label_safe}</span>'
-            f'<span>{property_address_safe}</span>'
-            f'</div>'
-        )
-        html_content = html_content.replace(
-            '<div class="page-wrapper">',
-            f'{footer_div}<div class="page-wrapper">'
-        )
-
-        # Inject JS: show footer only when content spans multiple pages.
-        # onbeforeprint fires before print layout; scrollHeight in screen units
-        # approximates page count (letter = 11in = 1056px at 96dpi).
-        js_snippet = (
-            '<script>'
-            '(function(){'
-            'var PH=1056;'  # letter height at 96dpi
-            'function rf(){'
-            'var f=document.querySelector(".print-running-footer");'
-            'var w=document.querySelector(".page-wrapper");'
-            'if(!f||!w)return;'
-            'if(w.scrollHeight>PH*0.9){'
-            'f.classList.add("footer-active");'
-            '}else{'
-            'f.classList.remove("footer-active");'
-            '}'
-            '}'
-            'window.onbeforeprint=rf;'
-            'window.onafterprint=function(){'
-            'var f=document.querySelector(".print-running-footer");'
-            'if(f)f.classList.remove("footer-active");'
-            '};'
-            '})();'
-            '</script>'
-        )
-        html_content = html_content.replace('</body>', js_snippet + '</body>')
 
         # Sanitize surrogate characters that Windows file paths/fonts can introduce
         html_content = html_content.encode('utf-8', errors='replace').decode('utf-8')
@@ -2148,40 +2093,9 @@ print(os.path.getsize(output_path))
         else:
             property_address = ''
 
-        page_css = f"""
-        @page {{
-            size: letter;
-            margin: 0.5in 0.4in 0.5in 0.4in;
-
-            @bottom-left {{
-                content: "{report_label}";
-                font-size: 8pt;
-                color: #666;
-            }}
-
-            @bottom-center {{
-                content: "Page " counter(page) "/" counter(pages);
-                font-size: 8pt;
-                color: #666;
-            }}
-
-            @bottom-right {{
-                content: "{property_address}";
-                font-size: 8pt;
-                color: #666;
-            }}
-        }}
-
-        @page :first {{
-            margin: 0.5in 0.4in 0.3in 0.4in;
-            @bottom-left {{ content: none; }}
-            @bottom-center {{ content: none; }}
-            @bottom-right {{ content: none; }}
-        }}
-
-        .report-footer {{ display: none !important; }}
-        """
-        css_strings.append(page_css)
+        css_strings.append(_report_page_css(
+            report_label, property_address, **_ELECTRICIAN_PAGE,
+        ))
 
         # --- Render via the shared writer (same as invoice) ---
         out_tmp = tempfile.NamedTemporaryFile(
@@ -2470,9 +2384,6 @@ print(os.path.getsize(output_path))
         else:
             property_address = ''
 
-        report_label_safe = html_escape(report_label)
-        property_address_safe = html_escape(property_address)
-
         # Override <title> for PDF filename (Jinja may have empty values)
         street = (prop.get('address') or '') if isinstance(prop, dict) else ''
         title_parts = ['Electrical Inspection Report']
@@ -2499,40 +2410,11 @@ print(os.path.getsize(output_path))
         .print-btn:hover { background: #374151; }
         """
 
-        print_hf_css = """
-        .print-running-footer { display: none; }
-
-        @media print {
-            .print-running-footer {
-                display: none;
-            }
-            .print-running-footer.footer-active {
-                display: flex;
-                justify-content: space-between;
-                align-items: center;
-                position: fixed;
-                bottom: 0;
-                left: 0.3in;
-                right: 0.3in;
-                padding: 4px 0 0.2in 0;
-                border-top: 0.5pt solid #ccc;
-                font-size: 8pt;
-                color: #666;
-            }
-            .report-footer { display: none !important; }
-            .page-wrapper {
-                box-shadow: none;
-                max-width: none;
-                margin: 0;
-                padding: 0 !important;
-            }
-        }
-
-        @page {
-            size: letter;
-            margin: 0.5in 0.4in 0.5in 0.4in;
-        }
-        """
+        # Printing: the PDF's own @page rules, so each printed page has its
+        # margins and the footer from page 2 on sits below the text, not on it.
+        print_hf_css = _report_page_css(
+            report_label, property_address, **_ELECTRICIAN_PAGE,
+        )
 
         html_content = html_content.replace(
             '<link rel="stylesheet" href="style.css">',
@@ -2542,42 +2424,6 @@ print(os.path.getsize(output_path))
             '<body>',
             '<body><button class="print-btn" onclick="window.print()">&#128438; Print / Save as PDF</button>'
         )
-
-        footer_div = (
-            f'<div class="print-running-footer">'
-            f'<span>{report_label_safe}</span>'
-            f'<span>{property_address_safe}</span>'
-            f'</div>'
-        )
-        html_content = html_content.replace(
-            '<div class="page-wrapper">',
-            f'{footer_div}<div class="page-wrapper">'
-        )
-
-        # JS: show footer only when content spans multiple pages
-        js_snippet = (
-            '<script>'
-            '(function(){'
-            'var PH=1056;'
-            'function rf(){'
-            'var f=document.querySelector(".print-running-footer");'
-            'var w=document.querySelector(".page-wrapper");'
-            'if(!f||!w)return;'
-            'if(w.scrollHeight>PH*0.9){'
-            'f.classList.add("footer-active");'
-            '}else{'
-            'f.classList.remove("footer-active");'
-            '}'
-            '}'
-            'window.onbeforeprint=rf;'
-            'window.onafterprint=function(){'
-            'var f=document.querySelector(".print-running-footer");'
-            'if(f)f.classList.remove("footer-active");'
-            '};'
-            '})();'
-            '</script>'
-        )
-        html_content = html_content.replace('</body>', js_snippet + '</body>')
 
         html_content = html_content.encode('utf-8', errors='replace').decode('utf-8')
         return html_content

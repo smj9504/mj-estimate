@@ -25,7 +25,7 @@
         {% if company_data.name %}<p><strong>{{ company_data.name }}</strong></p>{% endif %}
         {% if company_data.address %}<p>{{ company_data.address }}</p>{% endif %}
         {% if company_data.city or company_data.state %}
-          <p>{{ company_data.city }}{% if company_data.city and company_data.state %}, {% endif %}{{ company_data.state }} {{ company_data.zipcode }}</p>
+          <p>{{ company_data.city }}{% if company_data.city and company_data.state %}, {% endif %}{{ company_data.state }} {{ company_data.zipcode or "" }}</p>
         {% endif %}
         {% if company_data.phone %}<p>{{ company_data.phone }}</p>{% endif %}
         {% if company_data.email %}<p>{{ company_data.email }}</p>{% endif %}
@@ -42,7 +42,7 @@
       {% if client.name %}<p>{{ client.name }}</p>{% endif %}
       {% if client.address %}<p>{{ client.address }}</p>{% endif %}
       {% if client.city or client.state %}
-        <p>{{ client.city }}{% if client.city and client.state %}, {% endif %}{{ client.state }} {{ client.zipcode }}</p>
+        <p>{{ client.city }}{% if client.city and client.state %}, {% endif %}{{ client.state }} {{ client.zipcode or "" }}</p>
       {% endif %}
       {% if client.phone %}<p>{{ client.phone }}</p>{% endif %}
       {% if client.email %}<p>{{ client.email }}</p>{% endif %}

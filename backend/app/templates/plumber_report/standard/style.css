@@ -260,4 +260,10 @@ body {
   body { background: white; margin: 0; }
   .page-wrapper { box-shadow: none; margin: 0; padding: 0; }
   .report-footer { display: none; }
+
+  /* A heading stays with its text; an item stays with its description */
+  .section-title { break-after: avoid; page-break-after: avoid; }
+  .line-header,
+  .line-item-group,
+  .totals-container { break-inside: avoid; page-break-inside: avoid; }
 }

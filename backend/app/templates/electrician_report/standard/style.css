@@ -227,6 +227,15 @@ tr.status-deficient td { background: #fff8f8; }
     padding: 0;
   }
 
+  /* A heading stays with its text; a row, item or total isn't split */
+  .section-title,
+  .checklist-section-title { break-after: avoid; page-break-after: avoid; }
+  .checklist-table tr,
+  .circuit-table tr,
+  .line-header,
+  .line-item-group,
+  .totals-container { break-inside: avoid; page-break-inside: avoid; }
+
   /* Footer at end of report (flows with content) */
   .report-footer {
     margin-top: 20px;
