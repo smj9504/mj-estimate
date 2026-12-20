@@ -667,8 +667,13 @@ async def get_claim_companycam_photo_dates(
     companycam_project_id: Optional[str] = None,
 ):
     """A project's photos grouped by capture date, for picking what to import"""
+    from app.domains.integrations.companycam.client import CompanyCamProjectGone
+
     try:
         return await claim_companycam.photo_dates(claim_id, companycam_project_id)
+    except CompanyCamProjectGone as e:
+        # The page offers to link another project on a 404
+        raise HTTPException(status_code=404, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:

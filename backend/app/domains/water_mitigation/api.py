@@ -2502,6 +2502,8 @@ async def get_companycam_photo_dates(
     which dates to import before running sync-companycam-photos, instead of
     always importing everything.
     """
+    from app.domains.integrations.companycam.client import CompanyCamProjectGone
+
     try:
         result = await service.get_companycam_photo_dates(
             job_id, companycam_project_id=companycam_project_id
@@ -2509,6 +2511,9 @@ async def get_companycam_photo_dates(
         return result
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+    except CompanyCamProjectGone as e:
+        # The page offers to link another project on a 404
+        raise HTTPException(status_code=404, detail=str(e))
     except HTTPException:
         raise
     except Exception as e:

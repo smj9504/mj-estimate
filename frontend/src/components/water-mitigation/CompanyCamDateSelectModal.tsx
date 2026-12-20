@@ -50,6 +50,8 @@ interface CompanyCamDateSelectModalProps {
   onCancel: () => void;
   /** undefined selectedDates means "no filter, sync everything" */
   onConfirm: (selectedDates: string[] | undefined) => void;
+  /** CompanyCam has no such project (deleted there): search for the one the photos are in now */
+  onPickAnotherProject?: () => void;
 }
 
 const CompanyCamDateSelectModal: React.FC<CompanyCamDateSelectModalProps> = ({
@@ -59,9 +61,11 @@ const CompanyCamDateSelectModal: React.FC<CompanyCamDateSelectModalProps> = ({
   confirmLoading,
   onCancel,
   onConfirm,
+  onPickAnotherProject,
 }) => {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [projectGone, setProjectGone] = useState(false);
   const [buckets, setBuckets] = useState<CompanyCamDateBucket[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
 
@@ -71,6 +75,7 @@ const CompanyCamDateSelectModal: React.FC<CompanyCamDateSelectModalProps> = ({
 
     setLoading(true);
     setError(null);
+    setProjectGone(false);
 
     fetchCompanyCamPhotoDates(basePath, projectId)
       .then(result => {
@@ -89,6 +94,7 @@ const CompanyCamDateSelectModal: React.FC<CompanyCamDateSelectModalProps> = ({
       })
       .catch(err => {
         if (cancelled) return;
+        setProjectGone(err?.response?.status === 404);
         setError(err?.response?.data?.detail || err.message || 'Failed to load CompanyCam photo dates');
       })
       .finally(() => {
@@ -165,7 +171,17 @@ const CompanyCamDateSelectModal: React.FC<CompanyCamDateSelectModalProps> = ({
           </div>
         </div>
       ) : error ? (
-        <Alert type="error" message="Failed to load dates" description={error} showIcon />
+        <Alert
+          type="error"
+          message={projectGone ? 'CompanyCam project not found' : 'Failed to load dates'}
+          description={error}
+          showIcon
+          action={projectGone && onPickAnotherProject ? (
+            <Button size="small" type="primary" onClick={onPickAnotherProject}>
+              Find Project
+            </Button>
+          ) : undefined}
+        />
       ) : buckets.length === 0 ? (
         <Empty description="No photos or videos found in this CompanyCam project" />
       ) : (

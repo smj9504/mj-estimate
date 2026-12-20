@@ -22,6 +22,23 @@ from app.core.config import settings
 logger = logging.getLogger(__name__)
 
 
+class CompanyCamProjectGone(httpx.HTTPStatusError):
+    """
+    CompanyCam answered 404 for a project's photos. A project deleted there
+    still answers for itself, with status "deleted", but not for its photos.
+    Still an HTTPStatusError, so callers catching those see no change.
+    """
+
+    def __init__(self, project_id: int, error: httpx.HTTPStatusError):
+        self.project_id = project_id
+        super().__init__(
+            f"CompanyCam project {project_id} wasn't found: it was deleted in "
+            "CompanyCam, or the ID is wrong. Link the project the photos are in now.",
+            request=error.request,
+            response=error.response,
+        )
+
+
 class CompanyCamClient:
     """
     CompanyCam API v2 Client
@@ -434,6 +451,9 @@ class CompanyCamClient:
             logger.info(f"Fetched {len(all_photos)} photos from CompanyCam project {project_id}")
             return all_photos
 
+        except CompanyCamProjectGone:
+            # Logged where it was raised; not an error of ours
+            raise
         except Exception as e:
             logger.error(f"Failed to get photos for project {project_id}: {e}")
             # Not an empty list: the webhook takes photos missing from it as deleted
@@ -527,6 +547,12 @@ class CompanyCamClient:
                     response.raise_for_status()
                     return response.json()
 
+        except httpx.HTTPStatusError as e:
+            if e.response.status_code == 404:
+                logger.warning(f"CompanyCam project {project_id} answers 404 for its photos: deleted there, or a wrong ID")
+                raise CompanyCamProjectGone(project_id, e) from e
+            logger.error(f"Failed to list photos for project {project_id}: {e}")
+            raise
         except httpx.HTTPError as e:
             logger.error(
                 f"Failed to list photos for project "

@@ -325,6 +325,11 @@ export const useCompanyCamImport = (target: CompanyCamImportTarget) => {
         confirmLoading={syncMutation.isPending}
         onCancel={() => setDateSelectModalVisible(false)}
         onConfirm={(selectedDates) => syncMutation.mutate({ projectId: dateSelectProjectId, selectedDates })}
+        onPickAnotherProject={() => {
+          setDateSelectModalVisible(false);
+          setProjectIdModalVisible(true);
+          handleSearchProjects(basePath);
+        }}
       />
 
       {/* Project Search Modal - when no project is linked */}
