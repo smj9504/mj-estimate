@@ -20,6 +20,8 @@ claude-*
 !.claude/skills/xactimate/**
 !.claude/skills/supplement/
 !.claude/skills/supplement/**
+!.claude/skills/merge-branches/
+!.claude/skills/merge-branches/**
 
 # Dependencies
 node_modules/
