@@ -66,6 +66,11 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
     3. Find each demo wall's direction from the angle of overhead equipment photos (which wall is left, ahead or right of the camera).
        - **Overhead photos (taken from a ladder) are the strongest evidence for where containment is.** Pin the frame's orientation with a fixed object such as the bay window, then read which side the poly is on. On this job, the wide shot from the front door made the poly look like it was on the dining room's front side, but overhead photo 61 showed it was on the long side.
        - In wide shots, poly often looks like it faces the camera even when it runs along a side; perspective distorts it.
+       - **The direction of an "A×B" ceiling measurement isn't given.** Read it from photos looking up at the ceiling:
+         - Joists run along the long side of a cut opening, so the side parallel to the joists is the long one.
+         - The things under the opening (doorway, duct) show where along the wall it is.
+         - On this job, the 4×9 ceiling was 4' along the wall and 9' across the room.
+       - Label demo areas with full words such as "Ceiling demo", not abbreviations like CLG.
     4. Draw only the measured room to scale; other rooms are positions only, labeled "size unknown".
     5. Under the drawing, list which photos placed each item, so the user can check and correct it.
   - On this job the 2F turned out to be a 2'×7' passage off the main hallway (the carpet demo zone). The bedroom door is at the top end, the bathroom door on the right wall, and another door at the bottom end. The 2'×5' wall cut ran along the bath wall from the bath door to the bottom door.
