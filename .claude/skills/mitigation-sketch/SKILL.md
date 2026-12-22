@@ -54,6 +54,7 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - **Measure protection run by run, not as one path.** Number each run (①②…) on the sketch and in the table: entry, each route to a zipper, stairs, upper hall.
   - Roll width ≈ 3' (35" paper). Count strips laid side by side (an entry often has 2 = 6' wide). Estimate length from doors (3'), stair treads (~10"–11") and furniture.
   - Stairs: count treads × width × ~1' per tread (risers usually not covered). Include the landing and the top-of-stairs piece.
+  - Check every level's protection, not just the main floor. Upper floors usually have a stair-top landing piece, a hall strip to the work area, and often a second strip where the equipment sits. Drying photos taken later show the paper under the equipment, so use them too.
   - List the photo numbers for each run.
   - **Draw each run on the sketch, not only in the table:** kraft-paper color (#d9bc8c) strips about 3' wide with a blue tape border, a numbered marker (①②…) on each run, and side-by-side strips shown with a seam line. Stairs get the paper color per tread.
 - **Placing moisture-reading photos:** use what's behind the meter (wall paint color, furniture, floor material, window). Readings on the same day showing the same °F/RH were taken in the same space.
