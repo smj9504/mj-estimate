@@ -20,3 +20,4 @@ When an entry repeats on another job, strengthen the rule or add it to the pre-s
 13. Floor protection was one rough path per level → measure it run by run with numbered runs, roll width ≈ 3', strips side by side and stairs per tread (§2).
 14. Protection runs were in the table but showed on the sketch only as faint blue bands → draw them as paper strips with tape borders and numbered markers (§2).
 15. 2F protection was one rough strip → split it into the stair-top landing, the hall strip and the second strip under the equipment, also using drying photos (§2).
+16. Drawing into SimpleWorks: the 2F drawing sat in the 1st Floor record, and its negative coordinates showed an empty canvas; to scale, run ② came out 19.7' (59 SF), not 18' → check records first, keep coordinates positive, lay out in feet and sync the PNG to the drawn lengths (§5).

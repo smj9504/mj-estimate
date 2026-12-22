@@ -132,6 +132,13 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
 - **Sketch floors:** the sketch screen's reference photo filter only lists floors that exist in the job's sketch (fixed in [smj9504/mj-estimate#11](https://github.com/smj9504/mj-estimate/pull/11); before that merges it's needed for every job).
   - So create a sketch floor for each level that has labeled photos.
   - `floor_order: 0` means auto (max+1). Set an explicit order with PUT: Basement 1, 1st 2, 2nd 3.
+- **Drawing the sketch into SimpleWorks** ("simpleworks에 그려줘"): use `scripts/sw_overlay.py` and `PUT /sketch/floors/{id}/overlay`.
+  - The PUT replaces every element on that floor. Save the floor list JSON to the scratchpad first.
+  - Check each floor record's contents before writing. A drawing can sit on the wrong floor (here the user's 2F drawing was in the "1st Floor" record): copy it to the right floor with new ids, then write the right floor. Tell the user it moved.
+  - The canvas is to scale (20 px/ft) and strip length sets the SF, so lay out in feet. Rooms outside the measured area can stretch so each run keeps its photo length. Where a run can't fit, use the drawn length and update the PNG table to match.
+  - Use the app's element types so the scope rolls up: demo zones (carpet `include_pad`, wall `render_mode: line` + `height_ft`, ceiling, `wood_floor` + sub_type), containment lines + `zipper_count`, paper strips (`is_stair` for treads), equipment, plus walls, shapes and text for context. Put each run's end on its zipper (a single zipper sits at the middle of the poly line).
+  - Keep coordinates positive (about 100–1000 px). The editor doesn't pan to negative ones, so the floor looks empty.
+  - Verify: read the floors back and compare counts and SF; then screenshot the real editor with `scripts/sw_editor_shot.js` and check the totals bar.
 
 ## 6. Report (in Korean)
 - Water path.
