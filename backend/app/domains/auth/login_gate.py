@@ -51,6 +51,9 @@ PUBLIC_ROUTES: FrozenSet[Tuple[str, str]] = frozenset({
     ("GET", "/api/crew-upload/{token}/session/{session_token}"),
     ("POST", "/api/crew-upload/{token}/files"),
 
+    # PDF from a phone's share sheet; the iPhone shortcut sends its own key
+    ("POST", "/api/phone-share"),
+
     # WM payment board link for managers (/wm-payments/:token)
     ("GET", "/api/wm-payment-board/{token}"),
     ("PATCH", "/api/wm-payment-board/{token}/jobs/{job_id}/received"),

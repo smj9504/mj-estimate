@@ -81,7 +81,9 @@ export interface EmailAccountTestResult {
 
 export interface IngestionLog {
   id: string;
-  email_account_id: string;
+  /** Null for a PDF someone shared from their phone, which has shared_by_staff_id */
+  email_account_id?: string | null;
+  shared_by_staff_id?: string | null;
   message_id: string;
   subject?: string;
   sender?: string;

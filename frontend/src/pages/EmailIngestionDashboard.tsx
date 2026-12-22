@@ -371,7 +371,8 @@ const EmailIngestionDashboard: React.FC = () => {
       key: 'account_email',
       width: 150,
       ellipsis: true,
-      render: (_: any, r: EmailRow) => r.head.account_email || '-',
+      render: (_: any, r: EmailRow) =>
+        r.head.account_email || (r.head.shared_by_staff_id ? 'Shared from phone' : '-'),
     },
     {
       // Subject was the only column without a width, so it absorbed whatever

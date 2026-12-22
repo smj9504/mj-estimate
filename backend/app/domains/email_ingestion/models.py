@@ -106,10 +106,17 @@ class EmailIngestionLog(Base, BaseModel):
         {"extend_existing": True},
     )
 
+    # None for a PDF someone shared from their phone (phone_share)
     email_account_id = Column(
         UUIDType(),
         ForeignKey("email_accounts.id", ondelete="CASCADE"),
-        nullable=False,
+        nullable=True,
+    )
+    shared_by_staff_id = Column(
+        UUIDType(),
+        ForeignKey("staff.id", ondelete="SET NULL"),
+        nullable=True,
+        comment="Who shared it from their phone; null for an emailed attachment",
     )
 
     # Email identification (RFC 2822 Message-ID). Uniqueness is enforced

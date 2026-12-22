@@ -154,6 +154,9 @@ const RoomDimensions = lazyWithRetry(() => import('./pages/RoomDimensions'));
 const EmailIngestionDashboard = lazyWithRetry(() => import('./pages/EmailIngestionDashboard'));
 const EmailAccountSettings = lazyWithRetry(() => import('./pages/EmailAccountSettings'));
 
+// PDFs sent from a phone's share sheet
+const SharedPdf = lazyWithRetry(() => import('./pages/SharedPdf'));
+
 // Claim Follow-up
 const ClaimFollowUpDashboard = lazyWithRetry(() => import('./pages/ClaimFollowUpDashboard'));
 const ClaimFollowUpDetail = lazyWithRetry(() => import('./pages/ClaimFollowUpDetail'));
@@ -400,6 +403,31 @@ const router = createBrowserRouter([
         <Layout>
           <Suspense fallback={<PageLoader />}>
             <Profile />
+          </Suspense>
+        </Layout>
+      </ProtectedRoute>
+    )
+  },
+  // Opened by the iPhone shortcut after it sends a PDF
+  {
+    path: "/share/failed/:reason",
+    element: (
+      <ProtectedRoute>
+        <Layout>
+          <Suspense fallback={<PageLoader />}>
+            <SharedPdf />
+          </Suspense>
+        </Layout>
+      </ProtectedRoute>
+    )
+  },
+  {
+    path: "/share/:logId",
+    element: (
+      <ProtectedRoute>
+        <Layout>
+          <Suspense fallback={<PageLoader />}>
+            <SharedPdf />
           </Suspense>
         </Layout>
       </ProtectedRoute>

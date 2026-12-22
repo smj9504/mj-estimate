@@ -112,7 +112,9 @@ class EmailAccountTestResponse(BaseModel):
 
 class IngestionLogResponse(BaseModel):
     id: UUID
-    email_account_id: UUID
+    # None for a PDF shared from a phone, which has shared_by_staff_id
+    email_account_id: Optional[UUID] = None
+    shared_by_staff_id: Optional[UUID] = None
     message_id: str
     subject: Optional[str] = None
     sender: Optional[str] = None

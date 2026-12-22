@@ -11,6 +11,7 @@ import { useAuth } from '../contexts/AuthContext';
 import authService from '../services/authService';
 import ChangePasswordModal from '../components/auth/ChangePasswordModal';
 import EmailAccountsManager from '../components/email-accounts/EmailAccountsManager';
+import PhoneShareSetup from '../components/phone-share/PhoneShareSetup';
 
 const { Title, Text } = Typography;
 
@@ -215,6 +216,8 @@ const Profile: React.FC = () => {
 
         {/* Everyone sets up their own sending mailbox here, whatever their role */}
         <EmailAccountsManager variant="profile" />
+
+        <PhoneShareSetup />
 
         {/* Security Section */}
         <Card title="Security">

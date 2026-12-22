@@ -93,13 +93,16 @@ def _require_own_company(db, staff, company_id) -> None:
         )
 
 
-def _mail_scope(db, staff, model):
+def mail_scope(db, staff, model):
     """Mail on a claim the staff member may see, or unmatched mail that came
-    into one of their companies' accounts (None = no limit)"""
+    into one of their companies' accounts, and PDFs they shared from a phone
+    (None = no limit)"""
     ids = company_ids(db, staff)
     if ids is None:
         return None
     if not ids:
+        if model is EmailIngestionLog:
+            return EmailIngestionLog.shared_by_staff_id == str(staff.id)
         return false()
     own_accounts = select(EmailAccount.id).where(EmailAccount.company_id.in_(ids))
     parts = [
@@ -107,6 +110,8 @@ def _mail_scope(db, staff, model):
         and_(model.matched_claim_id.is_(None), model.email_account_id.in_(own_accounts)),
     ]
     if model is EmailIngestionLog:
+        # PDFs they sent from their phone (phone_share)
+        parts.append(EmailIngestionLog.shared_by_staff_id == str(staff.id))
         # The other attachments of an email that matched a visible claim
         matched = aliased(EmailIngestionLog)
         parts.append(model.message_id.in_(
@@ -118,7 +123,7 @@ def _mail_scope(db, staff, model):
 
 
 def _require_mail(db, staff, model, row_id: str, label: str) -> None:
-    scope = _mail_scope(db, staff, model)
+    scope = mail_scope(db, staff, model)
     if scope is None:
         if not _is_uuid(row_id):
             raise HTTPException(status_code=404, detail=f"{label} not found")
@@ -412,7 +417,7 @@ def list_logs(
     return service.get_logs(
         status=status, account_id=account_id, limit=limit, offset=offset,
         claim_id=claim_id, has_attachment=has_attachment, search=search,
-        scope=_mail_scope(db, current_staff, EmailIngestionLog),
+        scope=mail_scope(db, current_staff, EmailIngestionLog),
     )
 
 
@@ -424,7 +429,7 @@ def list_pending_logs(
     """Get logs that need manual review"""
     service = _get_service()
     return service.get_pending_logs(
-        scope=_mail_scope(db, current_staff, EmailIngestionLog)
+        scope=mail_scope(db, current_staff, EmailIngestionLog)
     )
 
 
@@ -436,7 +441,7 @@ def get_stats(
     """Get ingestion statistics"""
     service = _get_service()
     return service.get_stats(
-        scope=_mail_scope(db, current_staff, EmailIngestionLog)
+        scope=mail_scope(db, current_staff, EmailIngestionLog)
     )
 
 
@@ -525,7 +530,7 @@ def list_received_emails(
     return service.get_received_emails(
         claim_id=claim_id, account_id=account_id, unmatched=unmatched,
         search=search, limit=limit, offset=offset,
-        scope=_mail_scope(db, current_staff, ReceivedEmail),
+        scope=mail_scope(db, current_staff, ReceivedEmail),
     )
 
 

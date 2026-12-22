@@ -1955,7 +1955,8 @@ class EmailIngestionService:
             "received_from": fetched_email.sender,
             "document_url": file_url,
             "document_name": document_name,
-            "notes": f"Auto-ingested from email: {fetched_email.subject}",
+            "notes": getattr(fetched_email, "notes", None)
+            or f"Auto-ingested from email: {fetched_email.subject}",
         }
         neg_result = neg_repo.create_and_update_claim(negotiation_data)
 
@@ -2192,6 +2193,14 @@ class EmailIngestionService:
                 if log.email_account and log.email_account.company_id:
                     from app.domains.client.claim_companies import add_claim_company
                     add_claim_company(session, claim_id, log.email_account.company_id)
+                elif log.shared_by_staff_id:
+                    # A PDF shared from a phone came to no mailbox: the
+                    # company of the person who shared it, if they have one
+                    from app.domains.auth.company_scope import staff_company_ids
+                    from app.domains.client.claim_companies import add_claim_company
+                    own = staff_company_ids(session, log.shared_by_staff_id)
+                    if len(own) == 1:
+                        add_claim_company(session, claim_id, own[0])
 
             if claim_id:
                 claim_id = str(claim_id)
@@ -2203,6 +2212,8 @@ class EmailIngestionService:
                 subject=log.subject,
                 sender=log.sender,
                 received_at=log.received_at,
+                # "Shared from a phone by ...": it came with no email
+                notes=log.subject if log.shared_by_staff_id else None,
             )
 
             try:

@@ -22,6 +22,8 @@ export interface EmailEstimateAttachment {
   fileName: string;
   receivedAt?: string;
   sender?: string;
+  /** Shared from a phone rather than emailed */
+  fromPhone?: boolean;
 }
 
 interface ReceivedEmailAttachmentsProps {

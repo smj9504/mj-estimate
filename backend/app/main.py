@@ -257,6 +257,8 @@ from app.domains.insurance_extraction.models import (
 # Email Ingestion system models
 from app.domains.email_ingestion.models import EmailAccount, EmailIngestionLog
 from app.domains.email_ingestion.api import router as email_ingestion_router
+from app.domains.phone_share.models import PhoneShareKey
+from app.domains.phone_share.api import router as phone_share_router
 
 # Admin system settings table (no setting uses it since the personal-account
 # relay toggle was removed on 2026-11-05; kept so the table stays mapped)
@@ -1159,6 +1161,9 @@ if material_detection_available:
 
 # Email Ingestion endpoints
 app.include_router(email_ingestion_router, prefix="/api/email-ingestion", tags=["Email Ingestion"])
+
+# PDFs sent from a phone's share sheet
+app.include_router(phone_share_router, prefix="/api/phone-share", tags=["Phone Share"])
 
 # Claim Follow-up endpoints
 app.include_router(claim_followup_router, prefix="/api/claim-followup", tags=["Claim Follow-up"])

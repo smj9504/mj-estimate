@@ -1235,7 +1235,8 @@ interface NegotiationModalProps {
   emailAttachment?: EmailEstimateAttachment | null;
 }
 
-const NegotiationModal: React.FC<NegotiationModalProps> = ({
+// Also opened from a PDF shared from a phone (SharedPdf page)
+export const NegotiationModal: React.FC<NegotiationModalProps> = ({
   open,
   clientId,
   claimId,
@@ -1381,7 +1382,7 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
                     message={`Couldn't read the amounts from ${fromEmail.fileName}`}
                     description={(
                       <>
-                        {emailReadError}. Enter them under Manual Entry; the emailed PDF is
+                        {emailReadError}. Enter them under Manual Entry; the {fromEmail.fromPhone ? 'shared' : 'emailed'} PDF is
                         still saved with the revision. Or drop another PDF below.
                       </>
                     )}
@@ -1427,7 +1428,7 @@ const NegotiationModal: React.FC<NegotiationModalProps> = ({
                         {extraction.file_name}
                       </Text>
                       <Tag color="blue" style={{ margin: 0 }}>{editedSections.length} section(s)</Tag>
-                      {fromEmail && <Tag style={{ margin: 0 }}>From email</Tag>}
+                      {fromEmail && <Tag style={{ margin: 0 }}>{fromEmail.fromPhone ? 'Shared from phone' : 'From email'}</Tag>}
                       <Button
                         size="small"
                         style={{ marginLeft: 'auto' }}
@@ -1791,7 +1792,7 @@ interface NegotiationHistoryProps {
 }
 
 // Adds a revision from the Add revision dialog, wherever it is opened from
-const useCreateNegotiation = (clientId: string, claimId: string, onDone: () => void) => {
+export const useCreateNegotiation = (clientId: string, claimId: string, onDone: () => void) => {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (payload: Omit<ClaimNegotiationCreate, 'claim_id'>) =>
