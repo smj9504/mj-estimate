@@ -45,17 +45,27 @@ const WMReferencePhotoViewer: React.FC<WMReferencePhotoViewerProps> = ({ jobId, 
 
   const [categoryFilter, setCategoryFilter] = useState<string | undefined>(undefined);
 
-  // Level list sourced from the job's floor sketches, so it always matches
-  // the same floor names used when sketching (not an independent list).
-  const [levelOptions, setLevelOptions] = useState<string[]>([]);
+  // Level list: the job's floor sketches first (in floor order, matching the
+  // names used when sketching), then any other level a photo is tagged with.
+  // Without the photo levels, photos tagged for a floor that has no sketch yet
+  // (e.g. "2nd Floor" when only "1st Floor" is drawn) could never be filtered.
+  const [sketchLevels, setSketchLevels] = useState<string[]>([]);
   useEffect(() => {
     wmSketchService.getFloorSketches(jobId)
       .then((floors) => {
         const sorted = [...floors].sort((a, b) => a.floor_order - b.floor_order);
-        setLevelOptions(sorted.map((f) => f.floor_label));
+        setSketchLevels(sorted.map((f) => f.floor_label));
       })
       .catch(() => {});
   }, [jobId]);
+
+  const levelOptions = useMemo(() => {
+    const extra = new Set<string>();
+    photos.forEach((p) => {
+      if (p.location_level && !sketchLevels.includes(p.location_level)) extra.add(p.location_level);
+    });
+    return [...sketchLevels, ...Array.from(extra).sort()];
+  }, [sketchLevels, photos]);
 
   const [levelFilter, setLevelFilter] = useState<string | undefined>(undefined);
   const [roomFilter, setRoomFilter] = useState<string | undefined>(undefined);
