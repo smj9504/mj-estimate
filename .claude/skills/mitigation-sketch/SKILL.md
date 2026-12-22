@@ -13,6 +13,8 @@ Arguments: address or customer name. The user usually sends the demo measurement
 - **Don't draw room walls or sizes you can't read from the photos.** For a room whose size isn't known (e.g. the 2F bedroom), just mark its entrance and write "size unknown". Only draw the demo area and its immediate surroundings to scale.
 - Show every level that had mitigation. A level with no demo (e.g. the basement) still gets its equipment shown.
 
+**Before starting:** read `LESSONS.md` in this folder, the log of what the user corrected on earlier jobs.
+
 ## 1. Get the photos (SimpleWorks API)
 SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on the backend, **`mjestimate-backend.onrender.com`**.
 
@@ -131,3 +133,30 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
 - Demo quantities.
 - Assumptions and things to check on site.
 - File paths. Note that the scratchpad can be cleared.
+
+## 7. Pre-send checklist (run before the first sketch goes to the user)
+Every item here came from a user correction (`LESSONS.md`). Check each one and fix what fails before sending.
+- [ ] Is every room placed by photo evidence (overhead first, then fixed objects) or the user's sketch, and are those photos listed under the drawing?
+- [ ] Containment: is its side and length checked in an overhead photo? Does the poly split a room (chandelier on the line, carpet outside)?
+- [ ] Is the measured area possibly just the containment side of a bigger room?
+- [ ] Ceiling cuts: is the direction read from joists and what's under the opening, with intact ceiling around it where the photo shows some?
+- [ ] Demo past every doorway and at room edges (bay windows, thresholds) checked, with the floor material confirmed?
+- [ ] Areas whose inclusion is unclear added separately as "not in measurement (added)"?
+- [ ] No empty gaps between rooms; inferred items (cabinet runs etc.) drawn light and marked as inferred?
+- [ ] No space drawn past a visible boundary; only unknown directions fade out?
+- [ ] Equipment photos of each area compared by time, with a red warning at the top if setups differ?
+- [ ] Protection called "paper + tape" unless the photos clearly show ram board?
+- [ ] Labels in full words, with no overlapping text in the rendered PNG?
+
+## 8. Keeping this skill up to date (every job)
+The user wants this skill to keep improving. Do this without being asked:
+1. **When the user corrects anything** (layout, material, quantity, naming, format):
+   - Fix the sketch.
+   - Turn the correction into a general rule in the right section of this file. Write it as a rule for any job; use this job only as an example.
+   - Add a one-line entry to `LESSONS.md` under the job's heading: what was wrong → the rule (section).
+   - If the same kind of mistake is already in `LESSONS.md` from an earlier job, also add or strengthen a pre-send checklist item (§7).
+2. **Commit and push** to the session's branch right after each update, and tell the user in one line what was added.
+3. **At the end of a job**, ask the user once whether anything else should be saved for next time.
+4. **When this file passes about 250 lines**, consolidate: merge overlapping rules, move job-specific examples into `LESSONS.md`, and keep the checklist short.
+5. Changes reach other sessions only after they merge into main. Remind the user to merge the PR when a batch of lessons is done.
+
