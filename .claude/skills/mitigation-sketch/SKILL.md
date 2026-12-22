@@ -8,7 +8,7 @@ description: Use when the user asks for a water mitigation sketch built from a j
 Arguments: address or customer name. The user usually sends the demo measurement as a screenshot (e.g. `(carpet) floor: 12'5" x 8'6"`, `wall: 10'6" x 9 MINUS DOORWAY (3x8)`).
 
 ## What the user wants (fixed requirements)
-- **Not a full floor plan.** Draw only enough to see containment and protection locations and SF, equipment counts and positions, and the type, location and area of each demo.
+- **Not a full floor plan.** Draw only enough to see containment and protection locations and SF, equipment counts and positions, the type, location and area of each demo, and **content manipulation (moved contents) with labor hours**.
 - **Accuracy is not required.** Overestimating areas is fine. Round estimates up.
 - **Don't draw room walls or sizes you can't read from the photos.** For a room whose size isn't known (e.g. the 2F bedroom), just mark its entrance and write "size unknown". Only draw the demo area and its immediate surroundings to scale.
 - Show every level that had mitigation. A level with no demo (e.g. the basement) still gets its equipment shown.
@@ -73,6 +73,11 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - Check every level's protection, not just the main floor. Upper floors usually have a stair-top landing piece, a hall strip to the work area, and often a second strip where the equipment sits. Drying photos taken later show the paper under the equipment, so use them too.
   - List the photo numbers for each run.
   - **Draw each run on the sketch, not only in the table:** kraft-paper color (#d9bc8c) strips about 3' wide with a blue tape border, a numbered marker (①②…) on each run, and side-by-side strips shown with a seam line. Stairs get the paper color per tread.
+- **Content manipulation (labor HR):** there's usually no "contents" photo category, so compare the same spot before (containment/protection photos) and after (demo/drying photos).
+  - Signs of a move: a room furnished before and empty during drying; furniture piled on the non-drying side of a poly, in a hall or the foyer; items pulled away from a demo wall or where the equipment now sits; framed art taken down and leaned on a wall.
+  - Type: `Move within room` (same room, e.g. to the outside-poly side), `Move out` (to another room or the garage), `Move back` (after drying; the app records it but doesn't bill it). Record a move back with the same hours as the move.
+  - Hours (man-hours, round up): a few light items 0.5; a hall's sofa + bins 1.0; a dining or living room (table, sideboard, bins, art) 2.0; a bedroom set or a full room of heavy furniture 3–4. Number the moves after the protection runs (⑥⑦…), and list what moved and the before/after photo numbers.
+  - Don't count a room's own furniture that stayed put (e.g. the kitchen table), and don't add a move with no photo evidence; list it as a check instead.
 - **Placing moisture-reading photos:** use what's behind the meter (wall paint color, furniture, floor material, window). Readings on the same day showing the same °F/RH were taken in the same space.
 - **Layout pitfall** (Linden Creek's 2F mistake): before you draw, read each photo for the direction the camera faces, the rail, and each door opening.
   - On Linden Creek, from the top of the stairs, the rail was on the left, the bedroom entrance straight ahead, and the bathroom entrance on the right wall by the corner.
@@ -150,7 +155,7 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - AM ▲, axial AM ◆, DH ■, AS ●, source ★.
 - **Labels:** each label gives its SF and the photo numbers it came from, e.g. `[02,09,26]`, so the user can check against the original photo.
 - **Review the render before sending.** Look at the PNG and fix overlapping labels or text running off the edge.
-- **Quantity table:** demo (from measurements) / containment (estimated SF + zipper count) / protection (estimated SF) / equipment per level and total / monitoring days.
+- **Quantity table:** demo (from measurements) / containment (estimated SF + zipper count) / protection (estimated SF) / content manipulation (HR, move back noted) / equipment per level and total / monitoring days.
 
 ## 5. SimpleWorks follow-ups (when asked)
 - **Photo labels:** `bulk-set-locations` with level `Basement` / `1st Floor` / `2nd Floor` (the same names as the sketch floor labels).
@@ -164,6 +169,8 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - Check each floor record's contents before writing. A drawing can sit on the wrong floor (here the user's 2F drawing was in the "1st Floor" record): copy it to the right floor with new ids, then write the right floor. Tell the user it moved.
   - The canvas is to scale (20 px/ft) and strip length sets the SF, so lay out in feet. Rooms outside the measured area can stretch so each run keeps its photo length. Where a run can't fit, use the drawn length and update the PNG table to match.
   - Use the app's element types so the scope rolls up: demo zones (carpet `include_pad`, wall `render_mode: line` + `height_ft`, ceiling, `wood_floor` + sub_type), containment lines + `zipper_count`, paper strips (`is_stair` for treads), equipment, plus walls, shapes and text for context. Put each run's end on its zipper (a single zipper sits at the middle of the poly line).
+  - Content moves: `content_manipulations` (`Floor.move(...)`): a rect where the contents ended up, `manipulation_type`, `hours`. The scope sums hours except `Move back`.
+  - **Re-read the floor right before every save and build on that.** The user edits in the editor between turns (here the 2F bedroom carpet was resized 3' → 1.75'); saving an old payload would undo it. Diff old vs new, keep their edits, and sync the PNG to them.
   - Keep coordinates positive (about 100–1000 px). The editor doesn't pan to negative ones, so the floor looks empty.
   - Take demo sizes from the note, not from dragged shapes: set `dimension1_ft` / `dimension2_ft` / `height_ft` exactly, and don't cover one area with overlapping pieces.
   - Verify: run `scripts/compare_saved_sketch.py <job_dir> measurements.json` (every line should be `ok`) and look at the PNGs it draws. Then screenshot the real editor with `scripts/sw_editor_shot.js` and check the totals bar. If the site's app files return 403 through the proxy, the editor can't load here: say so and rely on the comparison.
@@ -205,6 +212,7 @@ Every item here came from a mistake on an earlier job (`LESSONS.md`). Check each
 - [ ] No space drawn past a visible boundary; only unknown directions fade out?
 - [ ] Equipment photos of each area compared by time, with a red warning at the top if setups differ?
 - [ ] Protection called "paper + tape" unless the photos clearly show ram board?
+- [ ] Content moves checked before vs after for each room, with hours and a move back for each?
 - [ ] Labels in full words; `render()` reports nothing cut off or overlapping, and the PNG was looked at?
 
 ## 9. Keeping this skill up to date (every job)

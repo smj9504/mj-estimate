@@ -10,10 +10,11 @@ const { chromium } = require('playwright');
   });
   const page = await ctx.newPage();
   await page.goto('https://simple-works.vercel.app/water-mitigation/' + process.argv[3], { waitUntil: 'networkidle', timeout: 90000 });
-  await page.getByText(/^Photos \(\d+\)$/).first().waitFor({ timeout: 60000 }); await page.waitForTimeout(2000);
-  await page.getByText('Sketch', { exact: true }).last().click();
-  await page.waitForTimeout(3000);
-  await page.getByText('Sketch', { exact: true }).last().click();
+  try {
+    await page.getByText(/^Photos \(\d+\)$/).first().waitFor({ timeout: 120000 });
+    await page.getByText('Sketch', { exact: true }).last().click();
+    await page.getByText('1st Floor', { exact: true }).first().waitFor({ timeout: 90000 });
+  } catch (e) { await page.screenshot({ path: process.argv[2] + '_fail.png' }); throw e; }
   await page.waitForTimeout(8000);
   await page.screenshot({ path: process.argv[2] + '_1.png' });
   for (const [i, lbl] of [[2, '1st Floor'], [3, '2nd Floor'], [4, 'Basement']]) {

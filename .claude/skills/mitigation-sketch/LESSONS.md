@@ -21,6 +21,8 @@ When an entry repeats on another job, strengthen the rule or add it to the pre-s
 14. Protection runs were in the table but showed on the sketch only as faint blue bands → draw them as paper strips with tape borders and numbered markers (§2).
 15. 2F protection was one rough strip → split it into the stair-top landing, the hall strip and the second strip under the equipment, also using drying photos (§2).
 16. Drawing into SimpleWorks: the 2F drawing sat in the 1st Floor record, and its negative coordinates showed an empty canvas; to scale, run ② came out 19.7' (59 SF), not 18' → check records first, keep coordinates positive, lay out in feet and sync the PNG to the drawn lengths (§5).
+17. Content manipulation was left out → compare each room before (containment/protection) vs after (drying) photos, add moves with labor HR and a matching move back, in the PNG and SimpleWorks (§2, §5).
+18. The user resized a demo zone in SimpleWorks between turns → re-read each floor right before saving and keep their edits (§5).
 
 ## 2026-12-22 · 42538 Lewiston Dr, Chantilly VA (basement / 1F / 2F)
 The user asked for a sketch made only from photos and the note, then for a comparison with their saved SimpleWorks sketch. 2F layout, kitchen equipment and 2F containment matched.

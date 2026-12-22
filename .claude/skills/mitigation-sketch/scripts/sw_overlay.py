@@ -39,6 +39,9 @@ class Floor:
         dx,dy=q[0]-p[0],q[1]-p[1]; L=math.hypot(dx,dy); th=math.atan2(-dx,dy)
         ox,oy=p[0]-w/2*math.cos(th),p[1]-w/2*math.sin(th); X,Y=s.P(ox,oy)
         s.o['floor_protections'].append(dict(id=nid(),floor_sketch_id=s.fid,protection_type='Heavy duty paper & tape',paper_width_ft=w,x=X,y=Y,length_ft=r2(L),rotation=r2(math.degrees(th)),calculated_sqft=r2(w*r2(L)),color='#FF8C00' if stair else '#FFD700',is_stair=stair))
+    def move(s,typ,x,y,w,l,hours):
+        """Content manipulation: rect w x l ft at (x,y) ft; typ 'Move within room' | 'Move out' | 'Move back'."""
+        X,Y=s.P(x,y); s.o['content_manipulations'].append(dict(id=nid(),floor_sketch_id=s.fid,manipulation_type=typ,x=X,y=Y,width_ft=w,length_ft=l,rotation=0.0,hours=hours,color='#F97316'))
     def path(s,pts,w=3.0):
         for a,b in zip(pts,pts[1:]): s.strip(a,b,w)
     def equip(s,kind,x,y,label=None,raw=False):
