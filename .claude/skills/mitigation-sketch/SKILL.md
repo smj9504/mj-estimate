@@ -50,6 +50,10 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - If something is ambiguous, say so in the report and ask the user to confirm.
   - **If the user drew the layout in the SimpleWorks sketch editor, that is the authority.** Read `overlay_data` with `GET /api/water-mitigation/sketch/floors/{id}`: `walls` (coordinates, length_ft), `text_annotations` (room names), and `demolition_zones` (dimensions, SF).
   - Check every floor record. On this job the 2F layout was drawn on the record named "1st Floor".
+  - **Doors** are in `shapes`, with `preset_id: "door"`, 60×60 = 3'. They rotate about the (x, y) origin.
+  - **Scale conversion:** the editor uses `scale_pixels_per_foot` (20). Convert linearly to this sketch's 22 px/ft: `svg = (v - origin) * 1.1 + offset`.
+  - **Before drawing, re-read the latest data.** The user often adds walls as the conversation goes on (on this job, the 5' wall and the 1.15' stub were added later).
+  - **Photos alone aren't enough.** They are good for which wall sits where, which way each door faces, and how the walls connect. Lengths are only rough estimates from known sizes (door 2'6"–3', tile 12"). Even one or two measurements from the user make the layout much more accurate.
   - On this job the 2F turned out to be a 2'×7' passage off the main hallway (the carpet demo zone). The bedroom door is at the top end, the bathroom door on the right wall, and another door at the bottom end. The 2'×5' wall cut ran along the bath wall from the bath door to the bottom door.
   - Reading it from the photos alone, I got it wrong twice. If the layout isn't clear from the photos, ask the user early for a simple layout (screenshot or SimpleWorks sketch).
 - **Tracing the water:** find the source first (wet-area, e.g. a tub valve opening). Then follow it down: ceiling and wall directly below → the basement joists/subfloor under them.
