@@ -138,6 +138,13 @@ export async function mockSketchApi(page: Page): Promise<SketchApiMock> {
     if (path.includes('/api/water-mitigation/jobs/') && path.includes('/photos')) {
       return json(route, []);
     }
+    if (path.includes('/api/water-mitigation/jobs/') && path.endsWith('/financial-comparison')) {
+      return json(route, {
+        our_invoice: null,
+        insurance_estimate: null,
+        comparison: { our_total: 0, insurance_total: 0, difference: null, difference_pct: null },
+      });
+    }
     if (path.includes('/api/water-mitigation/jobs/')) return json(route, JOB);
 
     // Anything else the detail page happens to poll: an empty list is a safe

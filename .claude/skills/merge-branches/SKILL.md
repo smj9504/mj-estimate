@@ -68,6 +68,8 @@ main에서 직접 하지 않는다. 최신 `origin/main`에서 만든 작업 브
 - frontend: `npx tsc --noEmit -p .`
 - 건드린 화면의 e2e: 폰 화면은 `playwright.mobile.config.ts` (frontend dev server만 필요, `E2E_CHROMIUM_PATH=/opt/pw-browsers/chromium`)
 
+가짜 API로 도는 e2e가 전부 같은 곳에서 멈추면 스크린샷부터 본다. main에 새로 생긴 카드가 부르는 API를 fixture가 몰라서 페이지가 죽은 경우가 있었다. 이때는 앱이 아니라 fixture를 보완한다.
+
 실패가 나오면 **같은 테스트를 `origin/main`에서도 돌려** 원래 실패하던 것인지 확인한다. 예전부터 그랬을 것이라고 짐작하지 않는다. 테스트를 끄거나 기대값만 바꿔 통과시키지 않는다. 기대값은 바뀐 이유가 분명할 때만 고친다.
 
 ## 6. main에 push

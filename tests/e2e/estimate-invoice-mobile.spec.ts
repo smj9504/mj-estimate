@@ -138,7 +138,7 @@ test.describe('Estimate items table — desktop is unaffected', () => {
     await expect(head).toContainText('Qty');
     await expect(head).toContainText('Unit');
     await expect(head).toContainText('Rate');
-    await expect(head).toContainText('Total');
+    await expect(head).toContainText('Amount');
   });
 
   test('keeps bulk selection checkboxes', async ({ page }) => {
