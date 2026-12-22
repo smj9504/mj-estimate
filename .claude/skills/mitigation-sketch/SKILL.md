@@ -64,6 +64,8 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
     1. Start from a wide shot from the front door or the stair landing: which rooms are left, ahead and right, and where the stairs are.
     2. Link rooms through fixed objects seen from both sides: a poly zipper, a doorway, a fridge or tall cabinet, a duct chase, a bay window, a painting or piece of furniture.
     3. Find each demo wall's direction from the angle of overhead equipment photos (which wall is left, ahead or right of the camera).
+       - **Overhead photos (taken from a ladder) are the strongest evidence for where containment is.** Pin the frame's orientation with a fixed object such as the bay window, then read which side the poly is on. On this job, the wide shot from the front door made the poly look like it was on the dining room's front side, but overhead photo 61 showed it was on the long side.
+       - In wide shots, poly often looks like it faces the camera even when it runs along a side; perspective distorts it.
     4. Draw only the measured room to scale; other rooms are positions only, labeled "size unknown".
     5. Under the drawing, list which photos placed each item, so the user can check and correct it.
   - On this job the 2F turned out to be a 2'×7' passage off the main hallway (the carpet demo zone). The bedroom door is at the top end, the bathroom door on the right wall, and another door at the bottom end. The 2'×5' wall cut ran along the bath wall from the bath door to the bottom door.
@@ -79,7 +81,7 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
 - **Check whether demo continues past a doorway into the next room.** On this job, photo 22 showed carpet pulled up just inside the 2F bedroom door and a cut on the wall just inside it on the right. Neither was in the measurement.
   - Look through every doorway (often behind poly) for exposed pad/subfloor or cut drywall.
   - Mark what you find on the sketch as "est., not in measurement", with an area estimated from known sizes such as the door width.
-- **Check for a different floor material at the room's edges.** Bay windows, doorway thresholds and hearths often have hardwood or tile instead of carpet. Once the carpet is pulled, that edge gets demoed too, and the measurement often leaves it out. On this job the dining bay window hardwood (≈ 10 SF) was missing.
+- **Check for a different floor material at the room's edges** (but confirm the material in overhead or post-demo photos; on this job the bay window looked like hardwood but was carpet). Bay windows, doorway thresholds and hearths often have hardwood or tile instead of carpet. Once the carpet is pulled, that edge gets demoed too, and the measurement often leaves it out. On this job the dining bay window hardwood (≈ 10 SF) was missing.
 - **Also list items not in the measurement** so the user can confirm them on site, rather than adding them yourself: baseboard LF, carpet tack strip LF, detach & reset of a chandelier or similar, and any extra openings seen in the photos.
 
 ## 4. Drawing the sketch (HTML + SVG → PNG)
