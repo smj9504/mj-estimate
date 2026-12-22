@@ -41,6 +41,12 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - Dehumidifier (DH, LGR): teal, with the power cord coiled on top and a small display.
   - Air scrubber (AS): teal round body labeled "Clean Shield HEPA 550".
 - **Avoid double counting:** use `captured_date` to group photos from the same time. One level's equipment should be counted from a set of photos taken a few minutes apart. On this job 2F, 1F and the basement were 17:30, 17:41 and 17:46. Photos of different levels taken minutes apart are separate units, so count them separately.
+- **Check equipment photos for consistency (required).** Within one area (level/room), compare the equipment photos in `captured_date` order.
+  - Look for differences in count, type or position of the same units (e.g. one upright unit vs two low-profile AMs, AMs moved, DH/AS appearing).
+  - If any differ, the photos must not go to the carrier as they are: the adjuster can question the equipment count and placement. **Put a red warning at the top of the sketch and at the top of the report**, giving the photo numbers and times, how they differ, and which set to use (usually the last, final setup) and which to leave out.
+  - Count equipment from the final setup only.
+  - Before calling it inconsistent, rule out the same setup shot from a different angle (furnace, window, doors and other fixed objects as reference).
+  - On this job, 2F [40,41] (17:30) and [46–48] (17:33) differed; 1F and the basement were consistent.
 - **Containment:** clear poly + a red zipper door + blue tape. Look from both sides. On this job the dining room was closed off from the living room side with a large poly wall, and from the kitchen side with a poly panel between the cabinet and the fridge.
 - **Protection:** floor protection paper (brown paper printed with the Lowe's logo) + blue tape. It is **not ram board**, so call it "paper + tape" in the sketch, labels and table. Follow the path: front door → foyer → each containment zipper. Also check the stair treads and the upper-floor hallway.
 - **Placing moisture-reading photos:** use what's behind the meter (wall paint color, furniture, floor material, window). Readings on the same day showing the same °F/RH were taken in the same space.
