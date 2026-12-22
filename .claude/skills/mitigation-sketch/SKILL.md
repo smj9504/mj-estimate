@@ -42,7 +42,7 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - Air scrubber (AS): teal round body labeled "Clean Shield HEPA 550".
 - **Avoid double counting:** use `captured_date` to group photos from the same time. One level's equipment should be counted from a set of photos taken a few minutes apart. On this job 2F, 1F and the basement were 17:30, 17:41 and 17:46. Photos of different levels taken minutes apart are separate units, so count them separately.
 - **Containment:** clear poly + a red zipper door + blue tape. Look from both sides. On this job the dining room was closed off from the living room side with a large poly wall, and from the kitchen side with a poly panel between the cabinet and the fridge.
-- **Protection:** brown ram board (Lowe's) + blue tape. Follow the path: front door → foyer → each containment zipper. Also check the stair treads and the upper-floor hallway.
+- **Protection:** floor protection paper (brown paper printed with the Lowe's logo) + blue tape. It is **not ram board**, so call it "paper + tape" in the sketch, labels and table. Follow the path: front door → foyer → each containment zipper. Also check the stair treads and the upper-floor hallway.
 - **Placing moisture-reading photos:** use what's behind the meter (wall paint color, furniture, floor material, window). Readings on the same day showing the same °F/RH were taken in the same space.
 - **Layout pitfall** (this job's 2F mistake): before you draw, read each photo for the direction the camera faces, the rail, and each door opening.
   - On this job, from the top of the stairs, the rail was on the left, the bedroom entrance straight ahead, and the bathroom entrance on the right wall by the corner.
