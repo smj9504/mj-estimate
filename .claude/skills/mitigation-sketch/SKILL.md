@@ -48,6 +48,10 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - On this job, from the top of the stairs, the rail was on the left, the bedroom entrance straight ahead, and the bathroom entrance on the right wall by the corner.
   - Don't guess two doors are side by side on the same wall. Check whether they're perpendicular, around a corner.
   - If something is ambiguous, say so in the report and ask the user to confirm.
+  - **If the user drew the layout in the SimpleWorks sketch editor, that is the authority.** Read `overlay_data` with `GET /api/water-mitigation/sketch/floors/{id}`: `walls` (coordinates, length_ft), `text_annotations` (room names), and `demolition_zones` (dimensions, SF).
+  - Check every floor record. On this job the 2F layout was drawn on the record named "1st Floor".
+  - On this job the 2F turned out to be a 2'×7' passage off the main hallway (the carpet demo zone). The bedroom door is at the top end, the bathroom door on the right wall, and another door at the bottom end. The 2'×5' wall cut ran along the bath wall from the bath door to the bottom door.
+  - Reading it from the photos alone, I got it wrong twice. If the layout isn't clear from the photos, ask the user early for a simple layout (screenshot or SimpleWorks sketch).
 - **Tracing the water:** find the source first (wet-area, e.g. a tub valve opening). Then follow it down: ceiling and wall directly below → the basement joists/subfloor under them.
 
 ## 3. Interpreting the demo measurement
