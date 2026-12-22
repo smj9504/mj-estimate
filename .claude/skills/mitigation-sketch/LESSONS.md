@@ -18,3 +18,4 @@ When an entry repeats on another job, strengthen the rule or add it to the pre-s
 11. Unclear whether the bay carpet was in the measurement → assume it isn't and add it separately (§3).
 12. The dining room was drawn as the measured size; poly A actually splits a bigger room (bagged chandelier on the poly line, carpet still down outside) → the measurement may be the containment side only (§3).
 13. Floor protection was one rough path per level → measure it run by run with numbered runs, roll width ≈ 3', strips side by side and stairs per tread (§2).
+14. Protection runs were in the table but showed on the sketch only as faint blue bands → draw them as paper strips with tape borders and numbered markers (§2).
