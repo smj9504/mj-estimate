@@ -218,18 +218,20 @@ def preview_invoice_from_estimate(
     db=Depends(get_db),
     current_staff=Depends(get_current_staff),
 ):
-    """What an invoice made from the claim's insurance estimate will say (one
-    line per room, or for the rooms with the same scope, the payments already
-    received, the balance due). Nothing is saved."""
-    from app.domains.rebuild.estimate_invoice import invoice_plan
+    """What an invoice made from the claim's insurance estimate (one line per
+    room, or for the rooms with the same scope) or its supplement's approved
+    amounts will say, with the payments already received and the balance due.
+    Nothing is saved."""
+    from app.domains.rebuild.estimate_invoice import invoice_source
 
     _require_project(db, current_staff, project_id)
     service = _get_service()
     try:
-        _, neg, file_rec, parsed = service._read_estimate(
-            db, project_id, str(data.negotiation_id) if data.negotiation_id else None
+        _, plan, source = invoice_source(
+            db, service, project_id,
+            str(data.negotiation_id) if data.negotiation_id else None,
+            str(data.supplement_id) if data.supplement_id else None,
         )
-        plan = invoice_plan(parsed, neg)
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception:
@@ -240,11 +242,7 @@ def preview_invoice_from_estimate(
             status_code=422,
             detail="No amounts could be read from this estimate's PDF. Make the invoice on the Invoices page instead.",
         )
-    plan["source"] = {
-        "negotiation_id": str(neg.id),
-        "label": service._estimate_label(neg),
-        "document_name": neg.document_name or file_rec.original_name,
-    }
+    plan["source"] = source
     return plan
 
 
@@ -255,7 +253,8 @@ def create_invoice_from_estimate(
     db=Depends(get_db),
     current_staff=Depends(get_current_staff),
 ):
-    """Make the invoice from the claim's insurance estimate (Invoices),
+    """Make the invoice from the claim's insurance estimate, or from what its
+    supplement was approved at (Invoices),
     dated the day the work was completed, and keep its PDF as the project's
     Invoice completion document. The completion date is saved on the project."""
     from app.domains.rebuild.estimate_invoice import create_invoice_from_estimate as create
@@ -268,6 +267,7 @@ def create_invoice_from_estimate(
             db, _get_service(), project_id,
             str(data.negotiation_id) if data.negotiation_id else None,
             data.completion_date, current_staff,
+            supplement_id=str(data.supplement_id) if data.supplement_id else None,
         )
     except LookupError as e:
         raise HTTPException(status_code=404, detail=str(e))

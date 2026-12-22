@@ -97,7 +97,7 @@ def claim_files(session, claim_ids: List[str], skip_file_ids=()) -> List[Dict[st
     from app.domains.client.models import Claim
     from app.domains.file.models import File
     from app.domains.rebuild.models import RebuildCompletionDoc, RebuildProject
-    from app.domains.supplement.models import BidItemEstimate, SupplementRequest
+    from app.domains.supplement.models import BidItemEstimate, SupplementRequest, SupplementResult
     from app.domains.water_mitigation.models import WaterMitigationJob, WMDocument
 
     entries: List[Dict[str, Any]] = []
@@ -157,6 +157,14 @@ def claim_files(session, claim_ids: List[str], skip_file_ids=()) -> List[Dict[st
             pointers.append((
                 item.custom_document_file_id, sup_claim[str(item.supplement_id)],
                 "Supplement bid item",
+            ))
+        for result in session.query(SupplementResult).filter(
+            SupplementResult.supplement_id.in_(list(sup_claim)),
+            SupplementResult.document_file_id.isnot(None),
+        ):
+            pointers.append((
+                result.document_file_id, sup_claim[str(result.supplement_id)],
+                "Supplement result",
             ))
     if pointers:
         files = {str(f.id): f for f in session.query(File).filter(

@@ -32,6 +32,7 @@ import SendingAccountSelect from '../components/common/SendingAccountSelect';
 import { CompanyTag } from '../components/water-mitigation/paymentBoardShared';
 import ClaimPhotoViewer from '../components/client/photo-viewer/ClaimPhotoViewer';
 import WMDemoDrawer from '../components/supplement/WMDemoDrawer';
+import SupplementResults from '../components/supplement/SupplementResults';
 import {
   SupplementStatusPill, SUPPLEMENT_STATUSES, supplementStatusLabel,
   BID_TYPE_LABELS, REQUIRED_ESTIMATE_OPTIONS, formatCurrency, formatSignedCurrency,
@@ -723,6 +724,10 @@ const SupplementDetail: React.FC = () => {
       supplementService.deleteBidItem(supplement.id, item.id).then(() => {
         message.success('Deleted');
         refreshSupplement();
+      }).catch((err: any) => {
+        // The backend keeps an item a review result was recorded for
+        const detail = err?.response?.data?.detail;
+        message.error(typeof detail === 'string' ? detail : 'Could not delete the bid item');
       });
     },
   });
@@ -1563,6 +1568,16 @@ const SupplementDetail: React.FC = () => {
               </>
             )}
           </section>
+
+          <SupplementResults
+            supplement={supplement}
+            versions={estimateVersions}
+            readOnly={isPublicAdjuster}
+            onChanged={refreshSupplement}
+            onVersionsChanged={() => {
+              supplementService.listInsuranceEstimates(supplement.claim_id).then(setEstimateVersions).catch(() => undefined);
+            }}
+          />
         </Col>
 
         <Col xs={24} lg={8}>

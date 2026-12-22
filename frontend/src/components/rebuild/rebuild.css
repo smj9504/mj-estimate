@@ -323,6 +323,10 @@
 .rb-bid .rb-doc-open {
   align-items: flex-start;
 }
+/* Its amount, what was approved of it and the rest take the lines they need */
+.rb-bid .rb-doc-meta {
+  white-space: normal;
+}
 .rb-bid .rb-doc-open > .anticon {
   margin-top: 3px;
 }

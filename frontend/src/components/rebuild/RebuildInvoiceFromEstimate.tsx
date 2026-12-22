@@ -4,7 +4,9 @@
  * bedroom; rooms with the same work share one) at what the estimate prices
  * it, the deductible, prior payments and ACV payment as already received,
  * dated the day the work was completed. It is a real invoice (Invoices) and
- * its PDF becomes the project's Invoice document.
+ * its PDF becomes the project's Invoice document. It can be made from the
+ * amounts a supplement was approved at too (a carrier doesn't always send a
+ * new PDF): a line per approved bid item, up to the final approved amount.
  */
 
 import React, { useEffect, useState } from 'react';
@@ -16,6 +18,7 @@ import { rebuildService } from '../../services/rebuildService';
 import { formatCurrency } from './rebuildUi';
 import type { RebuildCompletionDoc, RebuildInvoicePreview, RebuildProject } from '../../types/rebuild';
 import type { ClaimNegotiation } from '../../types/client';
+import type { SupplementRequest } from '../../types/supplement';
 
 type EstimateVersion = ClaimNegotiation & { file_download_id?: string | null };
 
@@ -24,6 +27,8 @@ interface Props {
   project: RebuildProject;
   versions: EstimateVersion[];
   latestEstimate: EstimateVersion | null;
+  /** The claim's supplement with a final approved amount, if there is one */
+  approvedSupplement: SupplementRequest | null;
   onClose: () => void;
   onSuccess: (doc: RebuildCompletionDoc) => void;
 }
@@ -33,42 +38,54 @@ const revisionLabel = (v: EstimateVersion) =>
     .filter(Boolean)
     .join(' · ');
 
-const RebuildInvoiceFromEstimate: React.FC<Props> = ({ open, project, versions, latestEstimate, onClose, onSuccess }) => {
+const APPROVED = 'approved-supplement';
+
+const RebuildInvoiceFromEstimate: React.FC<Props> = ({
+  open, project, versions, latestEstimate, approvedSupplement, onClose, onSuccess,
+}) => {
   const { isPhone, sheetProps } = useSheetModal('tall');
   const withPdf = versions.filter(v => v.file_download_id);
 
-  const [estimateId, setEstimateId] = useState<string | undefined>();
+  const finalAmount = approvedSupplement?.final_approved_amount || 0;
+  // The approved amounts when the carrier's latest PDF doesn't come to them, or there is none
+  const startAt = approvedSupplement && (!latestEstimate || Math.abs(latestEstimate.rcv_amount - finalAmount) >= 1)
+    ? APPROVED : latestEstimate?.id;
+
+  /** A revision's id, or APPROVED */
+  const [sourceId, setSourceId] = useState<string | undefined>();
   const [completion, setCompletion] = useState<Dayjs | null>(null);
   const [preview, setPreview] = useState<RebuildInvoicePreview | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
 
-  // Each time it opens: the latest estimate, and the completion date the project has
+  // Each time it opens: what the claim settled on, and the completion date the project has
   useEffect(() => {
     if (!open) return;
-    setEstimateId(latestEstimate?.id);
+    setSourceId(startAt);
     setCompletion(project.actual_completion ? dayjs(project.actual_completion) : null);
     setPreview(null);
     setError(null);
-  }, [open, latestEstimate?.id, project.actual_completion]);
+  }, [open, startAt, project.actual_completion]);
+
+  const supplementId = sourceId === APPROVED ? approvedSupplement?.id : undefined;
 
   useEffect(() => {
-    if (!open || !estimateId) return;
+    if (!open || !sourceId) return;
     let cancelled = false;
     setLoading(true);
     setError(null);
-    rebuildService.previewInvoice(project.id, estimateId)
+    rebuildService.previewInvoice(project.id, supplementId ? { supplement_id: supplementId } : { negotiation_id: sourceId })
       .then(p => { if (!cancelled) setPreview(p); })
       .catch((err: any) => {
         if (!cancelled) {
           setPreview(null);
-          setError(err?.response?.data?.detail || 'Could not read the estimate PDF');
+          setError(err?.response?.data?.detail || supplementId ? 'Could not read the approved amounts' : 'Could not read the estimate PDF');
         }
       })
       .finally(() => { if (!cancelled) setLoading(false); });
     return () => { cancelled = true; };
-  }, [open, estimateId, project.id]);
+  }, [open, sourceId, supplementId, project.id]);
 
   const create = async () => {
     if (!completion) {
@@ -77,7 +94,10 @@ const RebuildInvoiceFromEstimate: React.FC<Props> = ({ open, project, versions, 
     }
     setCreating(true);
     try {
-      const doc = await rebuildService.createInvoice(project.id, completion.format('YYYY-MM-DD'), estimateId);
+      const doc = await rebuildService.createInvoice(
+        project.id, completion.format('YYYY-MM-DD'),
+        supplementId ? { supplement_id: supplementId } : { negotiation_id: sourceId },
+      );
       message.success(`${doc.title} made and added to the completion documents`);
       onSuccess(doc);
       onClose();
@@ -90,7 +110,7 @@ const RebuildInvoiceFromEstimate: React.FC<Props> = ({ open, project, versions, 
 
   return (
     <Modal
-      title="Invoice from the insurance estimate"
+      title={supplementId ? 'Invoice from the approved supplement' : 'Invoice from the insurance estimate'}
       open={open}
       width={720}
       onCancel={onClose}
@@ -104,14 +124,17 @@ const RebuildInvoiceFromEstimate: React.FC<Props> = ({ open, project, versions, 
       <div className="rb-inv">
         <div className="rb-inv-fields">
           <label className="rb-inv-field">
-            <span className="rb-inv-label">Estimate</span>
+            <span className="rb-inv-label">Made from</span>
             <Select
-              value={estimateId}
-              onChange={setEstimateId}
-              options={withPdf.map(v => ({
+              value={sourceId}
+              onChange={setSourceId}
+              options={[...(approvedSupplement ? [{
+                value: APPROVED,
+                label: `Approved supplement · ${formatCurrency(finalAmount)}`,
+              }] : []), ...withPdf.map(v => ({
                 value: v.id,
                 label: `${revisionLabel(v)}${v.id === latestEstimate?.id ? ' (latest)' : ''}`,
-              }))}
+              }))]}
               suffixIcon={<SwapOutlined />}
               popupMatchSelectWidth={false}
               size={isPhone ? 'large' : 'middle'}
@@ -138,6 +161,10 @@ const RebuildInvoiceFromEstimate: React.FC<Props> = ({ open, project, versions, 
         {!loading && error && <Alert type="error" showIcon message={error} />}
         {!loading && preview && (
           <>
+            {approvedSupplement && !supplementId && Math.abs(preview.total - finalAmount) >= 1 && (
+              <Alert type="warning" showIcon
+                message={`This estimate comes to ${formatCurrency(preview.total)}, but the supplement's final approved amount is ${formatCurrency(finalAmount)}.`} />
+            )}
             {preview.warnings.map(w => <Alert key={w} type="warning" showIcon message={w} />)}
             <table className="rb-inv-table">
               <tbody>
@@ -153,7 +180,7 @@ const RebuildInvoiceFromEstimate: React.FC<Props> = ({ open, project, versions, 
               </tbody>
               <tfoot>
                 <tr className="rb-inv-total">
-                  <td>Total (RCV)</td>
+                  <td>{supplementId ? 'Total approved' : 'Total (RCV)'}</td>
                   <td className="rb-num">{formatCurrency(preview.total)}</td>
                 </tr>
                 {preview.payments.map(p => (

@@ -14,14 +14,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core import database_factory
 from app.core.database_factory import Base, SQLiteDatabase
 from app.domains.client.models import Claim, Client
-from app.domains.supplement.models import BidItemEstimate, SupplementFollowUp, SupplementRequest
+from app.domains.supplement.models import (
+    BidItemEstimate, SupplementFollowUp, SupplementRequest, SupplementResult,
+)
 from app.domains.supplement.schemas import SupplementRequestResponse
 from app.domains.supplement.service import SupplementService
 # SQLAlchemy configures every loaded model on first use, and models other test
 # files load name classes by string, so register them all as the app does
 import app.main  # noqa: E402,F401
 
-TABLES = [Client, Claim, SupplementRequest, BidItemEstimate, SupplementFollowUp]
+TABLES = [Client, Claim, SupplementRequest, BidItemEstimate, SupplementFollowUp, SupplementResult]
 
 
 @compiles(JSONB, 'sqlite')

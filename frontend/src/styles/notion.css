@@ -1532,6 +1532,288 @@ span.wm-amount-invoice {
   color: var(--color-neutral-600);
 }
 
+/* Detail: what was sent against what was approved. A phone gets a block per item,
+   its amounts side by side under the name */
+.sup-compare {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 14px;
+}
+.sup-compare th,
+.sup-compare td {
+  padding: 8px 0 8px 16px;
+  border-bottom: 1px solid var(--color-neutral-200);
+  text-align: right;
+  vertical-align: top;
+  font-weight: 400;
+}
+.sup-compare th:first-child {
+  padding-left: 0;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+.sup-compare thead th {
+  padding-top: 4px;
+  padding-bottom: 6px;
+  font-size: 12px;
+  color: var(--color-neutral-600);
+}
+.sup-compare thead th:last-child,
+.sup-compare .sup-compare-outcome {
+  text-align: left;
+}
+.sup-compare tbody th {
+  color: var(--color-neutral-900);
+}
+.sup-compare tfoot th,
+.sup-compare tfoot .sup-money {
+  font-weight: 600;
+  color: var(--color-neutral-900);
+}
+.sup-compare-outcome .ant-btn {
+  padding: 0 6px;
+}
+
+/* Each answer as it came in, under the comparison */
+.sup-result-list,
+.sup-result-answers {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.sup-result {
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-neutral-200);
+}
+.sup-result-list .sup-result:last-child {
+  border-bottom: none;
+}
+.sup-result-answers {
+  margin-top: 4px;
+  font-size: 13px;
+}
+.sup-result-answers li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 12px;
+  padding: 2px 0;
+  color: var(--color-neutral-700);
+}
+.sup-result-notes {
+  margin: 6px 0 0;
+  font-size: 13px;
+  color: var(--color-neutral-700);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.sup-final {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-neutral-200);
+}
+.sup-final-text {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 260px;
+  gap: 2px;
+  min-width: 0;
+}
+.sup-final-label {
+  font-weight: 600;
+  color: var(--color-neutral-900);
+}
+.sup-final-value {
+  font-size: 20px;
+  font-weight: 600;
+  color: var(--color-neutral-900);
+  font-variant-numeric: tabular-nums;
+}
+.sup-final-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  font-size: 13px;
+}
+.sup-final-refs {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-neutral-600);
+}
+.sup-final-refs > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 0;
+}
+.sup-final-refs dt {
+  font-weight: 400;
+}
+.sup-final-refs dd {
+  margin: 0;
+  color: var(--color-neutral-900);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Recording an answer */
+.sup-result-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.sup-result-label {
+  font-size: 13px;
+  color: var(--color-neutral-600);
+}
+.sup-result-lines-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--color-neutral-200);
+}
+.sup-result-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 12px;
+  min-height: 48px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--color-neutral-200);
+}
+.sup-result-line-name {
+  display: flex;
+  flex: 1 1 240px;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0 8px;
+  min-width: 0;
+}
+.sup-result-line-answer {
+  display: flex;
+  gap: 8px;
+}
+.sup-result-line-answer .ant-select {
+  width: 156px;
+}
+.sup-result-line-answer .ant-input-number,
+.sup-result-bundle .ant-input-number {
+  width: 140px;
+}
+.sup-result-bundle {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+.sup-result-hint {
+  margin: -6px 0 0;
+  font-size: 13px;
+  color: var(--color-neutral-600);
+}
+.sup-result-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+.sup-result-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+}
+.sup-result-document {
+  display: flex;
+  gap: 8px;
+}
+.sup-result-document .ant-select {
+  flex: 1;
+  min-width: 0;
+}
+.sup-result-file {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 32px;
+}
+.sup-result-file-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.ant-btn.sup-result-rcv {
+  align-self: flex-start;
+  height: auto;
+  padding: 0;
+  white-space: normal;
+  text-align: left;
+}
+@media (max-width: 640px) {
+  .sup-compare,
+  .sup-compare tbody,
+  .sup-compare tfoot {
+    display: block;
+  }
+  .sup-compare thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .sup-compare tr {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px 8px;
+    padding: 10px 0;
+    border-bottom: 1px solid var(--color-neutral-200);
+  }
+  .sup-compare th,
+  .sup-compare td {
+    padding: 0;
+    border: none;
+    text-align: left;
+  }
+  .sup-compare tbody th,
+  .sup-compare tfoot th,
+  .sup-compare .sup-compare-outcome {
+    grid-column: 1 / -1;
+  }
+  .sup-compare .sup-compare-outcome:empty {
+    display: none;
+  }
+  .sup-compare td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    font-size: 12px;
+    color: var(--color-neutral-600);
+  }
+  .sup-result-answers li {
+    flex-direction: column;
+  }
+  .sup-result-line-answer {
+    width: 100%;
+  }
+  .sup-result-line-answer > * {
+    flex: 1;
+  }
+  .sup-result-document {
+    flex-direction: column;
+  }
+  .sup-result-document .ant-select {
+    flex: none;
+    width: 100%;
+  }
+}
+
 /* Detail: info requests and follow-ups as a quiet activity feed */
 .sup-thread {
   padding: 12px 0;

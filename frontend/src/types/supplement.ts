@@ -49,6 +49,75 @@ export interface SupplementRequest {
   bid_item_count: number;
   followup_count: number;
   bid_items: BidItemEstimate[];
+  /** The carrier's answers, newest first */
+  results?: SupplementResult[];
+  review?: SupplementReview | null;
+  /** What the claim settled on; set by hand once the answers are in */
+  final_approved_amount?: number | null;
+  approved_finalized_at?: string | null;
+  /** The claim's Rebuild project; on a single supplement, not the list */
+  rebuild_project?: { id: string; insurance_estimate_amount: number } | null;
+}
+
+export type ResultOutcome = 'approved' | 'denied' | 'revision_needed';
+
+export interface SupplementResultLine {
+  /** Empty when the supplement has no bid items and was answered as a whole */
+  bid_item_id?: string | null;
+  estimate_type?: BidItemType | null;
+  title: string;
+  /** What was asked for when the answer came */
+  requested_amount: number;
+  outcome: ResultOutcome;
+  approved_amount?: number | null;
+}
+
+/** One answer from the carrier, for one bid item or for several */
+export interface SupplementResult {
+  id: string;
+  supplement_id: string;
+  result_date: string;
+  received_from?: string | null;
+  notes?: string | null;
+  /** The one figure its approved lines were answered with, if they were */
+  bundled_amount?: number | null;
+  lines: SupplementResultLine[];
+  /** Empty while the answer only asks for a revision */
+  approved_amount?: number | null;
+  negotiation_id?: string | null;
+  document_file_id?: string | null;
+  document_file_name?: string | null;
+  created_at?: string;
+}
+
+export interface SupplementResultInput {
+  result_date: string;
+  received_from?: string | null;
+  notes?: string | null;
+  bundled_amount?: number | null;
+  lines: { bid_item_id?: string | null; outcome: ResultOutcome; approved_amount?: number | null }[];
+  negotiation_id?: string | null;
+  document_file_id?: string | null;
+  document_file_name?: string | null;
+}
+
+export type ReviewOutcome = ResultOutcome | 'partial' | 'pending';
+
+/** What was sent against what was approved, for one bid item or for those answered in one figure */
+export interface SupplementReviewRow {
+  items: { bid_item_id?: string | null; estimate_type?: BidItemType | null; title: string }[];
+  requested_amount: number;
+  approved_amount?: number | null;
+  outcome: ReviewOutcome;
+}
+
+export interface SupplementReview {
+  rows: SupplementReviewRow[];
+  requested_total: number;
+  /** What was sent for the items with an approved or denied answer */
+  answered_total: number;
+  approved_total?: number | null;
+  open_count: number;
 }
 
 export interface SupplementRequestCreate {

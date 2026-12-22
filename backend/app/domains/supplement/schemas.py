@@ -2,8 +2,8 @@
 Supplement domain Pydantic schemas.
 """
 
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from datetime import date, datetime
+from typing import Any, Dict, List, Literal, Optional
 from uuid import UUID
 
 from pydantic import BaseModel, Field, validator
@@ -100,6 +100,14 @@ class SupplementRequestResponse(SupplementRequestBase):
     wm_jobs: List[Dict[str, Any]] = []
     bid_item_count: int = 0
     followup_count: int = 0
+
+    # What the carrier answered (results.py)
+    final_approved_amount: Optional[float] = None
+    approved_finalized_at: Optional[datetime] = None
+    results: List['SupplementResultResponse'] = []
+    review: Optional['SupplementReview'] = None
+    # The claim's Rebuild project, which the final approved amount can go on
+    rebuild_project: Optional[Dict[str, Any]] = None
 
     # Nested
     bid_items: List['BidItemEstimateResponse'] = []
@@ -217,6 +225,91 @@ class SupplementFollowUpResponse(BaseModel):
 
     class Config:
         from_attributes = True
+
+
+# ============================================================
+# Review results
+# ============================================================
+
+ResultOutcome = Literal['approved', 'denied', 'revision_needed']
+
+
+class SupplementResultLineInput(BaseModel):
+    # Left out when the supplement has no bid items: the answer is for all of it
+    bid_item_id: Optional[UUID] = None
+    outcome: ResultOutcome = 'approved'
+    approved_amount: Optional[float] = Field(None, ge=0)
+
+
+class SupplementResultInput(BaseModel):
+    """An answer as entered. bundled_amount is the one figure several items
+    were answered with; without it each approved line carries its own."""
+    result_date: date
+    received_from: Optional[str] = None
+    notes: Optional[str] = None
+    bundled_amount: Optional[float] = Field(None, ge=0)
+    lines: List[SupplementResultLineInput] = Field(..., min_length=1)
+    negotiation_id: Optional[UUID] = None
+    document_file_id: Optional[str] = None
+    document_file_name: Optional[str] = None
+
+
+class SupplementResultLine(BaseModel):
+    bid_item_id: Optional[str] = None
+    estimate_type: Optional[str] = None
+    title: str = ""
+    # What was asked for when the answer came
+    requested_amount: float = 0
+    outcome: ResultOutcome
+    approved_amount: Optional[float] = None
+
+
+class SupplementResultResponse(BaseModel):
+    id: UUID
+    supplement_id: UUID
+    result_date: date
+    received_from: Optional[str] = None
+    notes: Optional[str] = None
+    bundled_amount: Optional[float] = None
+    lines: List[SupplementResultLine] = []
+    # None while the answer only asks for a revision
+    approved_amount: Optional[float] = None
+    negotiation_id: Optional[UUID] = None
+    document_file_id: Optional[str] = None
+    document_file_name: Optional[str] = None
+    created_at: Optional[datetime] = None
+
+
+class SupplementReviewItem(BaseModel):
+    bid_item_id: Optional[str] = None
+    estimate_type: Optional[str] = None
+    title: str = ""
+
+
+class SupplementReviewRow(BaseModel):
+    """What was sent against what was approved, for one bid item or for the
+    items answered in one figure"""
+    items: List[SupplementReviewItem]
+    requested_amount: float = 0
+    approved_amount: Optional[float] = None
+    outcome: Literal['approved', 'partial', 'denied', 'revision_needed', 'pending']
+
+
+class SupplementReview(BaseModel):
+    rows: List[SupplementReviewRow] = []
+    requested_total: float = 0
+    # What was sent for the items with an approved or denied answer
+    answered_total: float = 0
+    # None until something is approved or denied
+    approved_total: Optional[float] = None
+    # Items sent, still without an approved or denied answer
+    open_count: int = 0
+
+
+class SupplementFinalApproval(BaseModel):
+    amount: float = Field(..., ge=0)
+    # Also put it on the Rebuild project as its insurance estimate amount
+    update_rebuild: bool = True
 
 
 # ============================================================

@@ -12,6 +12,7 @@ import type {
   RebuildDashboardStats,
   RebuildScopeDraft,
   RebuildInvoicePreview,
+  RebuildInvoiceSource,
   RebuildDocsEmailInfo,
   RebuildSendDocsPayload,
 } from '../types/rebuild';
@@ -73,14 +74,14 @@ export const rebuildService = {
     return data;
   },
   /** What an invoice made from the claim's estimate will say; nothing is saved */
-  async previewInvoice(id: string, negotiationId?: string): Promise<RebuildInvoicePreview> {
-    const { data } = await api.post(`${BASE}/projects/${id}/invoice-preview`, { negotiation_id: negotiationId || null });
+  async previewInvoice(id: string, source: RebuildInvoiceSource): Promise<RebuildInvoicePreview> {
+    const { data } = await api.post(`${BASE}/projects/${id}/invoice-preview`, source);
     return data;
   },
   /** Make the invoice (dated the completion day) and keep its PDF as the Invoice document */
-  async createInvoice(id: string, completionDate: string, negotiationId?: string): Promise<RebuildCompletionDoc> {
+  async createInvoice(id: string, completionDate: string, source: RebuildInvoiceSource): Promise<RebuildCompletionDoc> {
     const { data } = await api.post(`${BASE}/projects/${id}/invoice-from-estimate`, {
-      negotiation_id: negotiationId || null,
+      ...source,
       completion_date: completionDate,
     });
     return data;

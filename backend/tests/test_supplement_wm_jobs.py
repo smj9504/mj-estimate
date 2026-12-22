@@ -14,7 +14,10 @@ from app.core import database_factory
 from app.core.database_factory import Base, SQLiteDatabase
 from app.domains.client.models import Claim, Client
 from app.domains.company.models import Company
-from app.domains.supplement.models import BidItemEstimate, SupplementFollowUp, SupplementRequest
+from app.domains.rebuild.models import RebuildContractor, RebuildProject
+from app.domains.supplement.models import (
+    BidItemEstimate, SupplementFollowUp, SupplementRequest, SupplementResult,
+)
 from app.domains.supplement.schemas import SupplementRequestResponse
 from app.domains.supplement.service import SupplementService
 from app.domains.water_mitigation.models import WaterMitigationJob
@@ -24,7 +27,8 @@ import app.main  # noqa: E402,F401
 
 TABLES = [
     Client, Claim, Company, WaterMitigationJob,
-    SupplementRequest, BidItemEstimate, SupplementFollowUp,
+    SupplementRequest, BidItemEstimate, SupplementFollowUp, SupplementResult,
+    RebuildContractor, RebuildProject,
 ]
 
 

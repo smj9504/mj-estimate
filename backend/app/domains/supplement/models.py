@@ -7,6 +7,7 @@ from sqlalchemy import (
     DECIMAL,
     Boolean,
     Column,
+    Date,
     DateTime,
     ForeignKey,
     Index,
@@ -103,6 +104,11 @@ class SupplementRequest(Base, BaseModel):
     document_file_id = Column(String(255), comment="Supplement estimate PDF file ID")
     document_file_name = Column(String(500))
 
+    # What the claim settled on after the carrier's review (results.py). The
+    # rebuild and its paperwork go by this figure.
+    final_approved_amount = Column(DECIMAL(15, 2), nullable=True, comment="Final approved amount")
+    approved_finalized_at = Column(DateTime(timezone=True), nullable=True)
+
     # Audit
     created_by_id = Column(UUIDType(), ForeignKey("staff.id"))
 
@@ -120,6 +126,11 @@ class SupplementRequest(Base, BaseModel):
         back_populates="supplement",
         cascade="all, delete-orphan",
         order_by="SupplementFollowUp.created_at.desc()"
+    )
+    results = relationship(
+        "SupplementResult",
+        back_populates="supplement",
+        cascade="all, delete-orphan",
     )
 
 
@@ -276,3 +287,52 @@ class SupplementFollowUp(Base, BaseModel):
 
     # Relationships
     supplement = relationship("SupplementRequest", back_populates="followups")
+
+
+class SupplementResult(Base, BaseModel):
+    """
+    One answer from the carrier on a supplement (results.py).
+
+    A supplement goes out with several bid items at once, but the answers come
+    back one by one, a few together, or all in one figure, with or without a PDF.
+    Each answer is a row, and names the bid items it covers.
+    """
+    __tablename__ = "supplement_results"
+    __table_args__ = (
+        Index('ix_supplement_results_supplement', 'supplement_id'),
+        {'extend_existing': True}
+    )
+
+    supplement_id = Column(
+        UUIDType(),
+        ForeignKey("supplement_requests.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+
+    result_date = Column(Date, nullable=False)
+    received_from = Column(String(255), comment="Adjuster or PA the answer came from")
+    notes = Column(Text)
+
+    # Set when the items were answered in one figure; the lines then carry no
+    # amount of their own
+    bundled_amount = Column(DECIMAL(15, 2), nullable=True)
+    lines = Column(
+        JSONB,
+        default=list,
+        nullable=False,
+        comment="[{bid_item_id, estimate_type, title, requested_amount, outcome, approved_amount}]"
+    )
+
+    # The document, when there is one: a revision of the carrier's estimate
+    # already on the claim, a PDF of its own, or neither
+    negotiation_id = Column(
+        UUIDType(), ForeignKey("claim_negotiations.id", ondelete="SET NULL"), nullable=True,
+    )
+    document_file_id = Column(String(255))
+    document_file_name = Column(String(500))
+
+    # Audit
+    created_by_id = Column(UUIDType(), ForeignKey("staff.id"))
+
+    # Relationships
+    supplement = relationship("SupplementRequest", back_populates="results")

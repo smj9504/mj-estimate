@@ -16,6 +16,8 @@ completion paperwork (owner, 2026-11-25).
     deductible and the prior payments). They add up to the ACV, so the
     balance due is what the carrier still owes once the work is done.
   - The invoice is dated the day the work was completed, due two weeks later.
+  - A supplement's approval doesn't always come as an estimate PDF; the
+    invoice can also be made from its approved amounts (approved_plan).
 
 The invoice is a real one (Invoices), issued by the claim's reconstruction
 company; its PDF is kept as the project's Invoice completion document. That
@@ -46,6 +48,10 @@ DUE_DAYS = 14
 NEGATIVE_ADJUSTMENT_LINE = "Adjustment to the estimate's RCV"
 # invoice_items.name holds no more; the description, what prints, has it all
 ITEM_NAME_MAX = 255
+# Lines of an invoice made from a supplement's approved amounts
+APPROVED_ESTIMATE_LINE = "Reconstruction per approved estimate"
+OTHER_APPROVED_LINE = "Other approved work"
+NEGATIVE_APPROVED_LINE = "Adjustment to the approved amount"
 
 
 def _num(value: Any) -> Optional[float]:
@@ -243,6 +249,89 @@ def invoice_plan(parsed: Dict[str, Any], neg: Any = None) -> Dict[str, Any]:
     }
 
 
+def _approved_name(row: Dict[str, Any]) -> str:
+    """The bid items of a row of the supplement's comparison, as the insurer
+    reads them (Cabinet, Bathroom - Hall bath)"""
+    names = []
+    for bid in row["items"]:
+        kind, title = bid.get("estimate_type"), (bid.get("title") or "").strip()
+        if kind == "xactimate":
+            names.append(APPROVED_ESTIMATE_LINE)
+        elif not kind or kind == "other" or kind in title.lower():
+            names.append(title or "Approved work")
+        else:
+            label = kind.replace("_", " ").title()
+            names.append(f"{label} - {title}" if title else label)
+    return ", ".join(dict.fromkeys(names))
+
+
+def approved_plan(rows: List[Dict[str, Any]], final_amount: float, deductible: float) -> Dict[str, Any]:
+    """What the invoice says when it is made from the amounts a supplement was
+    approved at (supplement/results.py), as invoice_plan does from an
+    estimate's PDF: a line per approved bid item, or per figure several were
+    approved in, up to the final approved amount."""
+    lines = [
+        {"name": _approved_name(r), "description": "", "amount": round(r["approved_amount"], 2)}
+        for r in rows if r["approved_amount"]
+    ]
+    warnings = []
+    diff = round(final_amount - sum(line["amount"] for line in lines), 2)
+    if abs(diff) >= 0.005:
+        lines.append({
+            "name": OTHER_APPROVED_LINE if diff > 0 else NEGATIVE_APPROVED_LINE,
+            "description": "", "amount": diff,
+        })
+        if len(lines) > 1:
+            warnings.append(
+                f"The approved items come to ${final_amount - diff:,.2f} but the final approved amount "
+                f"is ${final_amount:,.2f}; the difference is a line of its own."
+            )
+    payments = [{"label": "Deductible", "amount": round(deductible, 2)}] if deductible >= 0.005 else []
+    warnings.append(
+        "Insurance payments already received aren't listed. Add them on the Invoices page after "
+        "making the invoice."
+    )
+    return {
+        "lines": lines, "total": round(final_amount, 2), "payments": payments,
+        "balance_due": round(final_amount - sum(p["amount"] for p in payments), 2),
+        "warnings": warnings,
+    }
+
+
+def invoice_source(db, service, project_id: str, negotiation_id: Optional[str],
+                   supplement_id: Optional[str] = None) -> Tuple[Any, Dict[str, Any], Dict[str, Any]]:
+    """(project, plan, source {label, ...}) for an invoice made from a revision
+    of the carrier's estimate, or from what a supplement was approved at.
+
+    Raises LookupError when it isn't on the project's claim."""
+    if not supplement_id:
+        project, neg, file_rec, parsed = service._read_estimate(db, project_id, negotiation_id)
+        return project, invoice_plan(parsed, neg), {
+            "negotiation_id": str(neg.id),
+            "label": service._estimate_label(neg),
+            "document_name": neg.document_name or file_rec.original_name,
+        }
+
+    from app.domains.client.models import Claim
+    from app.domains.rebuild.models import RebuildProject
+    from app.domains.supplement.results import load, review
+
+    project = db.query(RebuildProject).filter(RebuildProject.id == str(project_id)).first()
+    if not project:
+        raise LookupError("Project not found")
+    supplement, items, results = load(db, [str(supplement_id)]).get(str(supplement_id), (None, [], []))
+    if supplement is None or str(supplement.claim_id) != str(project.claim_id):
+        raise LookupError("That supplement is not on this project's claim")
+    if not supplement.final_approved_amount:
+        raise LookupError("This supplement has no final approved amount yet")
+    claim = db.query(Claim).filter(Claim.id == project.claim_id).first()
+    plan = approved_plan(
+        review(supplement, items, results)["rows"], float(supplement.final_approved_amount),
+        float(getattr(claim, "insurance_deductible", None) or 0),
+    )
+    return project, plan, {"supplement_id": str(supplement.id), "label": "the approved supplement"}
+
+
 def _completion_datetime(day: date) -> datetime:
     return datetime.combine(day, time(12, 0), tzinfo=timezone.utc)
 
@@ -331,8 +420,10 @@ def store_invoice_pdf(project_id: str, address: str, invoice_number: str, pdf: b
 
 
 def create_invoice_from_estimate(db, service, project_id: str, negotiation_id: Optional[str],
-                                 completion_date: date, staff: Any) -> Dict[str, Any]:
-    """Make the invoice, keep its PDF as the project's Invoice completion
+                                 completion_date: date, staff: Any,
+                                 supplement_id: Optional[str] = None) -> Dict[str, Any]:
+    """Make the invoice from the estimate, or from the amounts the supplement
+    was approved at, keep its PDF as the project's Invoice completion
     document and the completion date on the project. Returns the document.
 
     Raises LookupError (no estimate), ValueError (nothing to bill, no company
@@ -346,8 +437,7 @@ def create_invoice_from_estimate(db, service, project_id: str, negotiation_id: O
     from app.domains.invoice.service import InvoiceService
     from app.domains.rebuild.models import RebuildCompletionDoc
 
-    project, neg, _file_rec, parsed = service._read_estimate(db, project_id, negotiation_id)
-    plan = invoice_plan(parsed, neg)
+    project, plan, source = invoice_source(db, service, project_id, negotiation_id, supplement_id)
     if not plan["lines"] or plan["total"] <= 0:
         raise ValueError(
             "No amounts could be read from this estimate's PDF, so there is nothing to bill. "
@@ -361,7 +451,7 @@ def create_invoice_from_estimate(db, service, project_id: str, negotiation_id: O
         )
 
     claim = db.query(Claim).filter(Claim.id == project.claim_id).first()
-    label = service._estimate_label(neg)
+    label = source["label"]
     number = InvoiceService(service.database).generate_invoice_number(company_id).get("invoice_number")
     # The invoice says no more than its lines (owner, 2026-11-25): no note,
     # and a section the invoice prints without a heading ("Items")

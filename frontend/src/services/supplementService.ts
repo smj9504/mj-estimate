@@ -10,6 +10,7 @@ import type {
   BidItemEstimateCreate,
   SupplementFollowUp,
   SupplementDashboardStats,
+  SupplementResultInput,
 } from '../types/supplement';
 import type { ClaimNegotiation } from '../types/client';
 
@@ -83,6 +84,26 @@ export const supplementService = {
     await api.delete(`${BASE_URL}/${supplementId}/bid-items/${itemId}`);
   },
 
+  // Review results: each answers with the supplement as it is after the change
+  async saveResult(supplementId: string, payload: SupplementResultInput, resultId?: string): Promise<SupplementRequest> {
+    const url = `${BASE_URL}/${supplementId}/results`;
+    const { data } = resultId ? await api.put(`${url}/${resultId}`, payload) : await api.post(url, payload);
+    return data;
+  },
+
+  async deleteResult(supplementId: string, resultId: string): Promise<SupplementRequest> {
+    const { data } = await api.delete(`${BASE_URL}/${supplementId}/results/${resultId}`);
+    return data;
+  },
+
+  /** Settle the supplement at the final approved amount; it can go on the Rebuild project too */
+  async setFinalApproval(supplementId: string, amount: number, updateRebuild: boolean): Promise<SupplementRequest> {
+    const { data } = await api.put(`${BASE_URL}/${supplementId}/final-approval`, {
+      amount, update_rebuild: updateRebuild,
+    });
+    return data;
+  },
+
   // Insurance Estimate (latest negotiation for claim)
   async getInsuranceEstimate(claimId: string): Promise<ClaimNegotiation | null> {
     const { data } = await api.get(`${BASE_URL}/insurance-estimate/${claimId}`);
@@ -106,6 +127,7 @@ export const supplementService = {
     received_from?: string;
     notes?: string;
     file_id?: string;
+    sections_data?: any[];
   }): Promise<ClaimNegotiation> {
     const { data } = await api.post(`${BASE_URL}/insurance-estimates/${claimId}`, payload);
     return data;

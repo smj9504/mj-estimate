@@ -233,9 +233,10 @@ class RebuildScopeDraftResponse(BaseModel):
 
 class RebuildInvoiceRequest(BaseModel):
     """Which estimate revision to bill from (else the latest rebuild
-    estimate); completion_date is the invoice's date and the project's
-    actual completion"""
+    estimate), or the supplement whose approved amounts to bill;
+    completion_date is the invoice's date and the project's actual completion"""
     negotiation_id: Optional[UUID] = None
+    supplement_id: Optional[UUID] = None
     completion_date: Optional[date] = None
 
 

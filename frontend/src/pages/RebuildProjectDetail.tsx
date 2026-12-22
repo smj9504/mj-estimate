@@ -28,7 +28,7 @@ import api from '../services/api';
 import { rebuildService } from '../services/rebuildService';
 import { supplementService } from '../services/supplementService';
 import { fileService } from '../services/fileService';
-import { BID_TYPE_LABELS, SupplementStatusPill } from '../components/supplement/supplementUi';
+import { SupplementStatusPill, approvedAmount, bidItemName } from '../components/supplement/supplementUi';
 import RebuildDocGenerator from '../components/rebuild/RebuildDocGenerator';
 import RebuildPhotoToPdf from '../components/rebuild/RebuildPhotoToPdf';
 import RebuildProjectEditModal from '../components/rebuild/RebuildProjectEditModal';
@@ -69,13 +69,18 @@ const linkedEstimatePdfPath = (item: BidItemEstimate): string | null => {
   return null;
 };
 const bidHasPdf = (item: BidItemEstimate) => !!item.custom_document_file_id || !!linkedEstimatePdfPath(item);
-const bidTypeLabel = (item: BidItemEstimate) => BID_TYPE_LABELS[item.estimate_type] || humanize(item.estimate_type);
-/** "Bathroom · Hall bath", or just the type when the title only repeats it */
-const bidName = (item: BidItemEstimate) => {
-  const type = bidTypeLabel(item);
-  const title = (item.title || '').trim();
-  return title && title.toLowerCase() !== type.toLowerCase() ? `${type} · ${title}` : type;
+/** What the carrier answered on a bid item, for its line; null while nothing is recorded */
+const bidAnswer = (sup: SupplementRequest, item: BidItemEstimate) => {
+  const row = sup.review?.rows.find(r => r.items.some(i => i.bid_item_id === item.id));
+  if (!row || row.outcome === 'pending') return null;
+  if (row.outcome === 'revision_needed') return 'Revision needed';
+  if (row.outcome === 'denied') return 'Denied';
+  // Of what was sent for it: the Xactimate line's amount has the "In Xactimate" items in it, its answer doesn't
+  const amount = `Approved ${formatCurrency(row.approved_amount || 0)}${
+    row.outcome === 'partial' ? ` of ${formatCurrency(row.requested_amount)}` : ''}`;
+  return row.items.length > 1 ? `${amount} with ${row.items.length - 1} other${row.items.length > 2 ? 's' : ''}` : amount;
 };
+
 const supplementTotal = (s: SupplementRequest) =>
   (s.request_type === 'estimate_request' ? s.our_estimate_amount : s.supplement_amount) || 0;
 
@@ -146,6 +151,10 @@ const RebuildProjectDetail: React.FC = () => {
   useBreadcrumbTitle(project ? project.property_address || project.title : null);
 
   const latestEstimate = useMemo(() => pickLatestEstimate(versions), [versions]);
+  // What the claim settled on last, for the invoice
+  const approvedSupplement = useMemo(() => supplements
+    .filter(s => (s.final_approved_amount || 0) > 0)
+    .sort((a, b) => (b.approved_finalized_at || '').localeCompare(a.approved_finalized_at || ''))[0] || null, [supplements]);
 
   // Each project opens on its latest estimate
   useEffect(() => { setViewing(null); }, [projectId]);
@@ -420,9 +429,9 @@ const RebuildProjectDetail: React.FC = () => {
       return (
         <span className="rb-check-actions">
           <Button size={ctlSize} type={hasDocs ? 'text' : 'default'} className={hasDocs ? 'ui-icon-btn' : undefined}
-            icon={<FileTextOutlined />} onClick={() => setInvoiceOpen(true)} disabled={!latestEstimate}
-            title={latestEstimate ? undefined : 'No insurance estimate PDF on this claim yet'}>
-            {hasDocs ? 'Again from estimate' : 'From estimate'}
+            icon={<FileTextOutlined />} onClick={() => setInvoiceOpen(true)} disabled={!latestEstimate && !approvedSupplement}
+            title={latestEstimate || approvedSupplement ? undefined : 'No insurance estimate PDF or approved supplement on this claim yet'}>
+            {approvedSupplement ? (hasDocs ? 'Make again' : 'Make invoice') : hasDocs ? 'Again from estimate' : 'From estimate'}
           </Button>
           <Button size={ctlSize} type="text" className="ui-icon-btn" icon={<UploadOutlined />}
             onClick={() => openUpload(type)} aria-label="Upload an invoice">
@@ -549,12 +558,13 @@ const RebuildProjectDetail: React.FC = () => {
 
   const canOpenSupplements = canAccessPath('/supplements');
 
-  const renderBidLine = (item: BidItemEstimate) => {
-    const name = bidName(item);
+  const renderBidLine = (item: BidItemEstimate, answer: string | null) => {
+    const name = bidItemName(item);
     const hasPdf = bidHasPdf(item);
     const active = viewing?.kind === 'bid' && viewing.id === item.id;
     const meta = [
       item.custom_amount ? formatCurrency(item.custom_amount) : null,
+      answer,
       // Its amount is already inside the Xactimate total
       item.included_in_xactimate && item.estimate_type !== 'xactimate' ? 'In Xactimate' : null,
       hasPdf ? null : 'No PDF',
@@ -620,10 +630,16 @@ const RebuildProjectDetail: React.FC = () => {
                   <strong>{formatCurrency(supplementTotal(sup))}</strong>
                 </span>
               )}
+              {approvedAmount(sup) != null && (
+                <span className="rb-num">
+                  {sup.final_approved_amount != null ? 'Final approved' : 'Approved so far'}{' '}
+                  <strong>{formatCurrency(approvedAmount(sup)!)}</strong>
+                </span>
+              )}
               <span>{sent}</span>
             </div>
             {items.length > 0 ? (
-              <div className="rb-sup-items">{items.map(renderBidLine)}</div>
+              <div className="rb-sup-items">{items.map(item => renderBidLine(item, bidAnswer(sup, item)))}</div>
             ) : (
               <p className="sup-empty">No bid items.</p>
             )}
@@ -666,7 +682,7 @@ const RebuildProjectDetail: React.FC = () => {
       ? completionDocPdfUrl(viewedDoc)
       : viewedBid ? bidPdfUrl(viewedBid)
       : viewedEstimate?.file_download_id ? fileInlineUrl(viewedEstimate.file_download_id) : null;
-    const title = viewedDoc ? viewedDoc.title : viewedBid ? bidName(viewedBid) : 'Insurance estimate';
+    const title = viewedDoc ? viewedDoc.title : viewedBid ? bidItemName(viewedBid) : 'Insurance estimate';
     const meta = viewedDoc
       ? [DOC_TYPE_LABELS[viewedDoc.doc_type] || humanize(viewedDoc.doc_type), fmtDate(viewedDoc.created_at)].filter(Boolean).join(' · ')
       : viewedBid ? [
@@ -907,6 +923,7 @@ const RebuildProjectDetail: React.FC = () => {
         project={project}
         versions={versions}
         latestEstimate={latestEstimate}
+        approvedSupplement={approvedSupplement}
         onClose={() => setInvoiceOpen(false)}
         onSuccess={onDocCreated}
       />

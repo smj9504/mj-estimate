@@ -143,7 +143,14 @@ class SQLAlchemySession(DatabaseSession):
         """Flush pending changes to database"""
         if not self._closed:
             self._session.flush()
-    
+
+    def begin_nested(self):
+        """A savepoint, as a context manager: a failure inside undoes only
+        what was done inside"""
+        if self._closed:
+            raise DatabaseException("Session is closed")
+        return self._session.begin_nested()
+
     def add(self, instance):
         """Add instance to session"""
         if not self._closed:

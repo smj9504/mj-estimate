@@ -23,12 +23,14 @@ from app.domains.supplement.schemas import (
     BidItemEstimateResponse,
     BidItemEstimateUpdate,
     SupplementDashboardStats,
+    SupplementFinalApproval,
     SupplementFollowUpCreate,
     SupplementFollowUpResponse,
     SupplementFollowUpUpdate,
     SupplementRequestCreate,
     SupplementRequestResponse,
     SupplementRequestUpdate,
+    SupplementResultInput,
 )
 from app.core.database_factory import get_database
 from app.core.database_factory import get_db_session as get_db
@@ -837,9 +839,78 @@ def delete_bid_item(
     _require_on_supplement(db, current_staff, BidItemEstimate, item_id, "Bid item")
     require_may_change_bid_item(db, current_staff, item_id)
     service = _get_service()
-    if not service.delete_bid_item(item_id):
+    try:
+        deleted = service.delete_bid_item(item_id)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not deleted:
         raise HTTPException(status_code=404, detail="Bid item not found")
     return {"success": True}
+
+
+# ============================================================
+# Review results (results.py)
+# ============================================================
+# Each answers with the supplement as it is after the change: an answer moves
+# the comparison, the bid items' statuses and the supplement's own.
+
+def _change_results(db, staff, supplement_id: str, change):
+    """change(service) -> False when there is no such record"""
+    _require_supplement(db, staff, supplement_id)
+    refuse_public_adjuster(staff, "record supplement results")
+    service = _get_service()
+    try:
+        found = change(service)
+    except ValueError as e:
+        raise HTTPException(status_code=400, detail=str(e))
+    if not found:
+        raise HTTPException(status_code=404, detail="Not found")
+    return service.get_request(supplement_id)
+
+
+@router.post("/supplements/{supplement_id}/results", response_model=SupplementRequestResponse)
+def create_result(
+    supplement_id: str,
+    data: SupplementResultInput,
+    db=Depends(get_db),
+    current_staff=Depends(get_current_staff),
+):
+    return _change_results(db, current_staff, supplement_id, lambda service: service.save_result(
+        supplement_id, data.model_dump(), staff_id=str(current_staff.id)))
+
+
+@router.put("/supplements/{supplement_id}/results/{result_id}", response_model=SupplementRequestResponse)
+def update_result(
+    supplement_id: str,
+    result_id: str,
+    data: SupplementResultInput,
+    db=Depends(get_db),
+    current_staff=Depends(get_current_staff),
+):
+    return _change_results(db, current_staff, supplement_id, lambda service: service.save_result(
+        supplement_id, data.model_dump(), result_id=result_id, staff_id=str(current_staff.id)))
+
+
+@router.delete("/supplements/{supplement_id}/results/{result_id}", response_model=SupplementRequestResponse)
+def delete_result(
+    supplement_id: str,
+    result_id: str,
+    db=Depends(get_db),
+    current_staff=Depends(get_current_staff),
+):
+    return _change_results(db, current_staff, supplement_id, lambda service: service.delete_result(
+        supplement_id, result_id))
+
+
+@router.put("/supplements/{supplement_id}/final-approval", response_model=SupplementRequestResponse)
+def set_final_approval(
+    supplement_id: str,
+    data: SupplementFinalApproval,
+    db=Depends(get_db),
+    current_staff=Depends(get_current_staff),
+):
+    return _change_results(db, current_staff, supplement_id, lambda service: service.finalize_approval(
+        supplement_id, data.amount, data.update_rebuild, staff_id=str(current_staff.id)))
 
 
 # ============================================================

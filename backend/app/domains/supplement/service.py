@@ -7,6 +7,8 @@ from typing import Any, Dict, List, Optional, Tuple
 
 from sqlalchemy.sql import func
 
+from app.domains.supplement.results import SETTLED
+
 logger = logging.getLogger(__name__)
 
 NO_ACCOUNT_ON_INFO_REQUEST = (
@@ -153,6 +155,11 @@ class SupplementService:
                     from datetime import datetime, timezone
                     data['submitted_date'] = datetime.now(timezone.utc)
 
+            # Reopened: it is no longer settled at the amount it was
+            if data.get('status') and data['status'] not in SETTLED:
+                data['final_approved_amount'] = None
+                data['approved_finalized_at'] = None
+
             # Deductible lives on the claim — payment and income math read it from there
             deductible = data.pop('deductible', None)
             deductible_discount = data.pop('deductible_discount', None)
@@ -202,6 +209,14 @@ class SupplementService:
                 # Enrich with claim info
                 self._enrich_with_claim_info(session, result)
                 result['wm_jobs'] = self._wm_jobs_for_claim(session, result.get('claim_id'))
+
+                from app.domains.supplement import results
+                results.attach(session, [result])
+                project = results.rebuild_project(session, result.get('claim_id'))
+                result['rebuild_project'] = project and {
+                    'id': str(project.id),
+                    'insurance_estimate_amount': float(project.insurance_estimate_amount or 0),
+                }
             return result
         finally:
             session.close()
@@ -242,6 +257,8 @@ class SupplementService:
                 bid_repo = get_bid_item_estimate_repository(session)
                 item['bid_item_count'] = len(bid_repo.get_by_supplement(str(item['id'])))
 
+            from app.domains.supplement import results
+            results.attach(session, items)
             return items, total
         finally:
             session.close()
@@ -261,6 +278,9 @@ class SupplementService:
             for item in items:
                 item['bid_items'] = bid_repo.get_by_supplement(str(item['id']))
                 item['bid_item_count'] = len(item['bid_items'])
+
+            from app.domains.supplement import results
+            results.attach(session, items)
             return items
         finally:
             session.close()
@@ -376,6 +396,13 @@ class SupplementService:
             from app.domains.supplement.repository import get_bid_item_estimate_repository
             repo = get_bid_item_estimate_repository(session)
             existing = repo.get_by_id(item_id)
+            if existing:
+                from app.domains.supplement import results
+                _, _, answers = results.load(session, [str(existing['supplement_id'])])[str(existing['supplement_id'])]
+                if any(ln.get('bid_item_id') == str(item_id) for r in answers for ln in r.lines or []):
+                    raise ValueError(
+                        "This bid item has a review result. Take it off the result before deleting it."
+                    )
             result = repo.delete(item_id)
             if result and existing:
                 self._recalculate_supplement_amount(session, str(existing['supplement_id']))
@@ -395,6 +422,39 @@ class SupplementService:
             return repo.get_by_supplement(supplement_id)
         finally:
             session.close()
+
+    # ============================================================
+    # Review results
+    # ============================================================
+
+    def _write(self, change):
+        """Run change(session) and commit it, or leave nothing behind"""
+        session = self._get_session()
+        try:
+            done = change(session)
+            session.commit()
+            return done
+        except Exception:
+            session.rollback()
+            raise
+        finally:
+            session.close()
+
+    def save_result(self, supplement_id: str, data: Dict[str, Any],
+                    result_id: Optional[str] = None, staff_id: Any = None) -> bool:
+        from app.domains.supplement import results
+        return self._write(lambda session: results.save(
+            session, supplement_id, data, result_id=result_id, staff_id=staff_id) is not None)
+
+    def delete_result(self, supplement_id: str, result_id: str) -> bool:
+        from app.domains.supplement import results
+        return self._write(lambda session: results.remove(session, supplement_id, result_id))
+
+    def finalize_approval(self, supplement_id: str, amount: float,
+                          update_rebuild: bool = True, staff_id: Any = None) -> bool:
+        from app.domains.supplement import results
+        return self._write(lambda session: results.finalize(
+            session, supplement_id, amount, update_rebuild=update_rebuild, staff_id=staff_id) is not None)
 
     # ============================================================
     # Follow-ups
@@ -540,34 +600,17 @@ class SupplementService:
         - Separate items (not in xact): add their amounts directly
         - "In Xact" items: excluded (already counted inside Xactimate)
         """
-        from sqlalchemy import or_
         from app.domains.supplement.models import BidItemEstimate, SupplementRequest
+        from app.domains.supplement.results import requested_amounts
 
         items = (
             session.query(BidItemEstimate)
             .filter(BidItemEstimate.supplement_id == supplement_id)
+            .order_by(BidItemEstimate.created_at)
             .all()
         )
 
-        xact_amount = 0.0
-        in_xact_total = 0.0
-        separate_total = 0.0
-
-        for item in items:
-            amt = float(item.custom_amount or 0)
-            if item.estimate_type == 'xactimate':
-                xact_amount = amt
-            elif item.included_in_xactimate:
-                in_xact_total += amt
-            else:
-                separate_total += amt
-
-        # Xactimate net = original xact minus items already inside it
-        xact_net = max(xact_amount - in_xact_total, 0)
-
-        # Total = Xactimate net + separate items + in-xact items (counted once)
-        # in-xact items are included as standalone since they were subtracted from xact
-        total = xact_net + in_xact_total + separate_total
+        total = sum(requested_amounts(items).values())
 
         supplement = session.query(SupplementRequest).filter(
             SupplementRequest.id == supplement_id

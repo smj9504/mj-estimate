@@ -49,7 +49,7 @@ from app.domains.roofing_estimate.models import RoofingEstimate
 from app.domains.siding_estimate.models import SidingEstimate
 from app.domains.sketch.models import Sketch
 from app.domains.storage.factory import StorageFactory
-from app.domains.supplement.models import BidItemEstimate, SupplementFollowUp, SupplementRequest
+from app.domains.supplement.models import BidItemEstimate, SupplementFollowUp, SupplementRequest, SupplementResult
 from app.domains.water_mitigation.models import WaterMitigationJob, WMDocument, WMDocumentSlotOverride, WMPhoto
 from app.domains.water_mitigation.sketch_models import WMFloorSketch
 from app.domains.work_order.models import WorkOrder, WorkOrderStaffAssignment
@@ -187,6 +187,7 @@ def _file_row_condition(db: Any, client_id: str, linked: _Linked) -> Any:
         (ClaimPayment.check_photo_file_id, ClaimPayment.claim_id.in_(linked.claims)),
         (SupplementRequest.document_file_id, SupplementRequest.id.in_(linked.supplements)),
         (BidItemEstimate.custom_document_file_id, BidItemEstimate.id.in_(linked.bid_items)),
+        (SupplementResult.document_file_id, SupplementResult.supplement_id.in_(linked.supplements)),
         (PackingPhoto.photo_id, PackingPhoto.claim_id.in_(linked.claims)),
         (EmailIngestionLog.file_id, _email_log_condition(client_id, linked)),
     ):

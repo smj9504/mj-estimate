@@ -271,7 +271,7 @@ from app.domains.claim_followup.lifecycle_api import router as lifecycle_router
 
 # Supplement system models
 from app.domains.supplement.models import (
-    SupplementRequest, BidItemEstimate, SupplementFollowUp
+    SupplementRequest, BidItemEstimate, SupplementFollowUp, SupplementResult
 )
 from app.domains.supplement.api import router as supplement_router
 from app.domains.contractor_portal.models import ContractorPortalToken  # noqa: F401
@@ -417,6 +417,9 @@ _NEEDED_COLUMNS = [
     ("supplement_followups", "sent_email_id", "UUID"),
     ("supplement_followups", "reply_body_html", "TEXT"),
     ("supplement_followups", "reply_attachment_ids", "JSONB"),
+    # What a supplement settled on after the carrier's review
+    ("supplement_requests", "final_approved_amount", "DECIMAL(15,2)"),
+    ("supplement_requests", "approved_finalized_at", "TIMESTAMPTZ"),
     # Bathroom estimate insulation fields
     ("bathroom_estimates", "demo_insulation_walls", "BOOLEAN DEFAULT FALSE"),
     ("bathroom_estimates", "demo_insulation_walls_sf", "DOUBLE PRECISION"),

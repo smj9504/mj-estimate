@@ -132,8 +132,15 @@ export interface RebuildCompletionDoc {
 }
 
 /** What an invoice made from the insurance estimate will say (nothing saved) */
+/** What an invoice is made from: one of the two */
+export interface RebuildInvoiceSource {
+  negotiation_id?: string;
+  supplement_id?: string;
+}
+
 export interface RebuildInvoicePreview {
-  source: { negotiation_id: string; label: string; document_name?: string | null };
+  /** A revision of the carrier's estimate, or what a supplement was approved at */
+  source: { negotiation_id?: string; supplement_id?: string; label: string; document_name?: string | null };
   /** One per room (its scope in one line), then the estimate's other areas */
   lines: { name: string; description: string; amount: number }[];
   total: number;

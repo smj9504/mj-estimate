@@ -18,7 +18,7 @@ import { PageHeader, Pill, useSheetModal } from '../components/common/ui';
 import { tagTones } from '../styles/tokens';
 import {
   SupplementStatusPill, SUPPLEMENT_STATUS_TONES, REQUIRED_ESTIMATE_OPTIONS,
-  requiredEstimateLabels, formatCurrency, formatSignedCurrency, supplementStatusLabel,
+  approvedAmount, requiredEstimateLabels, formatCurrency, formatSignedCurrency, supplementStatusLabel,
 } from '../components/supplement/supplementUi';
 import type {
   SupplementRequest, SupplementRequestCreate,
@@ -212,16 +212,25 @@ const SupplementManagement: React.FC = () => {
     },
     ...(!isEstimateRequest ? [
       {
-        title: 'Original', dataIndex: 'original_amount', key: 'original', width: 120,
+        title: 'Original', dataIndex: 'original_amount', key: 'original', width: 104,
         align: 'right' as const,
         render: (v: number) => <span className="sup-money-muted">{formatCurrency(v)}</span>,
       },
       {
-        title: 'Supplement', dataIndex: 'supplement_amount', key: 'supplement', width: 120,
-        align: 'right' as const, render: (v: number) => <span className="sup-money">{formatCurrency(v)}</span>,
+        title: 'Supplement', dataIndex: 'supplement_amount', key: 'supplement', width: 168,
+        align: 'right' as const,
+        // What came back goes under what was sent; a column of its own leaves the address no room
+        render: (v: number, r: SupplementRequest) => (
+          <>
+            <span className="sup-money">{formatCurrency(v)}</span>
+            {approvedAmount(r) != null && (
+              <span className="sup-cell-meta sup-money">Approved {formatCurrency(approvedAmount(r)!)}</span>
+            )}
+          </>
+        ),
       },
       {
-        title: 'Diff', dataIndex: 'difference', key: 'diff', width: 120, align: 'right' as const,
+        title: 'Diff', dataIndex: 'difference', key: 'diff', width: 104, align: 'right' as const,
         render: (v: number) => (
           <span className={v > 0 ? 'sup-diff-up' : v < 0 ? 'sup-diff-down' : 'sup-money-muted'}>
             {formatSignedCurrency(v)}
@@ -286,6 +295,9 @@ const SupplementManagement: React.FC = () => {
                 <span className={r.difference > 0 ? 'sup-diff-up' : r.difference < 0 ? 'sup-diff-down' : undefined}>
                   {formatSignedCurrency(r.difference)}
                 </span>
+                {approvedAmount(r) != null && (
+                  <span>Approved <span className="sup-money">{formatCurrency(approvedAmount(r)!)}</span></span>
+                )}
               </>
             )}
           </div>
