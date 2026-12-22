@@ -101,6 +101,7 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - A doorway "passage" about 2' deep is the depth of the cabinets/fridge on either side of it.
   - **Bay windows:** check in the photos whether the angled walls start at the room's corners. If they do, the bay spans the full width of that wall.
     - Its floor is a trapezoid: (wall length + front width) / 2 × depth, usually 2'. It's easy to leave it out of the room measurement.
+- **If it's unclear whether an area is in the measurement, assume it isn't and add it as a separate item** (label it "not in measurement (added)"). This follows the user's preference that overestimating is fine. It also applies to bay windows, closets, doorway passages and similar areas.
     - If the demo wall that meets the bay is about 2' longer than the room side, the bay's angled wall was likely included.
   - Draw inferred items in a light color, and note under the drawing that they're inferred, not shown in the photos.
   - On this job the 2F hallway was the same depth as the passage (top wall to bottom door line). Drawing it deeper was wrong.
