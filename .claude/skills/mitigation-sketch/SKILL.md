@@ -96,6 +96,10 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
 - **Scale:** draw only the demo room/area to scale (about 22 px/ft). Everything else is schematic.
 - **Don't extend a space past what the photos show.** Where a boundary is visible, close it with a solid line.
   - Only a direction you can't see (e.g. the hallway may continue left) gets a fading edge plus "unknown".
+- **Don't leave empty gaps between rooms; fill them with what you can reasonably infer.** Even when the photos don't show it directly, use common house layouts:
+  - If poly hangs between kitchen tall cabinets and the fridge, that cabinet line backs onto the wall shared with the next room. The rest of that wall is usually the same cabinet run (counter cabinets → tall pantry → passage/doorway → fridge).
+  - A doorway "passage" about 2' deep is the depth of the cabinets/fridge on either side of it.
+  - Draw inferred items in a light color, and note under the drawing that they're inferred, not shown in the photos.
   - On this job the 2F hallway was the same depth as the passage (top wall to bottom door line). Drawing it deeper was wrong.
 - **Colors and symbols:**
   - Carpet: `#f3d9a4`. Hardwood: `#a0522d`. Wall demo: thick red line `#e11d48`. Ceiling: purple hatch.
