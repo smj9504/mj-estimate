@@ -1,6 +1,6 @@
 # mitigation-sketch: correction log
 
-A record of what the user corrected on each job. Read this before starting a new job.
+A record of what the user corrected on each job, and what a comparison with their own sketch showed. Read this before starting a new job.
 Each entry: what was wrong → the rule now in SKILL.md (section).
 When an entry repeats on another job, strengthen the rule or add it to the pre-send checklist.
 
@@ -21,3 +21,22 @@ When an entry repeats on another job, strengthen the rule or add it to the pre-s
 14. Protection runs were in the table but showed on the sketch only as faint blue bands → draw them as paper strips with tape borders and numbered markers (§2).
 15. 2F protection was one rough strip → split it into the stair-top landing, the hall strip and the second strip under the equipment, also using drying photos (§2).
 16. Drawing into SimpleWorks: the 2F drawing sat in the 1st Floor record, and its negative coordinates showed an empty canvas; to scale, run ② came out 19.7' (59 SF), not 18' → check records first, keep coordinates positive, lay out in feet and sync the PNG to the drawn lengths (§5).
+
+## 2026-12-22 · 42538 Lewiston Dr, Chantilly VA (basement / 1F / 2F)
+The user asked for a sketch made only from photos and the note, then for a comparison with their saved SimpleWorks sketch. 2F layout, kitchen equipment and 2F containment matched.
+
+What worked:
+1. Adding wall cuts and door openings along each side of the floor cut matched every 2F measurement and fixed the layout without a plan → do this first (§2).
+2. Dates checked in the photo data showed 7 photos from 11 months earlier and day 1/2/3 readings all taken on one day → now automatic in `checks.txt` (§1, §2).
+
+What my sketch got wrong:
+3. 2F air mover left as "?" and out of the total, though its corner was visible in photo 42 → draw it and count it as partly visible (§2).
+4. 2F hall rail side drawn straight; the plan has angled walls → check both sides of halls and stairs (§2).
+5. The large living room beside the kitchen was missing → show what each open side leads to (§2).
+6. Kitchen poly height assumed 9' without evidence; the user's sketch has 8' → use 8' unless a photo shows more, and state it (§2).
+7. Plastic over the island and cabinets was only a note; the user's sketch lists it with SF → list plastic covers as their own item (§2).
+8. First render had clipped labels and closed walls around rooms of unknown size → `sketch_svg.py` checks labels; unmeasured rooms fade out (§4).
+
+What the saved sketch had different from the note (so a saved sketch is not the source for sizes, §6):
+9. 2' flood cuts entered 8' high, a ceiling 20 SF short, overlapping carpet pieces, tile left out → common errors to look for (§6).
+10. Basement equipment matched the photos with the old date; which setup is right was not confirmed.
