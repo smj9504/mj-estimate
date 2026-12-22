@@ -70,6 +70,8 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
          - Joists run along the long side of a cut opening, so the side parallel to the joists is the long one.
          - The things under the opening (doorway, duct) show where along the wall it is.
          - On this job, the 4×9 ceiling was 4' along the wall and 9' across the room.
+         - If the photo shows intact ceiling past the end of the opening, the room is longer than that side of the cut. Use this to check which measured room side is which: here it showed that the demo wall is the 8'6" side and the distance from poly A to the demo wall is 12'5".
+         - Don't assume a measured wall length equals the room side it sits on: the 10'6" demo wall here was on an 8'6" side, the extra likely being returns.
        - Label demo areas with full words such as "Ceiling demo", not abbreviations like CLG.
     4. Draw only the measured room to scale; other rooms are positions only, labeled "size unknown".
     5. Under the drawing, list which photos placed each item, so the user can check and correct it.
