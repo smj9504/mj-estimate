@@ -99,6 +99,9 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
 - **Don't leave empty gaps between rooms; fill them with what you can reasonably infer.** Even when the photos don't show it directly, use common house layouts:
   - If poly hangs between kitchen tall cabinets and the fridge, that cabinet line backs onto the wall shared with the next room. The rest of that wall is usually the same cabinet run (counter cabinets → tall pantry → passage/doorway → fridge).
   - A doorway "passage" about 2' deep is the depth of the cabinets/fridge on either side of it.
+  - **Bay windows:** check in the photos whether the angled walls start at the room's corners. If they do, the bay spans the full width of that wall.
+    - Its floor is a trapezoid: (wall length + front width) / 2 × depth, usually 2'. It's easy to leave it out of the room measurement.
+    - If the demo wall that meets the bay is about 2' longer than the room side, the bay's angled wall was likely included.
   - Draw inferred items in a light color, and note under the drawing that they're inferred, not shown in the photos.
   - On this job the 2F hallway was the same depth as the passage (top wall to bottom door line). Drawing it deeper was wrong.
 - **Colors and symbols:**
