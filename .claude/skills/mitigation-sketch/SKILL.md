@@ -51,6 +51,10 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - On this job, 2F [40,41] (17:30) and [46–48] (17:33) differed; 1F and the basement were consistent.
 - **Containment:** clear poly + a red zipper door + blue tape. Look from both sides. On this job the dining room was closed off from the living room side with a large poly wall, and from the kitchen side with a poly panel between the cabinet and the fridge.
 - **Protection:** floor protection paper (brown paper printed with the Lowe's logo) + blue tape. It is **not ram board**, so call it "paper + tape" in the sketch, labels and table. Follow the path: front door → foyer → each containment zipper. Also check the stair treads and the upper-floor hallway.
+  - **Measure protection run by run, not as one path.** Number each run (①②…) on the sketch and in the table: entry, each route to a zipper, stairs, upper hall.
+  - Roll width ≈ 3' (35" paper). Count strips laid side by side (an entry often has 2 = 6' wide). Estimate length from doors (3'), stair treads (~10"–11") and furniture.
+  - Stairs: count treads × width × ~1' per tread (risers usually not covered). Include the landing and the top-of-stairs piece.
+  - List the photo numbers for each run.
 - **Placing moisture-reading photos:** use what's behind the meter (wall paint color, furniture, floor material, window). Readings on the same day showing the same °F/RH were taken in the same space.
 - **Layout pitfall** (this job's 2F mistake): before you draw, read each photo for the direction the camera faces, the rail, and each door opening.
   - On this job, from the top of the stairs, the rail was on the left, the bedroom entrance straight ahead, and the bathroom entrance on the right wall by the corner.

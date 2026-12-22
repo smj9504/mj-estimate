@@ -17,3 +17,4 @@ When an entry repeats on another job, strengthen the rule or add it to the pre-s
 10. Bay window drawn narrower than the wall; its angled walls start at both room corners (§4).
 11. Unclear whether the bay carpet was in the measurement → assume it isn't and add it separately (§3).
 12. The dining room was drawn as the measured size; poly A actually splits a bigger room (bagged chandelier on the poly line, carpet still down outside) → the measurement may be the containment side only (§3).
+13. Floor protection was one rough path per level → measure it run by run with numbered runs, roll width ≈ 3', strips side by side and stairs per tread (§2).
