@@ -1,0 +1,85 @@
+---
+name: mitigation-sketch
+description: Use when the user asks for a water mitigation sketch built from a job's mitigation photos and demo measurements ("/mitigation-sketch 5859 Linden Creek", "mitigation 사진이랑 demo measurement로 sketch 그려줘", "containment, protection, equipment 위치랑 갯수 파악해줘"). Pulls the job's photos from SimpleWorks, works out containment and protection locations and SF, equipment counts and positions, and the type, location and area of each demo, then draws a schematic sketch per level and a quantity table. Can also tag the photos with level/room in SimpleWorks and add the job's sketch floors.
+---
+
+# Water mitigation sketch (photos + demo measurement → sketch)
+
+Arguments: address or customer name. The user usually sends the demo measurement as a screenshot (e.g. `(carpet) floor: 12'5" x 8'6"`, `wall: 10'6" x 9 MINUS DOORWAY (3x8)`).
+
+## What the user wants (fixed requirements)
+- **Not a full floor plan.** Draw only enough to see containment and protection locations and SF, equipment counts and positions, and the type, location and area of each demo.
+- **Accuracy is not required.** Overestimating areas is fine. Round estimates up.
+- **Don't draw room walls or sizes you can't read from the photos.** For a room whose size isn't known (e.g. the 2F bedroom), just mark its entrance and write "size unknown". Only draw the demo area and its immediate surroundings to scale.
+- Show every level that had mitigation. A level with no demo (e.g. the basement) still gets its equipment shown.
+
+## 1. Get the photos (SimpleWorks API)
+SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on the backend, **`mjestimate-backend.onrender.com`**.
+
+- **Auth:** the user's login token (`auth_token` in Local Storage) must be saved as a network secret for `mjestimate-backend.onrender.com`.
+  - If none is saved, or requests return 401/403, call `request_credential(host="mjestimate-backend.onrender.com", suggested_type="bearer", prefix="Bearer")`.
+  - **Pitfall:** a secret saved for `simple-works.vercel.app` is never sent to the API, because Vercel doesn't proxy `/api`. Save it on the backend host only.
+  - **Pitfall:** the response `{"detail":"Invalid authentication credentials"}` means the header arrived without the Bearer prefix, i.e. the secret is in the wrong format.
+  - **How the user gets the token:** in Chrome on SimpleWorks, open F12 → Console and run `copy(localStorage.getItem('auth_token'))`. Paste it only into the form. It is valid for 90 days.
+- **Script:** `python3 .claude/skills/mitigation-sketch/scripts/fetch_job_photos.py "<address>" <scratchpad>/<job>`
+  - Searches the job, downloads every photo at full size, and builds 6-up contact sheets in `sheets/`.
+  - **Pitfall:** the photo list is paginated (default 50). The script handles this; if you call the API yourself, use `page_size=200` and follow `total_pages`.
+- **API reference** (the proxy injects auth; send no token yourself):
+  - `GET /api/water-mitigation/jobs?search=<addr>`
+  - `GET /api/water-mitigation/jobs/{job_id}/photos?page=&page_size=`
+  - `GET /api/water-mitigation/photos/{photo_id}/download` for the full-size image.
+  - `POST /api/water-mitigation/photos/bulk-set-locations` with `{"updates":[{"photo_id","location_level","location_room"}]}`
+  - `GET/POST /api/water-mitigation/sketch/jobs/{job_id}/floors` and `PUT /api/water-mitigation/sketch/floors/{id}`
+- **Work files:** put them in the scratchpad. They are job documents, so don't commit them to the repo.
+
+## 2. Read the photos
+- **Pass 1:** skim the contact sheets in order. Then open the photos that decide layout and equipment counts at full size, 2 side by side.
+- **Photo categories** (from CompanyCam): `containment`, `protection`, `demolition`, `drying-process`, `day-1/2/3` (moisture readings), `wet-area`, `property-overview`. Categories are often missing or mixed, so judge from the content.
+- **Telling equipment apart:**
+  - Air mover (AM): blue low-profile Mounto-type units, lying flat or standing.
+  - Axial AM: a larger square body with a round fan.
+  - Dehumidifier (DH, LGR): teal, with the power cord coiled on top and a small display.
+  - Air scrubber (AS): teal round body labeled "Clean Shield HEPA 550".
+- **Avoid double counting:** use `captured_date` to group photos from the same time. One level's equipment should be counted from a set of photos taken a few minutes apart. On this job 2F, 1F and the basement were 17:30, 17:41 and 17:46. Photos of different levels taken minutes apart are separate units, so count them separately.
+- **Containment:** clear poly + a red zipper door + blue tape. Look from both sides. On this job the dining room was closed off from the living room side with a large poly wall, and from the kitchen side with a poly panel between the cabinet and the fridge.
+- **Protection:** brown ram board (Lowe's) + blue tape. Follow the path: front door → foyer → each containment zipper. Also check the stair treads and the upper-floor hallway.
+- **Placing moisture-reading photos:** use what's behind the meter (wall paint color, furniture, floor material, window). Readings on the same day showing the same °F/RH were taken in the same space.
+- **Layout pitfall** (this job's 2F mistake): before you draw, read each photo for the direction the camera faces, the rail, and each door opening.
+  - On this job, from the top of the stairs, the rail was on the left, the bedroom entrance straight ahead, and the bathroom entrance on the right wall by the corner.
+  - Don't guess two doors are side by side on the same wall. Check whether they're perpendicular, around a corner.
+  - If something is ambiguous, say so in the report and ask the user to confirm.
+- **Tracing the water:** find the source first (wet-area, e.g. a tub valve opening). Then follow it down: ceiling and wall directly below → the basement joists/subfloor under them.
+
+## 3. Interpreting the demo measurement
+- `floor: A x B` → carpet + pad (or hardwood) SF.
+- `wall: L x H MINUS DOORWAY (3x8)` → L×H − 24 SF. If H is the full wall height (8–9'), it's a full-height removal. Otherwise it's a flood cut.
+- `ceiling: A x B` → ceiling drywall SF. Place it along the wall that was demoed.
+- `wall: 1' x 2' / 2' x 5'` → several small cuts. Total the SF, and use the photos for location.
+- The note may not name the room (as with this job's 2F). Find the location in the photos.
+- **Also list items not in the measurement** so the user can confirm them on site, rather than adding them yourself: baseboard LF, carpet tack strip LF, detach & reset of a chandelier or similar, and any extra openings seen in the photos.
+
+## 4. Drawing the sketch (HTML + SVG → PNG)
+- **One card per level**, plus a legend and a quantity table at the bottom. Write the HTML in the scratchpad, take a full-page screenshot with Playwright, and send it with `SendUserFile` (display: render).
+- **Scale:** draw only the demo room/area to scale (about 22 px/ft). Everything else is schematic.
+- **Colors and symbols:**
+  - Carpet: `#f3d9a4`. Hardwood: `#a0522d`. Wall demo: thick red line `#e11d48`. Ceiling: purple hatch.
+  - Containment: red dashed line, with a Z for each zipper door. Protection: semi-transparent blue band.
+  - AM ▲, axial AM ◆, DH ■, AS ●, source ★.
+- **Labels:** each label gives its SF and the photo numbers it came from, e.g. `[02,09,26]`, so the user can check against the original photo.
+- **Review the render before sending.** Look at the PNG and fix overlapping labels or text running off the edge.
+- **Quantity table:** demo (from measurements) / containment (estimated SF + zipper count) / protection (estimated SF) / equipment per level and total / monitoring days.
+
+## 5. SimpleWorks follow-ups (when asked)
+- **Photo labels:** `bulk-set-locations` with level `Basement` / `1st Floor` / `2nd Floor` (the same names as the sketch floor labels).
+  - Example room names: `Dining`, `Living`, `Kitchen`, `Foyer`, `Stairs`, `Hall`, `Hall Bath`, `Unfinished Area`.
+  - Read the list back afterwards and compare the counts.
+- **Sketch floors:** the sketch screen's reference photo filter only lists floors that exist in the job's sketch (fixed in [smj9504/mj-estimate#11](https://github.com/smj9504/mj-estimate/pull/11); before that merges it's needed for every job).
+  - So create a sketch floor for each level that has labeled photos.
+  - `floor_order: 0` means auto (max+1). Set an explicit order with PUT: Basement 1, 1st 2, 2nd 3.
+
+## 6. Report (in Korean)
+- Water path.
+- Containment, protection and equipment per level.
+- Demo quantities.
+- Assumptions and things to check on site.
+- File paths. Note that the scratchpad can be cleared.

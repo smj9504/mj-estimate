@@ -22,6 +22,8 @@ claude-*
 !.claude/skills/supplement/**
 !.claude/skills/merge-branches/
 !.claude/skills/merge-branches/**
+!.claude/skills/mitigation-sketch/
+!.claude/skills/mitigation-sketch/**
 
 # Dependencies
 node_modules/
