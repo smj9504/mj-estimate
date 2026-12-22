@@ -65,6 +65,9 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
 ## 4. Drawing the sketch (HTML + SVG → PNG)
 - **One card per level**, plus a legend and a quantity table at the bottom. Write the HTML in the scratchpad, take a full-page screenshot with Playwright, and send it with `SendUserFile` (display: render).
 - **Scale:** draw only the demo room/area to scale (about 22 px/ft). Everything else is schematic.
+- **Don't extend a space past what the photos show.** Where a boundary is visible, close it with a solid line.
+  - Only a direction you can't see (e.g. the hallway may continue left) gets a fading edge plus "unknown".
+  - On this job the 2F hallway was the same depth as the passage (top wall to bottom door line). Drawing it deeper was wrong.
 - **Colors and symbols:**
   - Carpet: `#f3d9a4`. Hardwood: `#a0522d`. Wall demo: thick red line `#e11d48`. Ceiling: purple hatch.
   - Containment: red dashed line, with a Z for each zipper door. Protection: semi-transparent blue band.
