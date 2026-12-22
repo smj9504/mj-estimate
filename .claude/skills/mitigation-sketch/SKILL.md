@@ -79,6 +79,7 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
 - **Check whether demo continues past a doorway into the next room.** On this job, photo 22 showed carpet pulled up just inside the 2F bedroom door and a cut on the wall just inside it on the right. Neither was in the measurement.
   - Look through every doorway (often behind poly) for exposed pad/subfloor or cut drywall.
   - Mark what you find on the sketch as "est., not in measurement", with an area estimated from known sizes such as the door width.
+- **Check for a different floor material at the room's edges.** Bay windows, doorway thresholds and hearths often have hardwood or tile instead of carpet. Once the carpet is pulled, that edge gets demoed too, and the measurement often leaves it out. On this job the dining bay window hardwood (≈ 10 SF) was missing.
 - **Also list items not in the measurement** so the user can confirm them on site, rather than adding them yourself: baseboard LF, carpet tack strip LF, detach & reset of a chandelier or similar, and any extra openings seen in the photos.
 
 ## 4. Drawing the sketch (HTML + SVG → PNG)
