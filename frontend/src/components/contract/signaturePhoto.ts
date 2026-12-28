@@ -53,25 +53,15 @@ export const paperLevel = ({ data, width, height }: Pixels): number => {
   return levels[Math.floor(levels.length / 2)] ?? 255;
 };
 
-/**
- * Makes the paper transparent in place and returns where the ink is, or null
- * when there is none to find
- */
-export const liftInk = (pixels: Pixels): Bounds | null => {
-  const { data, width, height } = pixels;
-  const cut = paperLevel(pixels) * INK_SHARE;
-  const edge = Math.max(1, cut * EDGE_SHARE);
+/** Where the ink is, with a little room around it, or null when there is none */
+export const inkBounds = ({ data, width, height }: Pixels): Bounds | null => {
   let left = width;
   let top = height;
   let right = -1;
   let bottom = -1;
   for (let y = 0; y < height; y += 1) {
     for (let x = 0; x < width; x += 1) {
-      const i = (y * width + x) * 4;
-      const level = brightness(data, i);
-      const alpha = level >= cut ? 0 : Math.min(255, Math.round(((cut - level) / edge) * 255));
-      data[i + 3] = Math.min(data[i + 3], alpha);
-      if (data[i + 3] > VISIBLE_ALPHA) {
+      if (data[(y * width + x) * 4 + 3] > VISIBLE_ALPHA) {
         left = Math.min(left, x);
         right = Math.max(right, x);
         top = Math.min(top, y);
@@ -88,6 +78,22 @@ export const liftInk = (pixels: Pixels): Bounds | null => {
     width: Math.min(width, right + PADDING + 1) - x,
     height: Math.min(height, bottom + PADDING + 1) - y,
   };
+};
+
+/**
+ * Makes the paper transparent in place and returns where the ink is, or null
+ * when there is none to find
+ */
+export const liftInk = (pixels: Pixels): Bounds | null => {
+  const { data } = pixels;
+  const cut = paperLevel(pixels) * INK_SHARE;
+  const edge = Math.max(1, cut * EDGE_SHARE);
+  for (let i = 0; i < data.length; i += 4) {
+    const level = brightness(data, i);
+    const alpha = level >= cut ? 0 : Math.min(255, Math.round(((cut - level) / edge) * 255));
+    data[i + 3] = Math.min(data[i + 3], alpha);
+  }
+  return inkBounds(pixels);
 };
 
 /** The size that fits within the bounds without stretching */
@@ -110,8 +116,26 @@ const loadImage = (file: File) => new Promise<HTMLImageElement>((resolve, reject
   image.src = url;
 });
 
-/** A picked photo as a transparent PNG data URL of just the signature */
-export const signatureFromPhoto = async (file: File): Promise<string> => {
+const NO_CANVAS = "This browser can't read pictures";
+
+/** The part of a canvas within the bounds, at the given size */
+const cropped = (canvas: HTMLCanvasElement, from: Bounds, size: { width: number; height: number }) => {
+  const out = document.createElement('canvas');
+  out.width = size.width;
+  out.height = size.height;
+  const context = out.getContext('2d');
+  if (!context) throw new Error(NO_CANVAS);
+  context.drawImage(canvas, from.x, from.y, from.width, from.height, 0, 0, size.width, size.height);
+  return out;
+};
+
+/**
+ * The ink in a picked photo, on clear paper and cropped to it, at the size the
+ * photo was read. Marks are erased from this (SignatureEraser) before
+ * `signatureImage` makes the picture that's kept, so the signature isn't left
+ * small by a stray mark that was beside it.
+ */
+export const readSignaturePhoto = async (file: File): Promise<HTMLCanvasElement> => {
   if (!file.type.startsWith('image/')) throw new Error('Pick a picture of the signature');
   const image = await loadImage(file);
   const read = fitWithin(image.naturalWidth, image.naturalHeight, MAX_READ, MAX_READ);
@@ -120,19 +144,20 @@ export const signatureFromPhoto = async (file: File): Promise<string> => {
   canvas.width = read.width;
   canvas.height = read.height;
   const context = canvas.getContext('2d', { willReadFrequently: true });
-  if (!context) throw new Error("This browser can't read pictures");
+  if (!context) throw new Error(NO_CANVAS);
   context.drawImage(image, 0, 0, read.width, read.height);
   const pixels = context.getImageData(0, 0, read.width, read.height);
   const ink = liftInk(pixels);
   if (!ink) throw new Error("Couldn't find a signature in that picture");
   context.putImageData(pixels, 0, 0);
+  return cropped(canvas, ink, ink);
+};
 
-  const size = fitWithin(ink.width, ink.height, MAX_WIDTH, MAX_HEIGHT);
-  const out = document.createElement('canvas');
-  out.width = size.width;
-  out.height = size.height;
-  const outContext = out.getContext('2d');
-  if (!outContext) throw new Error("This browser can't read pictures");
-  outContext.drawImage(canvas, ink.x, ink.y, ink.width, ink.height, 0, 0, size.width, size.height);
-  return out.toDataURL('image/png');
+/** The ink on a canvas as the PNG data URL to keep, or null when it's blank */
+export const signatureImage = (canvas: HTMLCanvasElement): string | null => {
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error(NO_CANVAS);
+  const ink = inkBounds(context.getImageData(0, 0, canvas.width, canvas.height));
+  if (!ink) return null;
+  return cropped(canvas, ink, fitWithin(ink.width, ink.height, MAX_WIDTH, MAX_HEIGHT)).toDataURL('image/png');
 };

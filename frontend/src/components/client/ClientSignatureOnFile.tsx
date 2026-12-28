@@ -15,7 +15,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import dayjs from 'dayjs';
 import { useSheetModal } from '../common/ui';
 import { initialsOf } from '../contract/signatureLines';
-import { signatureFromPhoto } from '../contract/signaturePhoto';
+import SignatureEraser, { type EraserStroke } from '../contract/SignatureEraser';
+import { readSignaturePhoto, signatureImage } from '../contract/signaturePhoto';
 import WMSignaturePad from '../water-mitigation/pdf-annotator/WMSignaturePad';
 import { clientService } from '../../services/clientService';
 import type { SignatureOnFile, SignatureOnFileKind, SignaturesOnFile } from '../../types/client';
@@ -61,7 +62,14 @@ interface SheetProps {
   clientName: string;
 }
 
-type Pending = { kind: SignatureOnFileKind; image: string };
+interface Pending {
+  kind: SignatureOnFileKind;
+  /** What would be kept */
+  image: string;
+  /** The ink as read from the picture, and what was erased from it since */
+  source: HTMLCanvasElement;
+  strokes: EraserStroke[];
+}
 
 export const ClientSignatureSheet: React.FC<SheetProps> = ({ open, onClose, clientId, clientName }) => {
   const { sheetProps } = useSheetModal();
@@ -72,6 +80,7 @@ export const ClientSignatureSheet: React.FC<SheetProps> = ({ open, onClose, clie
   const [uploadFor, setUploadFor] = useState<SignatureOnFileKind | null>(null);
   // A picture read from a photo, shown before it's kept
   const [pending, setPending] = useState<Pending | null>(null);
+  const [erasing, setErasing] = useState(false);
   const [reading, setReading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
@@ -116,7 +125,10 @@ export const ClientSignatureSheet: React.FC<SheetProps> = ({ open, onClose, clie
     if (!file || !uploadFor) return;
     setReading(true);
     try {
-      setPending({ kind: uploadFor, image: await signatureFromPhoto(file) });
+      const source = await readSignaturePhoto(file);
+      const image = signatureImage(source);
+      if (!image) throw new Error("Couldn't find a signature in that picture");
+      setPending({ kind: uploadFor, image, source, strokes: [] });
     } catch (err: any) {
       setError(err?.message || "Couldn't read that picture");
     } finally {
@@ -157,6 +169,7 @@ export const ClientSignatureSheet: React.FC<SheetProps> = ({ open, onClose, clie
               >
                 Keep on file
               </Button>
+              <Button disabled={keep.isPending} onClick={() => setErasing(true)}>Erase marks</Button>
               <Button disabled={keep.isPending} onClick={() => setPending(null)}>Cancel</Button>
             </>
           ) : (
@@ -200,6 +213,7 @@ export const ClientSignatureSheet: React.FC<SheetProps> = ({ open, onClose, clie
       afterClose={() => {
         setName(null);
         setPending(null);
+        setErasing(false);
         setError(null);
       }}
       footer={<Button type="primary" onClick={onClose}>Done</Button>}
@@ -245,6 +259,19 @@ export const ClientSignatureSheet: React.FC<SheetProps> = ({ open, onClose, clie
         hidden
         onChange={e => readPhoto(e.target.files?.[0])}
       />
+      {pending && (
+        <SignatureEraser
+          open={erasing}
+          title={`Erase marks: ${KIND_LABEL[pending.kind].toLowerCase()}`}
+          source={pending.source}
+          strokes={pending.strokes}
+          onClose={() => setErasing(false)}
+          onDone={(image, strokes) => {
+            setPending({ ...pending, image, strokes });
+            setErasing(false);
+          }}
+        />
+      )}
       <WMSignaturePad
         open={!!pad}
         title={pad ? `${signerName}: ${KIND_LABEL[pad].toLowerCase()}` : undefined}
