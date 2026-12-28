@@ -166,3 +166,27 @@ test('zoomed in, it erases under the pointer; cancel drops it, done can be undon
   await eraser.getByRole('button', { name: 'Undo' }).click();
   await expect.poll(() => opacityAt(ink, 400, 63)).toBe(255);
 });
+
+test('zoomed in, Move drags the view and erases nothing', async ({ page }) => {
+  const { eraser, ink } = await openEraser(page);
+  for (let i = 0; i < 3; i += 1) await eraser.getByRole('button', { name: 'Zoom in' }).click();
+  await eraser.getByText('Move', { exact: true }).click();
+
+  const stage = (await eraser.locator('.sige-stage').boundingBox())!;
+  const before = (await ink.boundingBox())!;
+  const x = stage.x + stage.width / 2;
+  const y = stage.y + stage.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  await page.mouse.move(x - 120, y - 40, { steps: 8 });
+  await page.mouse.up();
+  const after = (await ink.boundingBox())!;
+  expect(after.x - before.x).toBeCloseTo(-120, 0);
+  expect(after.y - before.y).toBeCloseTo(-40, 0);
+  await expect(eraser.getByRole('button', { name: 'Undo' })).toBeDisabled();
+
+  // The eraser works where it was moved to
+  await eraser.getByText('Erase', { exact: true }).click();
+  await drag(page, ink, [430, 235], [460, 235]);
+  expect(await opacityAt(ink, 445, 235)).toBe(0);
+});
