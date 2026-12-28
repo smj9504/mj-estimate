@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { fitWithin, liftInk, paperLevel, type Pixels } from './signaturePhoto';
+import { fitWithin, inkBounds, liftInk, paperLevel, type Pixels } from './signaturePhoto';
 
 /** A sheet of paper at this shade, with ink of this shade in the given box */
 const sheet = (
@@ -46,6 +46,21 @@ describe('liftInk', () => {
 
   it('finds nothing on blank paper', () => {
     expect(liftInk(sheet(30, 30, 235))).toBeNull();
+  });
+});
+
+describe('inkBounds', () => {
+  it('closes in on the signature once a mark beside it is erased', () => {
+    const pixels = sheet(80, 40, 240, { x: 20, y: 10, width: 15, height: 5, shade: 30 });
+    pixels.data.set([30, 30, 30, 255], (35 * 80 + 70) * 4);
+    expect(liftInk(pixels)).toEqual({ x: 16, y: 6, width: 59, height: 34 });
+
+    pixels.data[(35 * 80 + 70) * 4 + 3] = 0;
+    expect(inkBounds(pixels)).toEqual({ x: 16, y: 6, width: 23, height: 13 });
+  });
+
+  it('finds nothing once everything is erased', () => {
+    expect(inkBounds({ data: new Uint8ClampedArray(20 * 20 * 4), width: 20, height: 20 })).toBeNull();
   });
 });
 

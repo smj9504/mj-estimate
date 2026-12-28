@@ -217,6 +217,10 @@
   outline: 2px dashed var(--color-primary);
   outline-offset: -2px;
 }
+/* No rule while it's checked: it would pass for a mark in the picture */
+.csig-image.is-pending img {
+  border-bottom: 0;
+}
 .csig-empty {
   font-size: 14px;
   color: var(--color-neutral-600);
