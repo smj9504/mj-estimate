@@ -4310,7 +4310,7 @@ async def ai_classify_photos(
         Classification results for each photo
     """
     from app.core.config import settings
-    from .ai_classification_service import ai_classification_service
+    from .ai_classification_service import ai_classification_service, companycam_original
 
     require_photos(db, current_staff, request.photo_ids)
 
@@ -4385,13 +4385,18 @@ async def ai_classify_photos(
             photo_storage_provider = photo_dict.get('storage_provider', '')
 
             try:
+                if photo_dict.get('source') == 'companycam':
+                    image_data = await companycam_original(photo_dict.get('external_id'))
+
                 # 1) Try local file
                 from app.core.config import settings as app_settings
                 base_dir = Path(app_settings.STORAGE_BASE_DIR)
 
                 # Try file_path directly (may be absolute)
                 direct_path = Path(file_path)
-                if direct_path.is_absolute() and direct_path.exists():
+                if image_data is not None:
+                    pass
+                elif direct_path.is_absolute() and direct_path.exists():
                     with open(direct_path, 'rb') as f:
                         image_data = f.read()
                 else:

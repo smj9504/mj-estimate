@@ -2528,14 +2528,17 @@ class WaterMitigationService:
                                 compute_visual_signature, photo_bytes
                             )
 
-                            # AI classify using already-downloaded bytes; off by default (a paid call per photo)
+                            # Off by default (a paid call per photo)
                             if settings.ENABLE_AI_PHOTO_CLASSIFICATION and settings.AUTO_CLASSIFY_SYNCED_PHOTOS and (
                                 settings.ANTHROPIC_API_KEY or settings.GEMINI_API_KEY
                             ):
                                 try:
-                                    from .ai_classification_service import ai_classification_service
+                                    from .ai_classification_service import (
+                                        ai_classification_service,
+                                        companycam_original,
+                                    )
                                     ai_result = await ai_classification_service.classify_photo_two_phase(
-                                        photo_bytes, 'image/jpeg'
+                                        await companycam_original(photo_id) or photo_bytes, 'image/jpeg'
                                     )
                                     if "error" not in ai_result:
                                         wm_photo_id = str(wm_photo.id)

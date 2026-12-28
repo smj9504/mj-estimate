@@ -15,6 +15,7 @@ from app.domains.water_mitigation import moisture_reading as mr
 from app.domains.water_mitigation.ai_classification_service import (
     CLASSIFICATION_PROMPT,
     METER_READING_PROMPT,
+    RESULT_VERSION,
     SURFACE_PROMPT,
     AIClassificationService,
     is_outdated,
@@ -276,7 +277,7 @@ def test_a_failed_first_look_is_reported_as_an_error(monkeypatch):
     ({"category": "day-3", "metadata": {"meter_visible": True}}, True),
     ({"category": "wet-area", "metadata": {"meter_visible": True}}, True),
     ({"category": "demolition", "metadata": {"meter_visible": False}}, False),
-    ({"category": "reading-dry", "metadata": {"meter_visible": True}, "version": 2}, False),
+    ({"category": "reading-dry", "metadata": {"meter_visible": True}, "version": RESULT_VERSION}, False),
     (None, False),
 ])
 def test_only_older_meter_results_are_outdated(cached, outdated):

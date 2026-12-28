@@ -18,7 +18,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.core.config import settings
 from app.domains.water_mitigation import api
 from app.domains.water_mitigation import service as service_module
-from app.domains.water_mitigation.ai_classification_service import ai_classification_service
+from app.domains.water_mitigation.ai_classification_service import (
+    RESULT_VERSION,
+    ai_classification_service,
+)
 from app.domains.water_mitigation.models import (
     PhotoAnalysisCache,
     PhotoCategory,
@@ -30,7 +33,7 @@ from app.domains.water_mitigation.repository import WMPhotoRepository
 from app.domains.water_mitigation.service import WaterMitigationService
 from app.main import app as _app  # noqa: F401 - registers every model the mappers refer to
 
-AI_RESULT = {"category": "reading-wet", "confidence": 0.9, "version": 2}
+AI_RESULT = {"category": "reading-wet", "confidence": 0.9, "version": RESULT_VERSION}
 
 
 @compiles(JSONB, "sqlite")
@@ -139,6 +142,35 @@ def test_ai_classify_fingerprints_and_classifies_an_uncached_photo(db, classifie
     assert db.query(PhotoAnalysisCache).count() == 1
 
 
+@pytest.mark.parametrize("original, read", [(image_bytes((9, 9, 9)), image_bytes((9, 9, 9))), (None, image_bytes())])
+def test_a_companycam_photo_is_read_from_its_original(db, classifier, monkeypatch, tmp_path, original, read):
+    # What the sync stores is a 400 px copy: good enough only when CompanyCam can't be reached
+    class FakeCompanyCam:
+        def __init__(self, api_key):
+            pass
+
+        def get_photo_url(self, photo_id):
+            return f"https://cc/{photo_id}/original.jpg"
+
+        async def download_photo(self, url):
+            if original is None:
+                raise OSError("CompanyCam is down")
+            assert url == "https://cc/3822/original.jpg"
+            return original
+
+    monkeypatch.setattr("app.domains.integrations.companycam.client.CompanyCamClient", FakeCompanyCam)
+    monkeypatch.setattr(settings, "ENABLE_INTEGRATIONS", True)
+    monkeypatch.setattr(settings, "COMPANYCAM_API_KEY", "test-key")
+    path = tmp_path / "copy.jpg"
+    path.write_bytes(image_bytes())
+    photo = add_photo(db, path)
+    photo.source, photo.external_id = "companycam", "3822"
+    db.commit()
+
+    assert classify_photo(db, photo, monkeypatch).failed == 0
+    assert classifier == [read]
+
+
 def test_ai_classify_leaves_an_existing_fingerprint_alone(db, classifier, monkeypatch, tmp_path):
     path = tmp_path / "photo.jpg"
     path.write_bytes(image_bytes())
@@ -188,7 +220,7 @@ SPOT = compute_visual_signature(image_bytes())
 
 def reading(state, number, taken="2026-12-07T17:40:52", **extra):
     category = f"reading-{state}"
-    return {"category": category, "confidence": 0.9, "version": 2, **extra, "metadata": {
+    return {"category": category, "confidence": 0.9, "version": RESULT_VERSION, **extra, "metadata": {
         "meter_visible": True, "meter_reading": number, "moisture_state": state, "taken_at": taken}}
 
 
@@ -274,8 +306,17 @@ def test_save_companycam_photo_returns_the_record(db, wm_service, tags):
     assert db.query(WMPhotoCategory).filter(WMPhotoCategory.photo_id == saved.id).count() == len(tags)
 
 
+ORIGINAL = image_bytes((9, 9, 9))
+
+
 def sync(wm_service, monkeypatch, photo_ids, tags=(), job_id=None):
     class FakeCompanyCam:
+        def __init__(self, **kwargs):
+            pass
+
+        def get_photo_url(self, photo_id):
+            return f"https://cc/{photo_id}/original.jpg"
+
         async def __aenter__(self):
             return self
 
@@ -290,7 +331,7 @@ def sync(wm_service, monkeypatch, photo_ids, tags=(), job_id=None):
             return []
 
         async def download_photo(self, url):
-            return image_bytes()
+            return ORIGINAL if url.endswith("/original.jpg") else image_bytes()
 
     async def no_status(*args, **kwargs):
         return None
@@ -299,6 +340,8 @@ def sync(wm_service, monkeypatch, photo_ids, tags=(), job_id=None):
     monkeypatch.setattr("app.core.cache.get_cache", lambda: SimpleNamespace(get=no_status, set=no_status))
     # Classifying synced photos is opt-in (a paid call per photo), on top of AI being enabled
     monkeypatch.setattr(settings, "AUTO_CLASSIFY_SYNCED_PHOTOS", True)
+    monkeypatch.setattr(settings, "ENABLE_INTEGRATIONS", True)
+    monkeypatch.setattr(settings, "COMPANYCAM_API_KEY", "test-key")
     result = asyncio.run(wm_service.sync_companycam_photos(job_id or uuid4()))
     assert result["errors"] == []
     return result
@@ -308,7 +351,7 @@ def test_companycam_sync_saves_fingerprint_tags_and_ai_category(db, wm_service, 
     result = sync(wm_service, monkeypatch, [101], tags=["Kitchen"])
 
     assert result["synced_count"] == 1
-    assert classifier == [image_bytes()]
+    assert classifier == [ORIGINAL]
     db.commit()
     photo = db.query(WMPhoto).one()
     assert photo.visual_signature == compute_visual_signature(image_bytes())

@@ -745,7 +745,7 @@ class PhotoAnalysisCache(Base, BaseModel):
     #   "review_reason": "The meter display couldn't be read",
     #   "original_category": "demolition",  # Before rule correction
     #   "analyzed_at": "2024-01-15T10:30:00Z",
-    #   "version": 2  # ai_classification_service.RESULT_VERSION
+    #   "version": 3  # ai_classification_service.RESULT_VERSION
     # }
     ai_result = Column(JSONB, nullable=False)
 

@@ -73,7 +73,8 @@ logger = logging.getLogger(__name__)
 
 # Raise when readings already cached can no longer be trusted. Version 1 (no version
 # stored) misread meters held sideways or upside down and filed them under Day 1-3.
-RESULT_VERSION = 2
+# Version 2 read CompanyCam photos from the 400 px copy in our storage.
+RESULT_VERSION = 3
 
 # What the model is asked to tell apart. A meter photo's final category comes from
 # its reading (moisture_reading.file_meter_photo).
@@ -351,6 +352,27 @@ SURFACE_SCHEMA = {
     "required": ["surface_type", "surface_description", "confidence"],
     "additionalProperties": False,
 }
+
+
+async def companycam_original(external_id: Optional[str]) -> Optional[bytes]:
+    """
+    A CompanyCam photo at the size it was taken.
+
+    The sync keeps a copy of 400 px, in which the digits of a meter are a few pixels wide.
+    None if CompanyCam doesn't give it out; the stored copy is still there to go by.
+    """
+    if not (external_id and settings.ENABLE_INTEGRATIONS and settings.COMPANYCAM_API_KEY):
+        return None
+    from ..integrations.companycam.client import CompanyCamClient
+
+    try:
+        client = CompanyCamClient(api_key=settings.COMPANYCAM_API_KEY)
+        # Uses a sync httpx.Client
+        url = await asyncio.to_thread(client.get_photo_url, external_id)
+        return await client.download_photo(url) if url else None
+    except Exception as e:
+        logger.warning(f"No original from CompanyCam for photo {external_id}: {e}")
+        return None
 
 
 def is_outdated(ai_result: Optional[dict]) -> bool:
