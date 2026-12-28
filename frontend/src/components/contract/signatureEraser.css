@@ -25,6 +25,12 @@
   -webkit-touch-callout: none;
   cursor: none;
 }
+.sige-stage.is-move {
+  cursor: grab;
+}
+.sige-stage.is-move:active {
+  cursor: grabbing;
+}
 .sige-ink {
   position: relative;
   flex: none;
