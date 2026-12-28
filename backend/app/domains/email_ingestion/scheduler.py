@@ -31,8 +31,11 @@ def _sync_poll_all_accounts() -> dict:
     # Every inbound message is stored now, not only ones with attachments, so
     # a day's mail easily passes the old 50. Only the newest `limit` since the
     # last sync are fetched and last_synced_at then moves on, so anything past
-    # the cap would be skipped for good.
-    return service.poll_all_accounts(limit=500)
+    # the cap would be skipped for good. A normal day is far below this; it is
+    # for catching up after the poll has been failing (2026-11-25 to 12-28,
+    # more than a month of mail). Messages are read one at a time, so a long
+    # catch-up takes longer, not more memory.
+    return service.poll_all_accounts(limit=5000)
 
 
 async def poll_email_accounts_job():

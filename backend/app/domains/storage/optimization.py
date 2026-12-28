@@ -137,6 +137,8 @@ class ImageOptimizer:
             # memory-constrained single-worker server.
             with PHOTO_DECODE_LOCK:
                 draft_to_fit(img, max_size)
+                # Too big for the memory left: stored as it came (see the except below)
+                require_decode_memory(img)
 
                 # Kept before anything drops it: without it an iPhone's wide-gamut
                 # (Display P3) colors come out dull

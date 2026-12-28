@@ -67,10 +67,18 @@ def _is_bounce_message(sender: Optional[str], subject: Optional[str]) -> bool:
 def _closing_transaction_between(session, fetched_emails):
     """Pass messages through, ending the transaction before the next one downloads.
     Neon has dropped connections partway through a poll, and a slow attachment
-    shouldn't leave one idle in a transaction."""
+    shouldn't leave one idle in a transaction.
+
+    A message's files are let go here too: the loops still hold the message while
+    the next one downloads, which put two messages' files in memory at once."""
+    from app.common.services.document_resources import release_memory
+
     for fetched_email in fetched_emails:
         yield fetched_email
         session.commit()
+        if fetched_email.attachments:
+            fetched_email.attachments = []
+            release_memory()
 
 
 def _attachment_stats() -> Dict[str, int]:

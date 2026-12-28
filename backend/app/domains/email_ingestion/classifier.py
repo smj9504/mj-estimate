@@ -237,45 +237,12 @@ def classify_by_pdf_content(pdf_text: str) -> Tuple[bool, int, str]:
 
 def extract_pdf_text_first_pages(pdf_data: bytes, max_pages: int = 3) -> str:
     """
-    Extract text from the first N pages of a PDF.
-    Uses pdfplumber for better text extraction.
-    Falls back to pypdf if pdfplumber not available.
+    Extract text from the first N pages of a PDF, "" if it can't be read.
+    Runs outside the server process: see app/common/services/pdf_text.py.
     """
-    text = ""
+    from app.common.services.pdf_text import first_pages_text
 
-    # Try pdfplumber first
-    try:
-        import pdfplumber
-        import io
-
-        with pdfplumber.open(io.BytesIO(pdf_data)) as pdf:
-            for i, page in enumerate(pdf.pages[:max_pages]):
-                page_text = page.extract_text()
-                if page_text:
-                    text += page_text + "\n"
-        if text.strip():
-            return text
-    except ImportError:
-        pass
-    except Exception as e:
-        logger.warning(f"pdfplumber extraction failed: {e}")
-
-    # Fallback to pypdf (the maintained successor to PyPDF2; same PdfReader API)
-    try:
-        from pypdf import PdfReader
-        import io
-
-        reader = PdfReader(io.BytesIO(pdf_data))
-        for i, page in enumerate(reader.pages[:max_pages]):
-            page_text = page.extract_text()
-            if page_text:
-                text += page_text + "\n"
-    except ImportError:
-        logger.warning("Neither pdfplumber nor pypdf available for PDF text extraction")
-    except Exception as e:
-        logger.warning(f"pypdf extraction failed: {e}")
-
-    return text
+    return first_pages_text(pdf_data, max_pages)
 
 
 def classify_email_attachment(

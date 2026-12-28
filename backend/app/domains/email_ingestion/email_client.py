@@ -3,6 +3,7 @@ IMAP email client for fetching emails with attachments.
 Supports Gmail, Outlook, Yahoo, and custom IMAP servers.
 """
 
+import binascii
 import email
 import email.message
 import hashlib
@@ -230,6 +231,21 @@ def _extract_attachments(msg: email.message.Message, max_size_mb: int = 50) -> L
             logger.warning(f"Failed to extract attachment {filename}: {e}")
 
     return attachments
+
+
+def _decode_part(part: email.message.Message, header: bytes, body: bytes) -> Optional[bytes]:
+    """One downloaded part's file. `part` is its parsed header.
+
+    Base64, which is how files are sent, is decoded straight from the bytes:
+    the email parser needs over seven times the file's size to do the same.
+    """
+    encoding = str(part.get("Content-Transfer-Encoding", "")).strip().lower()
+    if encoding == "base64":
+        try:
+            return binascii.a2b_base64(body)
+        except binascii.Error:
+            pass  # broken padding, which the parser repairs
+    return email.message_from_bytes(header + body).get_payload(decode=True)
 
 
 class IMAPClient:
@@ -586,7 +602,8 @@ class IMAPClient:
                 continue
             try:
                 body = self._fetch_section(msg_id, section)
-                data = email.message_from_bytes(header + (body or b"")).get_payload(decode=True)
+                data = _decode_part(part, header, body or b"")
+                del body
             except (imaplib.IMAP4.abort, OSError):
                 raise  # connection lost: _fetch_each reads the message again
             except Exception as e:
