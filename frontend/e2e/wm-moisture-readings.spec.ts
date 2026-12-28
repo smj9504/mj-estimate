@@ -39,7 +39,10 @@ const IN_JOB = RESULTS.map(r => (
   ['p-wet', 'p-lo'].includes(r.photo_id) ? { ...r, ...spot } : r.photo_id === 'p-spare' ? { ...r, ...spare } : r
 ));
 
-async function open(page: Page, tab: string) {
+// What a person may have made of them; p-blur is still under the old Day 2
+const REFILED: Record<string, string> = { 'p-dry': 'reading-dry', 'p-wet': 'reading-wet', 'p-lo': 'documentation', 'p-spare': 'documentation' };
+
+async function open(page: Page, tab: string, job = PHOTOS) {
   const user = { id: 'u1', username: 'admin', role: 'admin', is_active: true };
   await page.addInitScript(u => {
     localStorage.setItem('auth_token', 'test-token');
@@ -53,8 +56,6 @@ async function open(page: Page, tab: string) {
       { id: 's2', title: 'Drying Process', photos: [], layout: 'four', display_order: 1 },
     ] as any[],
   };
-  const photos = tab === 'Report' ? PHOTOS.map(p => (p.id === 'p-dry' ? { ...p, category: 'reading-dry' } : p)) : PHOTOS;
-
   await page.route('**/api/**', route => {
     const request = route.request();
     const url = new URL(request.url()).pathname;
@@ -64,6 +65,8 @@ async function open(page: Page, tab: string) {
     if (url === '/api/auth/me') return json(user);
     if (url === `/api/water-mitigation/jobs/${JOB_ID}`) return json(JOB);
     if (url === `/api/water-mitigation/jobs/${JOB_ID}/photos`) {
+      const only = new URL(request.url()).searchParams.get('category_filter')?.split(',');
+      const photos = job.filter(p => !only || only.includes(p.category));
       return json({ items: photos, total: photos.length, page: 1, page_size: 200, total_pages: 1 });
     }
     if (url === '/api/water-mitigation/photos/ai-classify') {
@@ -126,7 +129,7 @@ test('old Day photos are refiled by reading, and unsure ones wait for a person',
 });
 
 test('saving a report leaves the photo dates alone, and readings get their own section', async ({ page }) => {
-  const { sent } = await open(page, 'Report');
+  const { sent } = await open(page, 'Report', PHOTOS.map(p => ({ ...p, category: REFILED[p.id] || p.category })));
   await page.getByRole('button', { name: 'More down' }).click();
   await expect(page.getByText('Update Photo Dates')).toHaveCount(0);
   await page.getByText('Auto-Assign Photos').click();
@@ -141,5 +144,24 @@ test('saving a report leaves the photo dates alone, and readings get their own s
   const saves = sent.filter(s => s.method === 'PUT');
   expect(saves.map(s => s.url)).toEqual([`/api/water-mitigation/jobs/${JOB_ID}/report-config`]);
   const placed = Object.fromEntries(saves[0].body.sections.map((s: any) => [s.title, s.photos.map((p: any) => p.photo_id)]));
-  expect(placed).toEqual({ Demolition: ['p-demo'], 'Drying Process': [], 'Moisture Readings - Dry': ['p-dry'] });
+  // The report had no section for any meter photo; they are added in this order
+  expect(placed).toEqual({
+    Demolition: ['p-demo'], 'Drying Process': [], 'Monitoring - Day 2': ['p-blur'],
+    'Moisture Readings - Wet': ['p-wet'], 'Moisture Readings - Dry': ['p-dry'],
+  });
+  expect(Object.keys(placed).slice(2)).toEqual(['Monitoring - Day 2', 'Moisture Readings - Wet', 'Moisture Readings - Dry']);
+});
+
+test('Day 1-3 is offered only where photos are still filed that way', async ({ page }) => {
+  await open(page, 'Photos');
+  const chips = page.locator('.ui-filter-chip');
+  await expect(chips.filter({ hasText: /^Day [123]$/ })).toHaveCount(3);
+  await page.unrouteAll({ behavior: 'ignoreErrors' });
+
+  await open(page, 'Photos', PHOTOS.map(p => ({ ...p, category: 'reading-dry' })));
+  await expect(chips.filter({ hasText: /^Reading - / })).toHaveCount(3);
+  await expect(chips.filter({ hasText: /^Day [123]$/ })).toHaveCount(0);
+  await page.getByRole('button', { name: /Tools/ }).click();
+  await expect(page.getByText('AI Classify (all photos)')).toBeVisible();
+  await expect(page.getByText('AI Classify (old Day 1–3 photos)')).toHaveCount(0);
 });

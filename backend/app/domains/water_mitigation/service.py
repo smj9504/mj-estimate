@@ -61,7 +61,7 @@ logger = logging.getLogger(__name__)
 UPLOAD_DIR = Path("uploads/water_mitigation/photos")
 
 _MATCH_SEPARATORS = re.compile(r"[\s\-_:,]+")
-_DAY_PATTERN = re.compile(r"day\s*(\d+)", re.IGNORECASE)
+_DAY_PATTERN = re.compile(r"\bday[\s\-_]*(\d+)", re.IGNORECASE)
 _READING_CATEGORY = re.compile(r"^reading[\s\-_]+(wet|drying|dry)$", re.IGNORECASE)
 _READING_SECTION = re.compile(r"\breadings?\b(?:.*\b(wet|drying|dry)\b)?", re.IGNORECASE)
 
@@ -109,6 +109,12 @@ def _section_match_score(section_title: str, photo_category: str) -> int:
     if section_state:
         return 0
 
+    # "Day 1" and "day-3" share a word, not a day
+    section_day = _DAY_PATTERN.search(section_title)
+    category_day = _DAY_PATTERN.search(photo_category)
+    if section_day and category_day and section_day.group(1) != category_day.group(1):
+        return 0
+
     score = 0
     for s_token in _normalize_for_matching(section_title):
         for c_token in _normalize_for_matching(photo_category):
@@ -118,9 +124,7 @@ def _section_match_score(section_title: str, photo_category: str) -> int:
                 c_token in s_token or s_token in c_token
             ):
                 score += 50
-    section_day = _DAY_PATTERN.search(section_title)
-    category_day = _DAY_PATTERN.search(photo_category)
-    if section_day and category_day and section_day.group(1) == category_day.group(1):
+    if section_day and category_day:
         score += 200
     return score
 

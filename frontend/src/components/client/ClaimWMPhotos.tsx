@@ -4,26 +4,7 @@ import FileGallery from '../common/FileGallery/FileGallery';
 import type { FileGalleryProps } from '../common/FileGallery/types';
 import { MAX_VIDEO_FILE_SIZE, MEDIA_ACCEPT, MEDIA_ALLOWED_TYPES } from '../common/FileGallery/videoFiles';
 import waterMitigationService from '../../services/waterMitigationService';
-
-export const WM_PHOTO_CATEGORIES = [
-  'uncategorized',
-  'property-overview',
-  'wet-area',
-  'personal-properties',
-  'pre-mitigation-moving',
-  'demolition',
-  'containment',
-  'protection',
-  'drying-process',
-  'reading-wet',
-  'reading-drying',
-  'reading-dry',
-  // Meter photos filed before they went by reading
-  'day-1',
-  'day-2',
-  'day-3',
-  'documentation',
-];
+import { WM_PHOTO_CATEGORIES, usePhotoCategories } from '../water-mitigation/usePhotoCategories';
 
 // What a job's photos are called next to the claim's other photo sets
 export const wmPhotoSetLabel = (
@@ -44,6 +25,8 @@ interface ClaimWMPhotosProps {
 // own Photos tab, so an upload or delete here shows there too. Deleting moves
 // a photo to the job's trash, where it can still be restored.
 const ClaimWMPhotos: React.FC<ClaimWMPhotosProps> = ({ jobId, renderBulkExtraAction }) => {
+  const categories = usePhotoCategories(jobId, WM_PHOTO_CATEGORIES);
+
   const handleUpload = useCallback(async (files: File[], category?: string): Promise<void> => {
     const msgKey = `claim-wm-photo-upload-${jobId}`;
     message.loading({ content: `Uploading 0/${files.length}...`, key: msgKey, duration: 0 });
@@ -78,7 +61,7 @@ const ClaimWMPhotos: React.FC<ClaimWMPhotosProps> = ({ jobId, renderBulkExtraAct
       contextId={jobId}
       allowedTypes={MEDIA_ALLOWED_TYPES}
       fileCategory="image"
-      categories={WM_PHOTO_CATEGORIES}
+      categories={categories}
       allowUpload={true}
       onUpload={handleUpload}
       allowMultiSelect={true}

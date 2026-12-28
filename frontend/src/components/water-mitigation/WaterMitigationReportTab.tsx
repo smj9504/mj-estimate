@@ -50,7 +50,9 @@ import waterMitigationService, { AI_CATEGORY_LABELS, AI_CATEGORY_COLORS } from '
 import api from '../../services/api';
 import { useWaterMitigationPhotos } from '../../hooks/useWaterMitigationPhotos';
 import PhotoSelectorModal from './PhotoSelectorModal';
-import { bestSectionIndex, defaultSectionDate, isOldDayCategory, newReadingSection } from './reportSections';
+import {
+  bestSectionIndex, defaultSectionDate, isOldDayCategory, newMeterSection, withMeterSections,
+} from './reportSections';
 import type {
   ReportConfig,
   ReportSection,
@@ -464,7 +466,7 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
     const existingSection = sections[bestSectionIndex(sections.map(s => s.title), newCategory)];
     const addedSection = existingSection
       ? undefined
-      : newReadingSection(newCategory, sections.length, sourceSection.layout);
+      : newMeterSection(newCategory, sections.length, sourceSection.layout);
     const targetSection = existingSection || addedSection;
 
     const previousSections = sections;
@@ -630,10 +632,14 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
 
     try {
       // Build new sections with assigned photos
-      const newSections: ReportSection[] = sections.map(section => ({
-        ...section,
-        photos: [] as PhotoMetadata[]  // Clear existing photos for re-assignment
-      }));
+      const newSections: ReportSection[] = withMeterSections(
+        sections.map(section => ({
+          ...section,
+          photos: [] as PhotoMetadata[]  // Clear existing photos for re-assignment
+        })),
+        availablePhotos.map(photo => photo.category || ''),
+      );
+      const titles = newSections.map(section => section.title);
 
       let totalAssigned = 0;
 
@@ -642,12 +648,7 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
         const category = photo.category;
         if (!category) continue;  // Skip photos without categories
 
-        let best = bestSectionIndex(newSections.map(section => section.title), category);
-
-        // Reports made before readings were filed by dryness have no section for them
-        const added = best < 0 ? newReadingSection(category, newSections.length) : undefined;
-        if (added) best = newSections.push(added) - 1;
-
+        const best = bestSectionIndex(titles, category);
         if (best >= 0) {
           newSections[best].photos.push({
             photo_id: photo.id,

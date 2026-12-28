@@ -12,7 +12,8 @@ import FileGallery from '../common/FileGallery/FileGallery';
 import type { FileContext, FileItem } from '../common/FileGallery/types';
 import { useSheetModal } from '../common/ui';
 import { CLAIM_PHOTO_CATEGORIES } from '../client/ClaimPhotosSection';
-import { WM_PHOTO_CATEGORIES, wmPhotoSetLabel } from '../client/ClaimWMPhotos';
+import { wmPhotoSetLabel } from '../client/ClaimWMPhotos';
+import { WM_PHOTO_CATEGORIES, usePhotoCategories } from '../water-mitigation/usePhotoCategories';
 import { useCompanyCamImport, type CompanyCamImportTarget } from '../water-mitigation/useCompanyCamImport';
 import api from '../../services/api';
 import { fileService } from '../../services/fileService';
@@ -96,6 +97,9 @@ const RebuildClaimPhotoPicker: React.FC<Props> = ({ open, project, onClose, onAd
   // Picked ids per set, so moving between sets keeps what was picked
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const current = sets.find(s => s.key === view) ?? sets[0];
+  const categories = usePhotoCategories(
+    open && current.source === 'wm' ? current.contextId : undefined, current.categories,
+  );
 
   useEffect(() => {
     if (open) {
@@ -232,7 +236,7 @@ const RebuildClaimPhotoPicker: React.FC<Props> = ({ open, project, onClose, onAd
               [current.key]: ids.includes(file.id) ? ids.filter(id => id !== file.id) : [...ids, file.id],
             };
           })}
-          categories={current.categories}
+          categories={categories}
           showCategories
           allowCategoryCreate={false}
           showBulkActions={false}

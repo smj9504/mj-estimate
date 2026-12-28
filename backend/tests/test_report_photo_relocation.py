@@ -30,6 +30,7 @@ def relocate(sections, changes):
 def test_best_section_matches_auto_assign_rules():
     sections = [section('Property Overview'), section('Day 1 - Drying'), section('Day 2 - Drying')]
     assert _best_section_index(sections, 'day-2') == 2
+    assert _best_section_index(sections, 'day-7') is None
     assert _best_section_index(sections, 'property-overview') == 0
     assert _best_section_index(sections, 'documentation') is None
 

@@ -7,8 +7,12 @@
  */
 import type { ReportSection } from '../../types/waterMitigation';
 
-// The section made for a moisture reading when the report has none for it
-const READING_SECTION_TITLES: Record<string, string> = {
+// The sections made for meter photos when the report has none for them, in this order.
+// Day 1-3 is how the photos of older jobs are still filed.
+const METER_SECTION_TITLES: Record<string, string> = {
+  'day-1': 'Monitoring - Day 1',
+  'day-2': 'Monitoring - Day 2',
+  'day-3': 'Monitoring - Day 3',
   'reading-wet': 'Moisture Readings - Wet',
   'reading-drying': 'Moisture Readings - Drying',
   'reading-dry': 'Moisture Readings - Dry',
@@ -16,6 +20,8 @@ const READING_SECTION_TITLES: Record<string, string> = {
 
 const READING_CATEGORY = /^reading[\s\-_]+(wet|drying|dry)$/i;
 const READING_SECTION = /\breadings?\b(?:.*\b(wet|drying|dry)\b)?/i;
+
+const DAY_NUMBER = /\bday[\s\-_]*(\d+)/i;
 
 // Meter photos filed before they went by reading
 export const isOldDayCategory = (category?: string | null): boolean =>
@@ -31,7 +37,7 @@ const normalizeForMatching = (text: string): string[] => {
     lower.replace(/[\s\-_:,]+/g, ''),
     lower.replace(/[-_:,]+/g, ' ').replace(/\s+/g, ' ').trim(),
   ];
-  const day = lower.match(/day\s*(\d+)/i);
+  const day = lower.match(DAY_NUMBER);
   if (day) tokens.push(`day ${day[1]}`, `day${day[1]}`);
   return Array.from(new Set(tokens));
 };
@@ -51,6 +57,11 @@ export const calculateMatchScore = (sectionTitle: string, photoCategory: string)
   }
   if (sectionState) return 0;
 
+  // "Day 1" and "day-3" share a word, not a day
+  const sectionDay = sectionTitle.match(DAY_NUMBER)?.[1];
+  const categoryDay = photoCategory.match(DAY_NUMBER)?.[1];
+  if (sectionDay && categoryDay && sectionDay !== categoryDay) return 0;
+
   let score = 0;
   for (const sToken of normalizeForMatching(sectionTitle)) {
     for (const cToken of normalizeForMatching(photoCategory)) {
@@ -63,9 +74,7 @@ export const calculateMatchScore = (sectionTitle: string, photoCategory: string)
     }
   }
 
-  const sectionDay = sectionTitle.match(/day\s*(\d+)/i);
-  const categoryDay = photoCategory.match(/day\s*(\d+)/i);
-  if (sectionDay && categoryDay && sectionDay[1] === categoryDay[1]) score += 200;
+  if (sectionDay && categoryDay) score += 200;
   return score;
 };
 
@@ -83,20 +92,37 @@ export const bestSectionIndex = (titles: string[], category: string): number => 
   return best;
 };
 
-/** An empty section for a moisture reading category; undefined for other categories. */
-export const newReadingSection = (
+const meterCategory = (category: string): string => (
+  isOldDayCategory(category) ? `day-${category.trim().slice(-1)}` : category
+);
+
+/** An empty section for a meter photo's category; undefined for other categories. */
+export const newMeterSection = (
   category: string,
   displayOrder: number,
   layout: ReportSection['layout'] = 'four',
-): ReportSection | undefined => READING_SECTION_TITLES[category] ? {
-  id: `${Date.now()}-${category}`,
-  title: READING_SECTION_TITLES[category],
-  summary: '',
-  photos: [],
-  layout,
-  display_order: displayOrder,
-  section_date: '',
-} : undefined;
+): ReportSection | undefined => {
+  const key = meterCategory(category);
+  const title = METER_SECTION_TITLES[key];
+  return title ? {
+    id: `${Date.now()}-${key}`,
+    title,
+    summary: '',
+    photos: [],
+    layout,
+    display_order: displayOrder,
+    section_date: '',
+  } : undefined;
+};
+
+/** The sections, plus one for each kind of meter photo they have no place for, wettest first. */
+export const withMeterSections = (sections: ReportSection[], categories: string[]): ReportSection[] => {
+  const present = new Set(categories.map(meterCategory));
+  return Object.keys(METER_SECTION_TITLES).reduce((all, category) => {
+    const missing = present.has(category) && bestSectionIndex(all.map(s => s.title), category) < 0;
+    return missing ? [...all, newMeterSection(category, all.length)!] : all;
+  }, sections);
+};
 
 /**
  * A section's date until someone picks one (YYYY-MM-DD): start + 1 day for "Day 2",

@@ -19,6 +19,7 @@ import WMPdfAnnotator from './pdf-annotator/WMPdfAnnotator';
 import type { PdfAnnotationData, SignedOnFile } from './pdf-annotator/types';
 import { clientLines, hasClientSignatureLine } from './pdf-annotator/signatureOnFile';
 import WMDocumentSignOnFile from './WMDocumentSignOnFile';
+import { usePhotoCategories } from './usePhotoCategories';
 import { useSignaturesOnFile } from '../client/ClientSignatureOnFile';
 import { parseSignatureFieldKey } from '../contract/fieldMappingConstants';
 import waterMitigationService from '../../services/waterMitigationService';
@@ -66,6 +67,26 @@ const DOCUMENT_TYPES: DocumentType[] = [
   }
 ];
 
+// The photos a document can be made from
+const DOCUMENT_PHOTO_CATEGORIES = [
+  'documentation',  // Documentation first for document creation
+  'uncategorized',
+  'wet-area',
+  'personal-properties',
+  'pre-mitigation-moving',
+  'demolition',
+  'containment',
+  'protection',
+  'drying-process',
+  'reading-wet',
+  'reading-drying',
+  'reading-dry',
+  // Meter photos filed before they went by reading
+  'day-1',
+  'day-2',
+  'day-3',
+];
+
 const SCAN_EFFECTS = [
   { label: 'None', value: 'none' },
   { label: 'Color scan', value: 'color_scan' },
@@ -85,6 +106,7 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
 }) => {
   const { isPhone: isMobile, sheetProps } = useSheetModal('tall');
   const queryClient = useQueryClient();
+  const photoCategories = usePhotoCategories(jobId, DOCUMENT_PHOTO_CATEGORIES);
   const [createModalVisible, setCreateModalVisible] = useState(false);
   const [uploadModalVisible, setUploadModalVisible] = useState(false);
   const [selectedDocType, setSelectedDocType] = useState<string | null>(null);
@@ -630,24 +652,7 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
                   allowMultiSelect={true}  // Always allow multi-select, handler will limit for EWA
                   selectedFiles={selectedPhotoIds}
                   onFileSelect={handlePhotoSelection}
-                  categories={[
-                    'documentation',  // Documentation first for document creation
-                    'uncategorized',
-                    'wet-area',
-                    'personal-properties',
-                    'pre-mitigation-moving',
-                    'demolition',
-                    'containment',
-                    'protection',
-                    'drying-process',
-                    'reading-wet',
-                    'reading-drying',
-                    'reading-dry',
-                    // Meter photos filed before they went by reading
-                    'day-1',
-                    'day-2',
-                    'day-3',
-                  ]}
+                  categories={photoCategories}
                   defaultCategory="documentation"  // Start with Documentation category selected
                   defaultViewMode="grid"
                   allowViewModeChange={false}

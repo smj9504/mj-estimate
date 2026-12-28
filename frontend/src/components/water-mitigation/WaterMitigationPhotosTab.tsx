@@ -29,6 +29,7 @@ import { magicPlanService } from '../../services/waterMitigationService';
 import { Pill } from '../common/ui';
 import { getCategoryLabel } from '../common/FileGallery/categoryColors';
 import { isOldDayCategory } from './reportSections';
+import { WM_PHOTO_CATEGORIES, usePhotoCategories } from './usePhotoCategories';
 import {
   addPendingUpload,
   getPendingUploads,
@@ -336,6 +337,7 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
   const screens = useBreakpoint();
   const isMobile = !screens.md;
   const queryClient = useQueryClient();
+  const photoCategories = usePhotoCategories(jobId, WM_PHOTO_CATEGORIES);
   const [currentProjectId, setCurrentProjectId] = useState(companycamProjectId);
   const importer = useCompanyCamImport({
     context: 'water-mitigation',
@@ -1215,13 +1217,13 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
                     onClick: () => handleAiClassify('uncategorized'),
                     disabled: aiClassifying,
                   },
-                  {
+                  ...(photoCategories.some(isOldDayCategory) ? [{
                     key: 'ai-old-days',
                     icon: <RobotOutlined />,
                     label: 'AI Classify (old Day 1–3 photos)',
                     onClick: () => handleAiClassify('old-days'),
                     disabled: aiClassifying,
-                  },
+                  }] : []),
                   {
                     key: 'ai-all',
                     icon: <ReloadOutlined />,
@@ -1322,25 +1324,7 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
           allowMultiSelect={true}
 
           // Water mitigation specific categories
-          categories={[
-            'uncategorized',
-            'property-overview',
-            'wet-area',
-            'personal-properties',
-            'pre-mitigation-moving',
-            'demolition',
-            'containment',
-            'protection',
-            'drying-process',
-            'reading-wet',
-            'reading-drying',
-            'reading-dry',
-            // Meter photos filed before they went by reading
-            'day-1',
-            'day-2',
-            'day-3',
-            'documentation',
-          ]}
+          categories={photoCategories}
           defaultViewMode="grid"
           allowViewModeChange={true}
 

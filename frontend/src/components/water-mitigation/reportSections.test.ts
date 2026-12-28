@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { bestSectionIndex, defaultSectionDate, isOldDayCategory, newReadingSection } from './reportSections';
+import { bestSectionIndex, defaultSectionDate, isOldDayCategory, newMeterSection, withMeterSections } from './reportSections';
 
 const best = (titles: string[], category: string) => titles[bestSectionIndex(titles, category)];
 
@@ -9,6 +9,8 @@ describe('bestSectionIndex', () => {
     expect(best(titles, 'day-2')).toBe('Day 2 - Drying');
     expect(best(titles, 'property-overview')).toBe('Property Overview');
     expect(bestSectionIndex(titles, 'documentation')).toBe(-1);
+    // There is no Day 3 section, and another day's is not a place for it
+    expect(bestSectionIndex(titles, 'day-3')).toBe(-1);
   });
 
   // Same cases as test_report_photo_relocation.py in the backend
@@ -33,12 +35,31 @@ describe('bestSectionIndex', () => {
   });
 });
 
-describe('newReadingSection', () => {
-  it('makes a section without a date for readings only', () => {
-    expect(newReadingSection('reading-dry', 4, 'two')).toMatchObject({
+describe('withMeterSections', () => {
+  const section = (title: string) => ({ ...newMeterSection('reading-dry', 0)!, id: title, title });
+  const titles = (sections: string[], categories: string[]) =>
+    withMeterSections(sections.map(section), categories).map(s => s.title);
+
+  it('adds what is missing, wettest first, whatever order the photos are in', () => {
+    expect(titles(['Demolition'], ['reading-dry', 'demolition', 'reading-wet', 'reading-dry', 'reading-drying'])).toEqual([
+      'Demolition', 'Moisture Readings - Wet', 'Moisture Readings - Drying', 'Moisture Readings - Dry',
+    ]);
+  });
+
+  it('keeps a place for the photos of older jobs in a report without Day sections', () => {
+    const template = ['Demolition', 'Moisture Readings - Wet', 'Moisture Readings - Drying', 'Moisture Readings - Dry'];
+    expect(titles(template, ['Day 3', 'day-1'])).toEqual([...template, 'Monitoring - Day 1', 'Monitoring - Day 3']);
+    expect(titles(template, ['reading-wet', 'documentation'])).toEqual(template);
+    expect(titles(['Monitoring - Day 1'], ['day-1'])).toEqual(['Monitoring - Day 1']);
+  });
+});
+
+describe('newMeterSection', () => {
+  it('makes a section without a date for meter photos only', () => {
+    expect(newMeterSection('reading-dry', 4, 'two')).toMatchObject({
       title: 'Moisture Readings - Dry', photos: [], layout: 'two', display_order: 4, section_date: '',
     });
-    expect(newReadingSection('documentation', 4)).toBeUndefined();
+    expect(newMeterSection('documentation', 4)).toBeUndefined();
   });
 });
 

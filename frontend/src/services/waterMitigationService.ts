@@ -579,6 +579,14 @@ export const waterMitigationService = {
       return response.data;
     },
 
+    // Whether a job still has meter photos filed under Day 1-3
+    hasOldDayPhotos: async (jobId: string): Promise<boolean> => {
+      const response = await api.get(`${BASE_URL}/jobs/${jobId}/photos`, {
+        params: { category_filter: 'day-1,day-2,day-3', page: 1, page_size: 1 },
+      });
+      return response.data.total > 0;
+    },
+
     // Get cached AI classification results for a job
     aiResults: async (jobId: string): Promise<{ total: number; results: AIClassifyResult[] }> => {
       const response = await api.get(`${BASE_URL}/jobs/${jobId}/ai-results`);
