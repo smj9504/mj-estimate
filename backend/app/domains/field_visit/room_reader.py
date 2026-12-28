@@ -74,12 +74,11 @@ async def _ask(image: bytes) -> Optional[Dict[str, Any]]:
         ai_classification_service,
     )
 
-    resized, mime_type = await asyncio.to_thread(_resize_image, image, max_size=1280)
+    resized, _, _ = await asyncio.to_thread(_resize_image, image, max_size=1280)
     text = await ai_classification_service._call_vision(
         prompt=ROOM_PROMPT,
         schema=ROOM_SCHEMA,
-        image_data=resized,
-        mime_type=mime_type,
+        images=[resized],
         max_output_tokens=256,
     )
     return _parse_json_response(text)

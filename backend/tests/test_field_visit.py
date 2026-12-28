@@ -2,7 +2,9 @@
 may repeat itself, the AI naming rooms without overruling anyone, photos moving to a
 claim, company scope, and the address lookup. On a throwaway SQLite database."""
 
+import asyncio
 from datetime import datetime
+import io
 from pathlib import Path
 import sqlite3
 import sys
@@ -11,6 +13,7 @@ import uuid
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from PIL import Image
 import pytest
 import sqlalchemy as sa
 from sqlalchemy.dialects.postgresql import JSONB
@@ -895,3 +898,24 @@ def test_the_screen_is_told_when_there_is_no_address(env, monkeypatch):
     response = env.api.get('/api/field-visits/reverse-geocode', params={'lat': 38.8, 'lng': -77.3})
     assert response.status_code == 503
     assert env.api.get('/api/field-visits/reverse-geocode', params={'lat': 99, 'lng': 0}).status_code == 422
+
+
+def test_a_room_photo_is_sent_to_the_vision_model(monkeypatch):
+    # Down to the request itself: the call is shared with the mitigation photo classifier
+    from app.domains.water_mitigation.ai_classification_service import ai_classification_service
+    sent = []
+
+    async def claude(prompt, schema, images, note=''):
+        sent.append((prompt, images))
+        return '{"room": "kitchen", "basement": false, "confident": true}'
+
+    monkeypatch.setattr(room_reader.settings, 'ANTHROPIC_API_KEY', 'a-key')
+    monkeypatch.setattr(ai_classification_service, '_call_anthropic', claude)
+    photo = io.BytesIO()
+    Image.new('RGB', (1600, 1200), 'white').save(photo, format='JPEG')
+
+    reading = asyncio.run(room_reader._ask(photo.getvalue()))
+
+    assert reading == {'room': 'kitchen', 'basement': False, 'confident': True}
+    (prompt, images), = sent
+    assert prompt == room_reader.ROOM_PROMPT and Image.open(io.BytesIO(images[0])).size == (1280, 960)
