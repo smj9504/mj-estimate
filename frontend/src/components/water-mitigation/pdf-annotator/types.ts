@@ -40,6 +40,14 @@ export interface PdfSignatureAnnotation {
   fieldType?: string;
   /** Signer role from the template mapping (homeowner | company_rep | witness) */
   signerRole?: string;
+  /** The client's signature on file, put on by the office rather than signed here */
+  onFile?: boolean;
+}
+
+/** Sent with a save that put the client's signature on file on the document */
+export interface SignedOnFile {
+  /** What the person confirmed, for the claim's activity log */
+  authorizationText: string;
 }
 
 export interface PageAnnotations {

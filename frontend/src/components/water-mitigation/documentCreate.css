@@ -333,6 +333,59 @@
   margin-top: 16px;
 }
 
+/* The client's signature on file: making the document, and in the annotator */
+.wdc-sign {
+  margin-top: 20px;
+}
+.wdc-sign > .wdc-hint {
+  margin: 0;
+}
+.wdc-onfile-none {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  font-size: 13px;
+  color: var(--color-neutral-600);
+}
+.wdc-onfile {
+  margin-top: 8px;
+  padding: 12px 16px;
+  background: var(--color-surface);
+  border: 1px solid var(--color-neutral-400);
+  border-radius: 8px;
+}
+.wdc-onfile .wdc-hint,
+.wdc-onfile-pop .wdc-hint {
+  margin: 8px 0;
+}
+.wdc-onfile-marks {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 16px;
+}
+.wdc-onfile-sig {
+  height: 56px;
+  max-width: 220px;
+  object-fit: contain;
+}
+.wdc-onfile-initials {
+  height: 40px;
+  max-width: 96px;
+  object-fit: contain;
+}
+.wdc-onfile-pop {
+  width: 300px;
+  max-width: calc(100vw - 56px);
+}
+.wdc-onfile-actions {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
 /* Crop */
 .wdc-crop-head {
   display: flex;

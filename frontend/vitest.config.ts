@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
  * Vitest setup for the sketch geometry layer, the bathroom, kitchen and flooring estimate helpers,
  * the claim follow-up helpers, the todo board helpers, the screen catalog,
  * the contract signature lines, the on-site signing dates, the claim photo viewer's
- * zoom and category helpers, the packing item edits, the cheat sheet's views and
+ * zoom and category helpers, the signature on file on water mitigation documents, the packing item edits, the cheat sheet's views and
  * the shared utils.
  *
  * Deliberately narrow for now. Two constraints shape this config:
@@ -32,6 +32,7 @@ export default defineConfig({
       'src/components/common/FileGallery/**/*.test.ts',
       'src/components/bathroom-estimate/**/*.test.ts',
       'src/components/contract/**/*.test.ts',
+      'src/components/water-mitigation/**/*.test.ts',
       'src/components/cabinet-estimate/**/*.test.ts',
       'src/components/flooring-estimate/**/*.test.ts',
       'src/components/rebuild-estimate/**/*.test.ts',

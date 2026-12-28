@@ -1162,6 +1162,7 @@ const WaterMitigationDetail: React.FC = () => {
                   dateOfLoss={job.date_of_loss}
                   mitigationStartDate={job.mitigation_start_date}
                   companyId={job.company_id}
+                  client={jobClient}
                   isActive={activeTab === 'documents'}
                   onJobDataChange={loadJob}
                   canEditInvoices={!limited}

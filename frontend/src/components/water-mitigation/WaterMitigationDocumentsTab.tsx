@@ -16,7 +16,11 @@ import { useSheetModal } from '../common/ui';
 import WMDocumentList from './WMDocumentList';
 import WMDocumentUploadModal from './WMDocumentUploadModal';
 import WMPdfAnnotator from './pdf-annotator/WMPdfAnnotator';
-import type { PdfAnnotationData } from './pdf-annotator/types';
+import type { PdfAnnotationData, SignedOnFile } from './pdf-annotator/types';
+import { clientLines, hasClientSignatureLine } from './pdf-annotator/signatureOnFile';
+import WMDocumentSignOnFile from './WMDocumentSignOnFile';
+import { useSignaturesOnFile } from '../client/ClientSignatureOnFile';
+import { parseSignatureFieldKey } from '../contract/fieldMappingConstants';
 import waterMitigationService from '../../services/waterMitigationService';
 import api from '../../services/api';
 import './documentCreate.css';
@@ -27,6 +31,7 @@ interface WaterMitigationDocumentsTabProps {
   dateOfLoss?: string;  // Date of loss from job data
   mitigationStartDate?: string;  // Mitigation start date (required for EWA)
   companyId?: string;  // Assigned company ID for fetching contract templates
+  client?: { id: string; name: string } | null;  // The client the job is under, whose signature on file can be used
   isActive?: boolean;
   onJobDataChange?: () => void;  // Callback when job data changes (e.g., invoice amount sync)
   canEditInvoices?: boolean;  // Off for the Water Mitigation (View) grant
@@ -73,6 +78,7 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
   dateOfLoss,
   mitigationStartDate,
   companyId,
+  client,
   isActive,
   onJobDataChange,
   canEditInvoices = true,
@@ -101,6 +107,10 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
   const [createSource, setCreateSource] = useState<'photos' | 'template'>('photos');
   const [selectedTemplateId, setSelectedTemplateId] = useState<string | null>(null);
   const [generatingFromTemplate, setGeneratingFromTemplate] = useState(false);
+  // Sign the client's lines from their signature on file, once the person says they allowed it
+  const [signOnFile, setSignOnFile] = useState(false);
+  const [authorized, setAuthorized] = useState(false);
+  const [signOnOpen, setSignOnOpen] = useState(false);
   const documentListRef = useRef<any>(null);
   // The gallery's cards keep the selection handler from when they last redrew
   const selectedDocTypeRef = useRef(selectedDocType);
@@ -121,6 +131,21 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
   // Shown disabled so a WM template that isn't set up yet doesn't silently disappear
   const unmappedTemplates = wmTemplates.filter((t: any) => !t.field_mappings);
 
+  const { data: onFile } = useSignaturesOnFile(client?.id, createModalVisible || annotatorOpen);
+  const signerName = onFile?.signature?.signer_name || client?.name || 'The client';
+  // The selected template's signature, initials and date lines
+  const templateLines = React.useMemo(() => {
+    try {
+      const mappings = JSON.parse(contractTemplates.find((t: any) => t.id === selectedTemplateId)?.field_mappings || '[]');
+      return (mappings as any[]).flatMap(m => parseSignatureFieldKey(m.fieldKey || '') ?? []);
+    } catch {
+      return [];
+    }
+    // contractTemplates is filtered anew on every render; templatesData is what changes it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [templatesData, selectedTemplateId]);
+  const signingOnFile = signOnFile && !!onFile?.signature && hasClientSignatureLine(templateLines);
+
   // Background refresh when tab becomes active
   const prevActiveRef = useRef(isActive);
   React.useEffect(() => {
@@ -138,6 +163,8 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
     setCompressPdf(false);
     setScanEffect(undefined);
     setSelectedTemplateId(null);
+    setSignOnFile(false);
+    setAuthorized(false);
   };
 
   const handleCreateDocument = () => {
@@ -268,6 +295,10 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
       setEditingSourceUrl(sourceUrl);
       setEditingDocType(selectedDocType || undefined);
       setEditingFilename(result.filename);
+      // Not the lines of a template document opened before it
+      setEditingTemplateId(undefined);
+      setEditingSignatureFields(undefined);
+      setSignOnOpen(false);
       setAnnotatorOpen(true);
 
       message.success('PDF generated. You can now annotate it.');
@@ -304,12 +335,15 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
       setEditingDocType(selectedDocType || undefined);
       setEditingTemplateId(templateId);
       setEditingSignatureFields(signatureFields);
+      setSignOnOpen(signingOnFile && authorized);
       setAnnotatorOpen(true);
 
       // Close create modal
       setCreateModalVisible(false);
       setSelectedTemplateId(null);
       setSelectedDocType(null);
+      setSignOnFile(false);
+      setAuthorized(false);
 
       message.destroy();
     } catch (error: any) {
@@ -338,6 +372,7 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
     setEditingDocType(undefined);
     setEditingTemplateId(undefined);
     setEditingSignatureFields(undefined);
+    setSignOnOpen(false);
     setAnnotatorOpen(true);
   };
 
@@ -357,6 +392,7 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
     // Here" overlays reappear when re-editing.
     setEditingTemplateId(templateId);
     setEditingSignatureFields(signatureFields);
+    setSignOnOpen(false);
 
     // source-pdf endpoint returns clean PDF:
     // - New docs: returns stored original (unannotated) PDF
@@ -376,7 +412,7 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
     setAnnotatorOpen(true);
   }, []);
 
-  const handleAnnotatorSave = async (pdfBlob: Blob, filename: string, annotationData: PdfAnnotationData, sourcePdfBlob?: Blob) => {
+  const handleAnnotatorSave = async (pdfBlob: Blob, filename: string, annotationData: PdfAnnotationData, sourcePdfBlob?: Blob, signedOnFile?: SignedOnFile) => {
     await waterMitigationService.documents.uploadAnnotatedPdf(
       jobId,
       pdfBlob,
@@ -385,7 +421,8 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
       editingDocumentId,
       editingDocType,
       sourcePdfBlob,
-      editingTemplateId
+      editingTemplateId,
+      signedOnFile
     );
     setAnnotatorOpen(false);
     documentListRef.current?.refresh();
@@ -459,7 +496,7 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
               type="primary"
               icon={<FormOutlined />}
               onClick={handleGenerateFromTemplate}
-              disabled={!selectedTemplateId}
+              disabled={!selectedTemplateId || (signingOnFile && !authorized)}
               loading={generatingFromTemplate}
             >
               Open in Annotator
@@ -513,6 +550,8 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
                       aria-pressed={isSelected}
                       onClick={() => {
                         setSelectedTemplateId(tmpl.id);
+                        // The client allowed it for a document, so another one asks again
+                        if (tmpl.id !== selectedTemplateId) setAuthorized(false);
                         // Auto-set document type from template type
                         const typeMap: Record<string, string> = {
                           certificate_of_satisfaction: 'COS',
@@ -538,6 +577,23 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
                   );
                 })}
               </div>
+            )}
+            {selectedTemplateId && client && onFile && templateLines.length > 0 && (
+              <WMDocumentSignOnFile
+                clientId={client.id}
+                clientName={client.name}
+                onFile={onFile}
+                signerName={signerName}
+                hasLine={hasClientSignatureLine(templateLines)}
+                hasInitialLine={clientLines(templateLines).some(line => line.fieldType === 'initial')}
+                signing={signOnFile}
+                onSigning={(signing) => {
+                  setSignOnFile(signing);
+                  setAuthorized(false);
+                }}
+                authorized={authorized}
+                onAuthorize={setAuthorized}
+              />
             )}
             {unmappedTemplates.length > 0 && (
               <div className="wdc-unmapped">
@@ -744,6 +800,9 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
           documentType={editingDocType}
           defaultFilename={editingFilename}
           signatureFields={editingSignatureFields}
+          signaturesOnFile={onFile}
+          clientName={client?.name}
+          signOnOpen={signOnOpen}
           onSave={handleAnnotatorSave}
           onClose={() => setAnnotatorOpen(false)}
         />

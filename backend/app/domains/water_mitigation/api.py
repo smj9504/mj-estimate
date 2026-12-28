@@ -3690,6 +3690,9 @@ async def upload_annotated_pdf(
     document_type: str = Form(None),
     template_id: str = Form(None),
     source_pdf_file: Optional[UploadFile] = File(None),
+    signature_on_file: bool = Form(False),
+    authorized: bool = Form(False),
+    authorization_text: str = Form(None),
     service: WaterMitigationService = Depends(get_wm_service),
     db: DatabaseSession = Depends(get_db_session),
     current_staff=Depends(get_current_staff)
@@ -3703,10 +3706,13 @@ async def upload_annotated_pdf(
     document_type: Document type (COS, EWA, etc.). Defaults to 'annotated_pdf'.
     template_id: ContractTemplate this document was generated from, if any.
         Lets re-edit re-derive signature/initial field placements.
+    signature_on_file: The client's signature on file was put on it just now.
+        authorized and authorization_text are what the person confirmed.
     """
     import json
     import os
 
+    from . import signature_on_file as on_file_signing
     from .models import WMDocument
 
     if document_id:
@@ -3719,6 +3725,16 @@ async def upload_annotated_pdf(
 
         safe_filename = filename if filename.endswith('.pdf') else f"{filename}.pdf"
         resolved_doc_type = document_type or "annotated_pdf"
+
+        # Before anything is stored, so a refusal leaves no file behind
+        on_file_use = None
+        if signature_on_file:
+            try:
+                on_file_use = on_file_signing.check_use(
+                    db, current_staff, job_id, authorized, authorization_text
+                )
+            except ValueError as e:
+                raise HTTPException(status_code=400, detail=str(e))
 
         # Read PDF content and upload to cloud storage
         content = await pdf_file.read()
@@ -3774,6 +3790,10 @@ async def upload_annotated_pdf(
                 update_data["template_id"] = template_id
 
             updated = service.document_repo.update(document_id, update_data)
+            if on_file_use:
+                on_file_signing.log_use(
+                    db, on_file_use, safe_filename[:-len('.pdf')], document_id, current_staff.id
+                )
             db.commit()
             return _attach_signature_fields(db, [updated])[0]
         else:
@@ -3799,6 +3819,10 @@ async def upload_annotated_pdf(
                 document_data["source_storage_file_id"] = source_pdf_info["storage_file_id"]
 
             created = service.document_repo.create(document_data)
+            if on_file_use:
+                on_file_signing.log_use(
+                    db, on_file_use, safe_filename[:-len('.pdf')], created.id, current_staff.id
+                )
             db.commit()
             return _attach_signature_fields(db, [created])[0]
 

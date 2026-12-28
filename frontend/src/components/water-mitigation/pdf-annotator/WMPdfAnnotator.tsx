@@ -12,7 +12,13 @@ import { PDFDocument, rgb, StandardFonts } from 'pdf-lib';
 import * as pdfjs from 'pdfjs-dist';
 import WMPdfToolbar from './WMPdfToolbar';
 import WMSignaturePad from './WMSignaturePad';
+import WMSignatureOnFile from './WMSignatureOnFile';
 import ContractSignatureOverlay from '../../contract/ContractSignatureOverlay';
+import { onFileAuthorization } from '../../contract/signatureLines';
+import {
+  clientLines, dateAnnotation, dateTextId, fillFromFile, fitInBox, type FileMark,
+} from './signatureOnFile';
+import type { SignatureOnFileKind, SignaturesOnFile } from '../../../types/client';
 import type {
   PdfAnnotationData,
   PdfTextAnnotation,
@@ -21,6 +27,7 @@ import type {
   AnnotatorState,
   AnnotationTool,
   SignatureFieldPlacement,
+  SignedOnFile,
 } from './types';
 import { DEFAULT_ANNOTATOR_STATE } from './types';
 
@@ -48,7 +55,16 @@ interface WMPdfAnnotatorProps {
    *  template's field mappings. When present, clickable "Sign Here" boxes are
    *  rendered at these positions so signing lands exactly where mapped. */
   signatureFields?: SignatureFieldPlacement[];
-  onSave: (pdfBlob: Blob, filename: string, annotationData: PdfAnnotationData, sourcePdfBlob?: Blob) => Promise<void>;
+  /** The client's signature and initials on file, offered for signing */
+  signaturesOnFile?: SignaturesOnFile | null;
+  /** The client, when what's on file doesn't name who signed */
+  clientName?: string;
+  /** Open with the client's lines signed from the file: the person already
+   *  confirmed, making the document, that the client allowed it */
+  signOnOpen?: boolean;
+  onSave: (
+    pdfBlob: Blob, filename: string, annotationData: PdfAnnotationData, sourcePdfBlob?: Blob, signedOnFile?: SignedOnFile,
+  ) => Promise<void>;
   onClose: () => void;
 }
 
@@ -68,6 +84,16 @@ const loadImage = (src: string) => new Promise<HTMLImageElement>((resolve, rejec
   img.src = src;
 });
 
+const loadMark = async (item?: { image: string } | null): Promise<(FileMark & { element: HTMLImageElement }) | null> => {
+  if (!item) return null;
+  const element = await loadImage(item.image);
+  return { image: item.image, width: element.naturalWidth, height: element.naturalHeight, element };
+};
+
+const todayText = () => new Date().toLocaleDateString('en-US', {
+  year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
 const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
   jobId,
   documentId,
@@ -76,6 +102,9 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
   documentType,
   defaultFilename,
   signatureFields,
+  signaturesOnFile,
+  clientName,
+  signOnOpen,
   onSave,
   onClose,
 }) => {
@@ -92,6 +121,12 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
   // ID of the template signature field currently being signed via the field
   // overlay flow. Null when the pad was opened via the free-placement toolbar.
   const [activeFieldId, setActiveFieldId] = useState<string | null>(null);
+  // The client allowed their signature on file to be used on this document
+  const [authorized, setAuthorized] = useState(!!signOnOpen);
+  // The marks put on from the file since it was opened, so saving says so once
+  const placedFromFileRef = useRef(new Set<string>());
+  // The line just signed from the file, to scroll to: it's usually at the foot of the page
+  const [shownLineId, setShownLineId] = useState<string | null>(null);
 
   // Per-page annotations
   const [annotations, setAnnotations] = useState<Record<number, PageAnnotations>>({});
@@ -474,23 +509,10 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
   const handleFieldClick = (field: SignatureFieldPlacement) => {
     if (field.fieldType === 'date_signed') {
       // Fill immediately with today's date as a text annotation at the field position
-      const today = new Date().toLocaleDateString('en-US', {
-        year: 'numeric', month: '2-digit', day: '2-digit',
-      });
+      const today = todayText();
       updateCurrentAnnotations(prev => {
-        const existingIdx = prev.texts.findIndex(t => t.id === `field_${field.id}`);
-        const dateText: PdfTextAnnotation = {
-          id: `field_${field.id}`,
-          pageIndex: annotatorState.currentPage,
-          x: field.x,
-          y: field.y + (field.height - 0.02) / 2,
-          text: today,
-          fontSize: 12,
-          fontFamily: 'Arial',
-          color: '#000000',
-          bold: false,
-          italic: false,
-        };
+        const existingIdx = prev.texts.findIndex(t => t.id === dateTextId(field));
+        const dateText = dateAnnotation(field, today);
         if (existingIdx >= 0) {
           const texts = [...prev.texts];
           texts[existingIdx] = dateText;
@@ -513,22 +535,10 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
     const img = await loadImage(imageData);
     const existing = getFieldAnnotation(field.id);
 
-    // Fit in page pixel space, since normalized x/y units differ per axis
-    const pw = currentPageData.width;
-    const ph = currentPageData.height;
-    const boxW = field.width * pw;
-    const boxH = field.height * ph;
-    const fit = Math.min(boxW / img.naturalWidth, boxH / img.naturalHeight);
-    const sigW = img.naturalWidth * fit;
-    const sigH = img.naturalHeight * fit;
-
     const newSig: PdfSignatureAnnotation = {
       id: existing?.id || genId(),
       pageIndex: field.pageIndex,
-      x: field.x + (boxW - sigW) / 2 / pw,
-      y: field.y + (boxH - sigH) / 2 / ph,
-      width: sigW / pw,
-      height: sigH / ph,
+      ...fitInBox(field, { width: img.naturalWidth, height: img.naturalHeight }, currentPageData),
       imageData,
       fieldId: field.id,
       fieldType: field.fieldType,
@@ -550,10 +560,12 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
 
   // --- Signature ---
 
-  const handleSignatureSave = async (imageData: string) => {
+  /** Put a signature on this page, to be dragged into place. fromFile: which of
+   *  the client's marks on file it is. */
+  const handleSignatureSave = async (imageData: string, fromFile?: SignatureOnFileKind) => {
     if (!currentPageData) return;
     const img = await loadImage(imageData);
-    const sigWidth = 0.25; // 25% of page width
+    const sigWidth = fromFile === 'initial' ? 0.08 : 0.25; // of the page width
     const sigHeight = (sigWidth * currentPageData.width * img.naturalHeight)
       / (img.naturalWidth * currentPageData.height);
 
@@ -565,7 +577,9 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
       width: sigWidth,
       height: sigHeight,
       imageData,
+      ...(fromFile ? { onFile: true } : {}),
     };
+    if (fromFile) placedFromFileRef.current.add(newSig.id);
 
     sigImagesRef.current[newSig.id] = img;
     updateCurrentAnnotations(prev => ({
@@ -577,6 +591,75 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
     setAnnotatorState(prev => ({ ...prev, selectedAnnotationId: newSig.id, tool: 'select' }));
     message.success('Signature added. Drag to move, use handles to resize.');
   };
+
+  // --- The client's signature on file ---
+
+  const signerName = signaturesOnFile?.signature?.signer_name
+    || signaturesOnFile?.initial?.signer_name || clientName || 'The client';
+
+  const emptyClientLines = clientLines(signatureFields)
+    .filter(field => field.fieldType !== 'date_signed' && !getFieldAnnotation(field.id)).length;
+
+  /** The client's empty lines, on every page, signed from the file */
+  const signFromFile = async () => {
+    try {
+      const [signature, initial] = await Promise.all([
+        loadMark(signaturesOnFile?.signature), loadMark(signaturesOnFile?.initial),
+      ]);
+      const result = fillFromFile({
+        fields: signatureFields, marks: { signature, initial }, pages: renderedPages, annotations,
+        today: todayText(), newId: genId,
+      });
+      if (result.placed.length === 0) {
+        message.warning("Nothing on file fits this document's empty lines");
+        return;
+      }
+      result.placed.forEach(({ id, image }) => {
+        const mark = image === initial?.image ? initial : signature;
+        if (mark) sigImagesRef.current[id] = mark.element;
+        placedFromFileRef.current.add(id);
+      });
+      setAnnotations(result.annotations);
+      setAnnotatorState(prev => ({
+        ...prev, currentPage: result.first?.pageIndex ?? prev.currentPage, selectedAnnotationId: null, tool: 'select',
+      }));
+      setShownLineId(result.first?.id ?? null);
+      const done = `Signed with ${signerName}'s signature on file. Check it, then save.`;
+      if (result.left > 0) {
+        message.warning(`${done} ${result.left} of the client's lines still ${result.left === 1 ? 'needs' : 'need'} signing.`);
+      } else {
+        message.success(done);
+      }
+    } catch {
+      message.error("Couldn't read the signature on file");
+    }
+  };
+
+  useEffect(() => {
+    if (!shownLineId) return;
+    containerRef.current?.querySelector(`[data-line="${CSS.escape(shownLineId)}"]`)?.scrollIntoView({ block: 'center' });
+    setShownLineId(null);
+  }, [shownLineId]);
+
+  const placeFromFile = async (kind: SignatureOnFileKind) => {
+    const image = signaturesOnFile?.[kind]?.image;
+    if (!image) return;
+    try {
+      await handleSignatureSave(image, kind);
+    } catch {
+      message.error("Couldn't read the signature on file");
+    }
+  };
+
+  // Opened to be signed: once its pages, which the lines are measured on, are in
+  const signedOnOpenRef = useRef(false);
+  useEffect(() => {
+    if (!signOnOpen || signedOnOpenRef.current || renderedPages.length === 0) return;
+    signedOnOpenRef.current = true;
+    signFromFile();
+    // Runs once, with the pages; signFromFile is new on every render
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [signOnOpen, renderedPages]);
 
   // --- Save ---
 
@@ -626,7 +709,10 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
         for (const sig of pageAnns.signatures) {
           try {
             const base64 = sig.imageData.split(',')[1];
-            const sigImage = await pdfDoc.embedPng(Uint8Array.from(atob(base64), c => c.charCodeAt(0)));
+            const bytes = Uint8Array.from(atob(base64), c => c.charCodeAt(0));
+            // One on file may be a JPEG; the pad's are PNG
+            const sigImage = sig.imageData.startsWith('data:image/jpeg')
+              ? await pdfDoc.embedJpg(bytes) : await pdfDoc.embedPng(bytes);
             const x = sig.x * pw;
             const y = ph - (sig.y * ph) - (sig.height * ph);
             page.drawImage(sigImage, {
@@ -652,10 +738,15 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
 
       // Pass original (unannotated) PDF as source for clean re-editing
       const sourcePdfBlob = new Blob([pdfBytes], { type: 'application/pdf' });
-      await onSave(blob, pdfFilename, annotationData, sourcePdfBlob);
+      const usedFile = Object.values(annotations)
+        .some(page => page.signatures.some(sig => sig.onFile && placedFromFileRef.current.has(sig.id)));
+      await onSave(
+        blob, pdfFilename, annotationData, sourcePdfBlob,
+        usedFile ? { authorizationText: onFileAuthorization(signerName) } : undefined,
+      );
       message.success('PDF saved successfully');
     } catch (err: any) {
-      message.error(`Failed to save PDF: ${err.message}`);
+      message.error(`Failed to save PDF: ${err.response?.data?.detail || err.message}`);
       console.error('Save error:', err);
     } finally {
       setSaving(false);
@@ -739,6 +830,17 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
         onZoomOut={handleZoomOut}
         saving={saving}
         hasSelection={!!annotatorState.selectedAnnotationId}
+        signingTools={signaturesOnFile && (
+          <WMSignatureOnFile
+            onFile={signaturesOnFile}
+            signerName={signerName}
+            authorized={authorized}
+            onAuthorize={setAuthorized}
+            emptyLines={emptyClientLines}
+            onFill={signFromFile}
+            onPlace={placeFromFile}
+          />
+        )}
       />
 
       {/* Canvas Area */}
@@ -848,12 +950,13 @@ const WMPdfAnnotator: React.FC<WMPdfAnnotatorProps> = ({
                 the signer redo it, without double-drawing the image. */}
             {currentPageFields.map(field => {
               const isFilled = field.fieldType === 'date_signed'
-                ? currentAnnotations.texts.some(t => t.id === `field_${field.id}`)
+                ? currentAnnotations.texts.some(t => t.id === dateTextId(field))
                 : !!getFieldAnnotation(field.id);
               if (isFilled) {
                 return (
                   <div
                     key={field.id}
+                    data-line={field.id}
                     onClick={() => handleFieldClick(field)}
                     style={{
                       position: 'absolute',

@@ -3,7 +3,8 @@
  * The client header says whether there is one; its sheet shows them, how and
  * by whom they were kept, and lets staff draw, type or upload them, or take
  * them off file. The office signs a new contract's client lines with them from
- * Generate Contract on a claim; on site, the customer can use them or keep the
+ * Generate Contract on a claim, and a water mitigation document's from the
+ * job's Documents tab; on site, the customer can use them or keep the
  * signature they just drew.
  */
 
@@ -204,8 +205,8 @@ export const ClientSignatureSheet: React.FC<SheetProps> = ({ open, onClose, clie
       footer={<Button type="primary" onClick={onClose}>Done</Button>}
     >
       <p className="csig-lead">
-        The office can sign {clientName}&apos;s lines on a new contract with these, from Generate Contract
-        on a claim. On site, they can be used too, and a customer can keep the signature they draw.
+        The office can sign {clientName}&apos;s lines with these, on a new contract from Generate Contract
+        on a claim and on a water mitigation job&apos;s documents. On site, they can be used too, and a customer can keep the signature they draw.
       </p>
 
       {isLoading && <Skeleton active paragraph={{ rows: 5 }} />}

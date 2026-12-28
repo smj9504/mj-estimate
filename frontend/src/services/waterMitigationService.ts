@@ -768,7 +768,9 @@ export const waterMitigationService = {
       documentId?: string,
       documentType?: string,
       sourcePdfBlob?: Blob,
-      templateId?: string
+      templateId?: string,
+      /** The client's signature on file was put on it, with what the person confirmed */
+      signedOnFile?: { authorizationText: string }
     ): Promise<any> => {
       const formData = new FormData();
       formData.append('pdf_file', pdfBlob, filename);
@@ -778,6 +780,11 @@ export const waterMitigationService = {
       if (documentType) formData.append('document_type', documentType);
       if (sourcePdfBlob) formData.append('source_pdf_file', sourcePdfBlob, `source_${filename}`);
       if (templateId) formData.append('template_id', templateId);
+      if (signedOnFile) {
+        formData.append('signature_on_file', 'true');
+        formData.append('authorized', 'true');
+        formData.append('authorization_text', signedOnFile.authorizationText);
+      }
 
       const response = await api.post(
         `${BASE_URL}/jobs/${jobId}/documents/upload-annotated-pdf`,

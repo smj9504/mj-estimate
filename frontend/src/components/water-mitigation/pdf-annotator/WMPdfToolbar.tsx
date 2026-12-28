@@ -38,6 +38,8 @@ interface WMPdfToolbarProps {
   onZoomOut: () => void;
   saving: boolean;
   hasSelection: boolean;
+  /** More ways to sign, after the tools */
+  signingTools?: React.ReactNode;
 }
 
 const WMPdfToolbar: React.FC<WMPdfToolbarProps> = ({
@@ -55,6 +57,7 @@ const WMPdfToolbar: React.FC<WMPdfToolbarProps> = ({
   onZoomOut,
   saving,
   hasSelection,
+  signingTools,
 }) => {
   return (
     <div style={{
@@ -93,6 +96,7 @@ const WMPdfToolbar: React.FC<WMPdfToolbarProps> = ({
           />
         </Tooltip>
       </Space.Compact>
+      {signingTools}
 
       <Divider type="vertical" style={{ height: 20, margin: '0 2px' }} />
 
