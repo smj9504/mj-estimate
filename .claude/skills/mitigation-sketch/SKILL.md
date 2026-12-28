@@ -51,7 +51,7 @@ SimpleWorks (simple-works.vercel.app) is this repo's own app. The API lives on t
   - Photos far from the job dates may belong to another job or visit. Leave them out of the counts, say so, and ask. On Lewiston, basement photos dated 11 months earlier showed a different setup (5 AM + DH + AS) from the job-day photos (4 AM).
   - Readings filed as day 1 / 2 / 3 but all taken on one day don't support 3 days of drying. Report it, and don't write a number of monitoring days as fact.
   - A photo with no poly up over an open demo area, timed after the containment photos, also gets a warning.
-- **Photo categories** (from CompanyCam): `containment`, `protection`, `demolition`, `drying-process`, `day-1/2/3` (moisture readings), `wet-area`, `property-overview`. Categories are often missing or mixed, so judge from the content.
+- **Photo categories** (from CompanyCam): `containment`, `protection`, `demolition`, `drying-process`, `reading-wet/drying/dry` (moisture readings by what the meter shows), `day-1/2/3` (moisture readings filed before that), `wet-area`, `property-overview`. Categories are often missing or mixed, so judge from the content.
 - **Telling equipment apart:**
   - Air mover (AM): blue low-profile Mounto-type units, lying flat or standing.
   - Axial AM: a larger square body with a round fan.

@@ -13,7 +13,7 @@ from datetime import date, datetime, timedelta
 from io import BytesIO
 from pathlib import Path
 from typing import Any, Dict, List, Optional
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import UploadFile
 from PIL import Image
@@ -38,6 +38,7 @@ from .models import (
     WMPhotoCategory,
     WMReportConfig,
 )
+from .moisture_reading import READING_SECTION_TITLES
 from .repository import (
     PhotoCategoryRepository,
     WaterMitigationJobRepository,
@@ -61,12 +62,14 @@ UPLOAD_DIR = Path("uploads/water_mitigation/photos")
 
 _MATCH_SEPARATORS = re.compile(r"[\s\-_:,]+")
 _DAY_PATTERN = re.compile(r"day\s*(\d+)", re.IGNORECASE)
+_READING_CATEGORY = re.compile(r"^reading[\s\-_]+(wet|drying|dry)$", re.IGNORECASE)
+_READING_SECTION = re.compile(r"\breadings?\b(?:.*\b(wet|drying|dry)\b)?", re.IGNORECASE)
 
 
 def _normalize_for_matching(text: str) -> List[str]:
     """Token variants of a section title / photo category.
 
-    Mirrors normalizeForMatching in WaterMitigationReportTab.tsx — keep the
+    Mirrors normalizeForMatching in reportSections.ts (frontend) — keep the
     two in sync so server-side relocation picks the same section the
     report builder's Auto-Assign does.
     """
@@ -89,9 +92,23 @@ def _normalize_for_matching(text: str) -> List[str]:
 
 
 def _section_match_score(section_title: str, photo_category: str) -> int:
-    """Mirrors calculateMatchScore in WaterMitigationReportTab.tsx."""
+    """Mirrors calculateMatchScore in reportSections.ts (frontend)."""
     if not section_title or not photo_category:
         return 0
+
+    # "dry" is also part of "Drying Process", so readings only match reading sections
+    reading = _READING_CATEGORY.match(photo_category.strip())
+    reading_section = _READING_SECTION.search(section_title)
+    section_state = (reading_section.group(1) or "").lower() if reading_section else ""
+    if reading:
+        if not reading_section:
+            return 0
+        if not section_state:
+            return 100
+        return 300 if section_state == reading.group(1).lower() else 0
+    if section_state:
+        return 0
+
     score = 0
     for s_token in _normalize_for_matching(section_title):
         for c_token in _normalize_for_matching(photo_category):
@@ -1717,7 +1734,9 @@ class WaterMitigationService:
 
         Only a photo still sitting in the section Auto-Assign picks for its OLD
         category is moved — that's an auto-placed photo, so it should follow its
-        category; if its new category matches no section, it leaves the report.
+        category; if its new category matches no section, it leaves the report. A
+        moisture reading gets a section of its own instead, so refiling the old
+        Day 1-3 photos doesn't empty the report.
         A photo the user put somewhere else by hand stays put. Photos not in the
         report are never added. Does not commit.
 
@@ -1761,6 +1780,17 @@ class WaterMitigationService:
                 target = _best_section_index(sections, change["new_category"])
                 if target == source:
                     continue
+                if target is None and change["new_category"] in READING_SECTION_TITLES:
+                    target = len(sections)
+                    sections.append({
+                        "id": str(uuid4()),
+                        "title": READING_SECTION_TITLES[change["new_category"]],
+                        "summary": "",
+                        "photos": [],
+                        "layout": sections[source].get("layout") or "four",
+                        "display_order": target,
+                        "section_date": "",
+                    })
 
                 sections[source]["photos"] = [
                     p for p in source_photos if str(p.get("photo_id")) != photo_id
@@ -2171,6 +2201,7 @@ class WaterMitigationService:
         total_companycam = 0
         videos_synced = 0
         errors = []
+        auto_filed = {}  # photo_id -> (photo, category before the AI's)
 
         # Initialize CompanyCam client with connection pooling
         companycam_client = CompanyCamClient()
@@ -2514,7 +2545,11 @@ class WaterMitigationService:
                                         # Auto-apply category if confidence >= 0.7
                                         category = ai_result.get("category", "uncategorized")
                                         confidence = ai_result.get("confidence", 0)
-                                        if category != "uncategorized" and confidence >= 0.7:
+                                        if (
+                                            category != "uncategorized" and confidence >= 0.7
+                                            and not ai_result.get("needs_review")
+                                        ):
+                                            auto_filed[wm_photo_id] = (wm_photo, wm_photo.category)
                                             wm_photo.category = category
                                 except Exception as ai_err:
                                     logger.warning(
@@ -2557,6 +2592,15 @@ class WaterMitigationService:
                 errors.append(error_msg)
                 logger.error(error_msg, exc_info=True)
                 has_more = False
+
+          # Only now can a reading be held against other shots of the same spot
+          if auto_filed:
+              from .ai_classification_service import ai_classification_service
+              self.session.flush()
+              for result in ai_classification_service.get_job_results(self.session, job_id):
+                  if result.get("spot_group") and result["photo_id"] in auto_filed:
+                      wm_photo, category_before = auto_filed[result["photo_id"]]
+                      wm_photo.category = category_before
 
           # Videos have an endpoint of their own, and come one at a time since a
           # single one can be hundreds of MB
@@ -2667,85 +2711,6 @@ class WaterMitigationService:
             'videos_synced': videos_synced,
             'errors': errors[:10],
             'cancelled': cancelled
-        }
-
-    def bulk_update_photo_dates_by_category(
-        self,
-        job_id: UUID,
-        start_date: date,
-        end_date: date
-    ) -> Dict[str, Any]:
-        """
-        Bulk update photo captured dates based on category name matching.
-
-        Date mapping rules:
-        - Day 2 category photos -> start_date + 1 day
-        - Day 3 category photos -> end_date
-        - All other categories -> start_date
-
-        Args:
-            job_id: Water mitigation job ID
-            start_date: Mitigation start date
-            end_date: Mitigation end date
-
-        Returns:
-            Dict with update statistics
-        """
-        from datetime import datetime, timedelta, time
-
-        # Calculate target dates (set time to noon for consistency)
-        noon = time(12, 0, 0)
-        day1_datetime = datetime.combine(start_date, noon)
-        day2_datetime = datetime.combine(start_date + timedelta(days=1), noon)
-        day3_datetime = datetime.combine(end_date, noon)
-
-        logger.info(
-            f"Bulk updating photo dates for job {job_id}: "
-            f"Day1={day1_datetime.date()}, Day2={day2_datetime.date()}, Day3={day3_datetime.date()}"
-        )
-
-        # Update Day 2 photos (pattern matches "day2", "Day 2", "day-2", etc.)
-        # Pattern: %day%2% (case-insensitive, spaces removed)
-        day2_count = self.photo_repo.bulk_update_captured_date_by_category(
-            job_id=job_id,
-            category_pattern='%day%2%',
-            new_date=day2_datetime
-        )
-        logger.info(f"Updated {day2_count} Day 2 photos to {day2_datetime.date()}")
-
-        # Update Day 3 photos
-        day3_count = self.photo_repo.bulk_update_captured_date_by_category(
-            job_id=job_id,
-            category_pattern='%day%3%',
-            new_date=day3_datetime
-        )
-        logger.info(f"Updated {day3_count} Day 3 photos to {day3_datetime.date()}")
-
-        # Update all other categorized photos to Day 1 (start date)
-        # Exclude Day 2 and Day 3 patterns
-        other_count = self.photo_repo.bulk_update_captured_date_for_other_categories(
-            job_id=job_id,
-            exclude_patterns=['%day%2%', '%day%3%'],
-            new_date=day1_datetime
-        )
-        logger.info(f"Updated {other_count} other category photos to {day1_datetime.date()}")
-
-        total_updated = day2_count + day3_count + other_count
-
-        message = (
-            f"Updated {total_updated} photos: "
-            f"{day2_count} Day 2 (to {day2_datetime.date()}), "
-            f"{day3_count} Day 3 (to {day3_datetime.date()}), "
-            f"{other_count} others (to {day1_datetime.date()})"
-        )
-
-        return {
-            'success': True,
-            'total_updated': total_updated,
-            'day2_count': day2_count,
-            'day3_count': day3_count,
-            'other_count': other_count,
-            'message': message
         }
 
     async def _sync_single_companycam_photo(

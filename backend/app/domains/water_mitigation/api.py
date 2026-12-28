@@ -49,8 +49,6 @@ from .job_access import (
 from .models import WaterMitigationJob, WMPhoto
 from .schemas import (
     BulkUpdateDateRequest,
-    BulkUpdatePhotoDatesByCategoryRequest,
-    BulkUpdatePhotoDatesByCategoryResponse,
     CategoryCreate,
     CategoryResponse,
     GenerateDocumentRequest,
@@ -2237,55 +2235,6 @@ def bulk_update_date(
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@router.put(
-    "/jobs/{job_id}/photos/bulk-update-dates-by-category",
-    response_model=BulkUpdatePhotoDatesByCategoryResponse,
-    dependencies=[_job_access]
-)
-def bulk_update_photo_dates_by_category(
-    job_id: UUID,
-    request: BulkUpdatePhotoDatesByCategoryRequest,
-    service: WaterMitigationService = Depends(get_wm_service),
-    db: DatabaseSession = Depends(get_db_session)
-):
-    """
-    Bulk update photo dates based on category matching.
-
-    Date mapping rules:
-    - Day 2 category photos -> mitigation_start_date + 1 day
-    - Day 3 category photos -> mitigation_end_date
-    - All other categorized photos -> mitigation_start_date
-
-    Photos without categories are not updated.
-    """
-    try:
-        # Verify job exists
-        job = service.job_repo.get_by_id(str(job_id))
-        if not job:
-            raise HTTPException(status_code=404, detail="Job not found")
-
-        # Call service method to perform bulk update
-        result = service.bulk_update_photo_dates_by_category(
-            job_id=job_id,
-            start_date=request.mitigation_start_date,
-            end_date=request.mitigation_end_date
-        )
-
-        # Commit the transaction
-        db.commit()
-
-        return result
-
-    except HTTPException:
-        raise
-    except Exception as e:
-        db.rollback()
-        logger.error(f"Failed to bulk update photo dates by category: {e}")
-        import traceback
-        logger.error(traceback.format_exc())
-        raise HTTPException(status_code=500, detail=str(e))
-
-
 @router.delete("/photos/{photo_id}", dependencies=[_photo_access])
 def delete_photo(
     photo_id: UUID,
@@ -4322,31 +4271,13 @@ def get_ai_results_for_job(
     """
     Get all cached AI classification results for a job's photos.
     Returns results without re-running classification.
+
+    needs_review marks the ones a person has to file: a display that couldn't be
+    read, or shots of one spot (same spot_group) whose readings disagree.
     """
-    from .models import PhotoAnalysisCache, WMPhoto
+    from .ai_classification_service import ai_classification_service
 
-    # Get all photo IDs for this job that have cached results
-    rows = db.query(
-        WMPhoto.id,
-        PhotoAnalysisCache.ai_result,
-        PhotoAnalysisCache.updated_at,
-    ).join(
-        PhotoAnalysisCache,
-        PhotoAnalysisCache.photo_id == WMPhoto.id,
-    ).filter(
-        WMPhoto.job_id == job_id,
-        WMPhoto.is_trashed == False,
-    ).all()
-
-    results = []
-    for photo_id, ai_result, updated_at in rows:
-        if ai_result:
-            results.append({
-                "photo_id": str(photo_id),
-                "cached": True,
-                "analyzed_at": updated_at.isoformat() if updated_at else None,
-                **ai_result,
-            })
+    results = ai_classification_service.get_job_results(db, job_id)
 
     return {
         "total": len(results),
@@ -4366,7 +4297,7 @@ async def ai_classify_photos(
     Classify photos using AI (Claude Vision, Gemini fallback).
 
     This endpoint analyzes photos and suggests categories based on:
-    - Moisture meter color (red/yellow/green)
+    - Moisture meter reading (wet, drying or dry)
     - Demolition state
     - Equipment presence and status
     - Mold detection
@@ -4653,13 +4584,24 @@ async def apply_ai_classification(
             )
         cached = classify_response
 
-    # Get suggested category
-    suggested_category = cached.get("category", "uncategorized")
-
-    # Update photo category
     photo = service.photo_repo.get_by_id(str(photo_id))
     if not photo:
         raise HTTPException(status_code=404, detail="Photo not found")
+
+    # Whether the reading holds up against other shots of the spot is only known per job
+    in_job = next(
+        (r for r in ai_classification_service.get_job_results(db, photo["job_id"])
+         if r["photo_id"] == str(photo_id)),
+        cached,
+    )
+    if in_job.get("needs_review"):
+        raise HTTPException(
+            status_code=409,
+            detail=f"Choose the category by hand: {in_job.get('review_reason')}"
+        )
+
+    # Get suggested category
+    suggested_category = cached.get("category", "uncategorized")
 
     snapshots = service.snapshot_photo_categories([photo_id])
     updated = service.photo_repo.update(

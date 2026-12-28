@@ -23,6 +23,9 @@ const CATEGORY_COLORS: Record<string, string> = {
   'containment': '#9065b0',
   'protection': '#448361',
   'drying-process': '#8a5a45',
+  'reading-wet': '#b5403b',
+  'reading-drying': '#c77d0a',
+  'reading-dry': '#2f7d57',
   'day-1': '#c14c8a',
   'day-2': '#d9730d',
   'day-3': '#8f6714',
@@ -47,6 +50,12 @@ export const getCategoryLabel = (category: string): string => {
       return 'Pre-Mitigation';
     case 'drying-process':
       return 'Drying';
+    case 'reading-wet':
+      return 'Reading - Wet';
+    case 'reading-drying':
+      return 'Reading - Drying';
+    case 'reading-dry':
+      return 'Reading - Dry';
     default:
       return category.split('-').map(word =>
         word.charAt(0).toUpperCase() + word.slice(1)

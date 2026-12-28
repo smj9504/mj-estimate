@@ -27,6 +27,8 @@ import type {
 } from '../../types/waterMitigation';
 import { magicPlanService } from '../../services/waterMitigationService';
 import { Pill } from '../common/ui';
+import { getCategoryLabel } from '../common/FileGallery/categoryColors';
+import { isOldDayCategory } from './reportSections';
 import {
   addPendingUpload,
   getPendingUploads,
@@ -44,6 +46,31 @@ interface DuplicateGroup {
   bestPhotoId: string;  // highest quality (largest file)
   photoIds: string[];   // all photos in group
 }
+
+// ─── AI results: what will be applied ───
+// Which photos an AI run looks at
+type AiScope = 'uncategorized' | 'old-days' | 'all';
+
+/** The category a result will set: the one picked by hand, else the AI's. '' = still to choose. */
+const resultCategory = (r: AIClassifyResult, overrides: Record<string, string>): string =>
+  overrides[r.photo_id] || (r.needs_review ? '' : r.category || 'uncategorized');
+
+const toChoose = (r: AIClassifyResult, overrides: Record<string, string>): boolean =>
+  !r.error && !!r.needs_review && !overrides[r.photo_id];
+
+const isApplicable = (r: AIClassifyResult, overrides: Record<string, string>): boolean => {
+  const category = resultCategory(r, overrides);
+  return !r.error && !!category && category !== 'uncategorized';
+};
+
+const MOISTURE_COLORS = { wet: 'red', drying: 'gold', dry: 'green' } as const;
+
+const takenAtLabel = (iso?: string | null): string => {
+  const date = iso ? new Date(iso) : null;
+  return date && !isNaN(date.getTime())
+    ? date.toLocaleString('en-US', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' })
+    : '';
+};
 
 // ─── AI Results Grid (extracted to avoid IIFE in JSX) ───
 const AI_PAGE_SIZE = 12;
@@ -86,7 +113,7 @@ const AiResultsGrid: React.FC<{
             photo_id: id,
             category: photo?.category || 'uncategorized',
             confidence: 1.0,
-            metadata: { meter_visible: false, meter_color: null, is_demolished: false, equipment_count: 0, equipment_status: null, mold_visible: false },
+            metadata: { meter_visible: false, is_demolished: false, equipment_count: 0, equipment_status: null, mold_visible: false },
           });
         }
       }
@@ -95,8 +122,11 @@ const AiResultsGrid: React.FC<{
   }, [filter, results, duplicateGroups, dupPhotoIds, photoMap]);
 
   const filtered = filter === 'all' ? results
-    : filter === 'classified' ? results.filter(r => !r.error && r.category !== 'uncategorized')
-    : filter === 'uncategorized' ? results.filter(r => r.category === 'uncategorized' && !r.error)
+    : filter === 'classified' ? results.filter(r => !r.error && !r.needs_review && r.category !== 'uncategorized')
+    : filter === 'uncategorized' ? results.filter(r => r.category === 'uncategorized' && !r.needs_review && !r.error)
+    // Shots of one spot side by side, so they can be compared
+    : filter === 'review' ? results.filter(r => r.needs_review && !r.error)
+      .sort((a, b) => (a.spot_group ?? Number.MAX_SAFE_INTEGER) - (b.spot_group ?? Number.MAX_SAFE_INTEGER))
     : filter === 'error' ? results.filter(r => !!r.error)
     : filter === 'duplicates' ? allDupResults
     : results;
@@ -104,7 +134,7 @@ const AiResultsGrid: React.FC<{
   const paged = filtered.slice((page - 1) * AI_PAGE_SIZE, page * AI_PAGE_SIZE);
   const totalPages = Math.ceil(filtered.length / AI_PAGE_SIZE);
 
-  const categoryOptions = Object.entries(AI_CATEGORY_LABELS).map(([value, label]) => ({
+  const categoryOptions = Object.entries(AI_CATEGORY_LABELS).filter(([value]) => !isOldDayCategory(value)).map(([value, label]) => ({
     value,
     label: (
       <Space size={4}>
@@ -117,13 +147,22 @@ const AiResultsGrid: React.FC<{
     ),
   }));
 
+  // A meter photo's likely categories, without scrolling for them
+  const isForMeter = (value: string) => value === 'wet-area' || value.startsWith('reading-');
+  const meterOptions = [
+    ...categoryOptions.filter(o => isForMeter(o.value)),
+    ...categoryOptions.filter(o => !isForMeter(o.value)),
+  ];
+
   return (
     <>
       <Row gutter={[12, 12]}>
         {paged.map((record) => {
           const photo = photoMap[record.photo_id];
           const thumbUrl = photo?._thumbUrl || '';
-          const displayCat = overrides[record.photo_id] || record.category || 'uncategorized';
+          const displayCat = resultCategory(record, overrides);
+          const choose = toChoose(record, overrides);
+          const takenAt = takenAtLabel(record.metadata?.taken_at);
           const pct = Math.round((record.confidence || 0) * 100);
           const meta = record.metadata || null;
           const isRemoved = displayCat === 'uncategorized' && (overrides[record.photo_id] === 'uncategorized');
@@ -133,7 +172,7 @@ const AiResultsGrid: React.FC<{
           return (
             <Col key={record.photo_id} xs={12} sm={8} md={6}>
               <div style={{
-                border: isRemoved ? '2px solid #d44c47' : isDup ? (isBest ? '2px solid #448361' : '2px solid #cb912f') : '1px solid #e9e9e7',
+                border: isRemoved ? '2px solid #d44c47' : isDup ? (isBest ? '2px solid #448361' : '2px solid #cb912f') : choose ? '2px solid #cb912f' : '1px solid #e9e9e7',
                 borderRadius: 8, overflow: 'hidden', background: isRemoved ? '#fdebec' : '#fff',
                 opacity: isRemoved ? 0.6 : 1,
                 position: 'relative',
@@ -161,8 +200,8 @@ const AiResultsGrid: React.FC<{
                     type="text"
                     size="small"
                     onClick={() => {
-                      // Restore to original AI category
-                      onOverride(record.photo_id, record.category || 'uncategorized');
+                      // Back to the AI's category, or to choosing one
+                      onOverride(record.photo_id, record.needs_review ? '' : record.category || 'uncategorized');
                     }}
                     style={{
                       position: 'absolute', top: 4, right: 4, zIndex: 10,
@@ -211,10 +250,22 @@ const AiResultsGrid: React.FC<{
                     </>
                   ) : (
                     <>
-                      <Select size="small" value={displayCat}
+                      <Select size="small" value={displayCat || undefined}
+                        placeholder="Choose a category" status={choose ? 'warning' : undefined}
                         onChange={(val) => onOverride(record.photo_id, val)}
                         style={{ width: '100%', marginBottom: 6 }}
-                        options={categoryOptions} />
+                        options={meta?.meter_visible ? meterOptions : categoryOptions} />
+                      {record.needs_review && (
+                        <div style={{ fontSize: 11, lineHeight: 1.35, color: '#5f5e5b', marginBottom: 6 }}>
+                          <Text strong style={{ fontSize: 11, color: '#a65208' }}>
+                            {record.spot_group ? `Needs review · Spot ${record.spot_group}` : 'Needs review'}
+                          </Text>
+                          <div>{record.review_reason}</div>
+                          {photo?.category && photo.category !== 'uncategorized' && (
+                            <div>Now filed as {getCategoryLabel(photo.category)}</div>
+                          )}
+                        </div>
+                      )}
                       <Progress percent={pct} size="small"
                         strokeColor={pct >= 80 ? '#448361' : pct >= 60 ? '#cb912f' : '#d44c47'}
                         format={(p) => `${p}%`} style={{ marginBottom: 4 }} />
@@ -222,14 +273,19 @@ const AiResultsGrid: React.FC<{
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 2 }}>
                           {meta.meter_visible && (
                             <Tag style={{ fontSize: 10, margin: 0, padding: '0 4px', lineHeight: '18px' }}
-                              color={meta.meter_color === 'red' ? 'red' : meta.meter_color === 'yellow' ? 'gold' : meta.meter_color === 'green' ? 'green' : 'default'}>
-                              {meta.meter_color || '?'}
+                              color={meta.moisture_state ? MOISTURE_COLORS[meta.moisture_state] : 'default'}>
+                              {meta.meter_reading
+                                ? `Meter ${meta.meter_reading}${/\d$/.test(meta.meter_reading) ? '%' : ''} ${meta.meter_mode || ''}`.trim()
+                                : 'Meter ?'}
                             </Tag>
                           )}
                           {meta.is_demolished && <Tag style={{ fontSize: 10, margin: 0, padding: '0 4px', lineHeight: '18px' }} color="volcano">Demo</Tag>}
                           {meta.equipment_count > 0 && <Tag style={{ fontSize: 10, margin: 0, padding: '0 4px', lineHeight: '18px' }} color="blue">{meta.equipment_count} equip</Tag>}
                           {meta.mold_visible && <Tag style={{ fontSize: 10, margin: 0, padding: '0 4px', lineHeight: '18px' }} color="red">Mold</Tag>}
                         </div>
+                      )}
+                      {takenAt && (
+                        <Text type="secondary" style={{ fontSize: 10, display: 'block', marginTop: 4 }}>Taken {takenAt}</Text>
                       )}
                     </>
                   )}
@@ -412,10 +468,12 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
   const [aiApplying, setAiApplying] = useState(false);
   const [aiProgress, setAiProgress] = useState({ current: 0, total: 0 });
   const [aiPage, setAiPage] = useState(1);
-  const [aiFilter, setAiFilter] = useState<'all' | 'classified' | 'uncategorized' | 'error' | 'duplicates'>('all');
+  const [aiFilter, setAiFilter] = useState<'all' | 'classified' | 'review' | 'uncategorized' | 'error' | 'duplicates'>('all');
   // Track per-result overrides: photo_id -> user-selected category
   const [aiOverrides, setAiOverrides] = useState<Record<string, string>>({});
   const aiAbortRef = useRef(false);
+  // What the current run looks at, so Resume goes on with the same photos
+  const aiScopeRef = useRef<AiScope>('uncategorized');
   const aiAbortControllerRef = useRef<AbortController | null>(null);
   // Map photo_id -> photo data for thumbnail display in AI modal
   const aiPhotoMapRef = useRef<Record<string, any>>({});
@@ -617,7 +675,9 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
   }, [clientId]);
 
   // ─── AI Classification handlers ───
-  const handleAiClassify = useCallback(async (resume = false, reclassifyAll = false) => {
+  const handleAiClassify = useCallback(async (scopeToRun: AiScope, resume = false) => {
+    const scope = resume ? aiScopeRef.current : scopeToRun;
+    aiScopeRef.current = scope;
     aiAbortRef.current = false;
     setAiClassifying(true);
     setAiModalVisible(true);
@@ -649,15 +709,17 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
       } while (page <= totalPages);
       const items = allItems;
 
-      // Filter: uncategorized only (default) or all photos (reclassify)
-      const targetPhotos = reclassifyAll
-        ? items
-        : items.filter(
-            (p: any) => !p.category || p.category === '' || p.category === 'uncategorized'
-          );
+      const targetPhotos = items.filter((p: any) => (
+        scope === 'all'
+        || (scope === 'old-days' ? isOldDayCategory(p.category) : !p.category || p.category === 'uncategorized')
+      ));
 
       if (targetPhotos.length === 0) {
-        message.info(reclassifyAll ? 'No photos found.' : 'All photos already have categories assigned.');
+        message.info(
+          scope === 'all' ? 'No photos found.'
+            : scope === 'old-days' ? 'No photos are filed as Day 1–3.'
+              : 'All photos already have categories assigned.'
+        );
         setAiClassifying(false);
         return;
       }
@@ -679,7 +741,7 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
         photoIds = photoIds.filter((id: string) => !doneIds.has(id));
 
         if (photoIds.length === 0) {
-          message.info('All uncategorized photos are already classified.');
+          message.info('All of these photos are already classified.');
           setAiClassifying(false);
           return;
         }
@@ -687,7 +749,7 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
 
       // Classify in small batches so a slow photo (2-phase AI verification)
       // doesn't blow the whole batch past the request timeout.
-      const batchSize = 5;
+      const batchSize = 4;
       const allResults: AIClassifyResult[] = resume ? [...aiResults] : [];
       const totalPhotos = (resume ? aiResults.length : 0) + photoIds.length;
       setAiProgress({ current: allResults.length, total: totalPhotos });
@@ -703,7 +765,7 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
         aiAbortControllerRef.current = controller;
 
         try {
-          const result = await waterMitigationService.photos.aiClassify(batch, reclassifyAll, controller.signal);
+          const result = await waterMitigationService.photos.aiClassify(batch, scope === 'all', controller.signal);
           allResults.push(...result.results);
           setAiResults([...allResults]);
           setAiProgress({ current: allResults.length, total: totalPhotos });
@@ -716,6 +778,19 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
           console.error('AI batch classification failed:', detail, err);
           message.error(`AI classification error: ${detail}`);
           break;
+        }
+      }
+
+      // Only the whole job shows whether shots of one spot disagree
+      if (allResults.length > 0) {
+        try {
+          const inJob = new Map(
+            (await waterMitigationService.photos.aiResults(jobId)).results.map(r => [r.photo_id, r])
+          );
+          setAiResults(prev => prev.map(r => (r.error ? r : inJob.get(r.photo_id) || r)));
+        } catch (err) {
+          console.error('Comparing shots of the same spot failed:', err);
+          message.warning("Shots of the same spot couldn't be compared. Open View AI Results before applying.", 8);
         }
       }
 
@@ -795,14 +870,10 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
     try {
       // Build updates: each photo gets its own category
       const updates = aiResults
-        .filter(r => {
-          if (r.error) return false;
-          const finalCategory = aiOverrides[r.photo_id] || r.category;
-          return finalCategory && finalCategory !== 'uncategorized';
-        })
+        .filter(r => isApplicable(r, aiOverrides))
         .map(r => ({
           photo_id: r.photo_id,
-          category: aiOverrides[r.photo_id] || r.category,
+          category: resultCategory(r, aiOverrides),
         }));
 
       if (updates.length === 0) {
@@ -1134,14 +1205,21 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
                     key: 'ai-uncategorized',
                     icon: <RobotOutlined />,
                     label: 'AI Classify (uncategorized)',
-                    onClick: () => handleAiClassify(false, false),
+                    onClick: () => handleAiClassify('uncategorized'),
+                    disabled: aiClassifying,
+                  },
+                  {
+                    key: 'ai-old-days',
+                    icon: <RobotOutlined />,
+                    label: 'AI Classify (old Day 1–3 photos)',
+                    onClick: () => handleAiClassify('old-days'),
                     disabled: aiClassifying,
                   },
                   {
                     key: 'ai-all',
                     icon: <ReloadOutlined />,
                     label: 'AI Classify (all photos)',
-                    onClick: () => handleAiClassify(false, true),
+                    onClick: () => handleAiClassify('all'),
                     disabled: aiClassifying,
                   },
                   {
@@ -1247,6 +1325,10 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
             'containment',
             'protection',
             'drying-process',
+            'reading-wet',
+            'reading-drying',
+            'reading-dry',
+            // Meter photos filed before they went by reading
             'day-1',
             'day-2',
             'day-3',
@@ -1489,7 +1571,7 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
                 {aiResults.length > 0 && aiProgress.current < aiProgress.total && (
                   <Button
                     icon={<RobotOutlined />}
-                    onClick={() => { handleAiClassify(true); }}
+                    onClick={() => { handleAiClassify(aiScopeRef.current, true); }}
                   >
                     Resume ({aiProgress.total - aiProgress.current} remaining)
                   </Button>
@@ -1499,9 +1581,9 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
                   icon={<ThunderboltOutlined />}
                   onClick={handleAiApplyAll}
                   loading={aiApplying}
-                  disabled={aiResults.filter(r => !r.error && r.category !== 'uncategorized').length === 0}
+                  disabled={!aiResults.some(r => isApplicable(r, aiOverrides))}
                 >
-                  Apply All ({aiResults.filter(r => !r.error && (aiOverrides[r.photo_id] || r.category) !== 'uncategorized').length} photos)
+                  Apply All ({aiResults.filter(r => isApplicable(r, aiOverrides)).length} photos)
                 </Button>
               </>
             )}
@@ -1522,6 +1604,8 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
 
         {aiResults.length > 0 && (() => {
           const dupCount = aiDuplicateGroups.reduce((sum, g) => sum + g.photoIds.length, 0);
+          const reviewCount = aiResults.filter(r => r.needs_review && !r.error).length;
+          const leftToChoose = aiResults.filter(r => toChoose(r, aiOverrides)).length;
           const dupExtraCount = aiDuplicateGroups.reduce((sum, g) => sum + g.photoIds.length - 1, 0);
 
           return (
@@ -1529,8 +1613,9 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
             <div style={{ marginBottom: 12, display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               {[
                 { key: 'all' as const, label: `All (${aiResults.length})`, color: 'default' },
-                { key: 'classified' as const, label: `Classified (${aiResults.filter(r => !r.error && r.category !== 'uncategorized').length})`, color: 'green' },
-                { key: 'uncategorized' as const, label: `Uncategorized (${aiResults.filter(r => r.category === 'uncategorized' && !r.error).length})`, color: 'orange' },
+                { key: 'classified' as const, label: `Classified (${aiResults.filter(r => !r.error && !r.needs_review && r.category !== 'uncategorized').length})`, color: 'green' },
+                ...(reviewCount > 0 ? [{ key: 'review' as const, label: `Needs review (${reviewCount})`, color: 'gold' }] : []),
+                { key: 'uncategorized' as const, label: `Uncategorized (${aiResults.filter(r => r.category === 'uncategorized' && !r.needs_review && !r.error).length})`, color: 'orange' },
                 ...(dupCount > 0 ? [{ key: 'duplicates' as const, label: `Duplicates (${dupCount})`, color: 'gold' }] : []),
                 ...(aiResults.some(r => r.error) ? [{ key: 'error' as const, label: `Failed (${aiResults.filter(r => r.error).length})`, color: 'red' }] : []),
               ].map(f => (
@@ -1621,6 +1706,19 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
               )}
             </div>
 
+            {!aiClassifying && leftToChoose > 0 && (
+              <Alert
+                type="warning"
+                showIcon
+                style={{ marginBottom: 12 }}
+                message={`${leftToChoose} meter ${leftToChoose === 1 ? 'photo needs' : 'photos need'} you to choose the category`}
+                description="The display couldn't be read for certain, or shots of the same spot show different readings. Apply All leaves these as they are until you choose."
+                action={aiFilter !== 'review' && (
+                  <Button size="small" onClick={() => { setAiFilter('review'); setAiPage(1); }}>Show them</Button>
+                )}
+              />
+            )}
+
             <AiResultsGrid
               results={aiResults}
               filter={aiFilter}
@@ -1638,8 +1736,7 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
         {!aiClassifying && aiResults.length === 0 && (
           <Alert
             type="info"
-            message="No uncategorized photos found"
-            description="All photos in this job already have categories assigned."
+            message="No photos to classify"
           />
         )}
       </Modal>

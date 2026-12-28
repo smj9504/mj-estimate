@@ -732,15 +732,20 @@ class PhotoAnalysisCache(Base, BaseModel):
     #   "confidence": 0.85,
     #   "metadata": {
     #     "meter_visible": true,
-    #     "meter_color": "red",
+    #     "meter_reading": "21.3",
+    #     "meter_mode": "wood",
+    #     "moisture_state": "wet",
+    #     "taken_at": "2024-01-15T10:05:00",  # The camera's own time
     #     "is_demolished": false,
     #     "equipment_count": 0,
     #     "equipment_status": null,
     #     "mold_visible": false
     #   },
-    #   "rule_applied": "meter_color_red_no_demo",
-    #   "original_category": "day-1",  # Before rule correction
-    #   "analyzed_at": "2024-01-15T10:30:00Z"
+    #   "needs_review": true,  # Only when a person has to file it
+    #   "review_reason": "The meter display couldn't be read",
+    #   "original_category": "demolition",  # Before rule correction
+    #   "analyzed_at": "2024-01-15T10:30:00Z",
+    #   "version": 2  # ai_classification_service.RESULT_VERSION
     # }
     ai_result = Column(JSONB, nullable=False)
 

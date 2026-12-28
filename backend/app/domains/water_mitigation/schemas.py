@@ -680,30 +680,6 @@ class CompanyCamSyncRequest(BaseModel):
     force_refresh: bool = Field(False, description="Re-download even if photo exists")
 
 
-# Bulk Photo Date Update by Category
-class BulkUpdatePhotoDatesByCategoryRequest(BaseModel):
-    """
-    Request to bulk update photo dates based on category matching.
-
-    Date mapping rules:
-    - Day 2 category photos -> mitigation_start_date + 1 day
-    - Day 3 category photos -> mitigation_end_date
-    - All other categories -> mitigation_start_date
-    """
-    mitigation_start_date: date = Field(..., description="Mitigation start date")
-    mitigation_end_date: date = Field(..., description="Mitigation end date")
-
-
-class BulkUpdatePhotoDatesByCategoryResponse(BaseModel):
-    """Response from bulk photo date update by category"""
-    success: bool = Field(True, description="Whether operation succeeded")
-    total_updated: int = Field(0, description="Total number of photos updated")
-    day2_count: int = Field(0, description="Number of Day 2 photos updated")
-    day3_count: int = Field(0, description="Number of Day 3 photos updated")
-    other_count: int = Field(0, description="Number of other category photos updated")
-    message: str = Field("", description="Summary message")
-
-
 # ============================================================================
 # Report Template Schemas
 # ============================================================================

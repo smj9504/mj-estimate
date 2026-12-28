@@ -50,6 +50,7 @@ import waterMitigationService, { AI_CATEGORY_LABELS, AI_CATEGORY_COLORS } from '
 import api from '../../services/api';
 import { useWaterMitigationPhotos } from '../../hooks/useWaterMitigationPhotos';
 import PhotoSelectorModal from './PhotoSelectorModal';
+import { bestSectionIndex, defaultSectionDate, isOldDayCategory, newReadingSection } from './reportSections';
 import type {
   ReportConfig,
   ReportSection,
@@ -171,7 +172,6 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
   const [templateSelectorVisible, setTemplateSelectorVisible] = useState(false);
   const [selectedTemplateId, setSelectedTemplateId] = useState<string>('');
   const [autoAssigning, setAutoAssigning] = useState(false);
-  const [autoUpdatePhotoDates, setAutoUpdatePhotoDates] = useState(true);
   const [showPhotoDates, setShowPhotoDates] = useState(true);
   const [showPhotoLocations, setShowPhotoLocations] = useState(true);
   // Default report date: mitigation end date + 1, fallback to today
@@ -228,35 +228,8 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
     return result;
   };
 
-  /**
-   * Derive a section's default date from its title, following the SAME
-   * category -> date rule the photos themselves follow (see backend
-   * bulk_update_photo_dates_by_category):
-   *   - "Day 2" sections  -> mitigation start date + 1 day
-   *   - "Day 3" sections  -> mitigation end date
-   *   - everything else   -> mitigation start date
-   * Returns an ISO YYYY-MM-DD string, or undefined when the job has no
-   * mitigation dates set yet.
-   */
-  const deriveSectionDate = (title: string): string | undefined => {
-    const normalized = (title || '').toLowerCase().replace(/[\s\-_]/g, '');
-
-    if (/day3/.test(normalized)) {
-      return mitigationEndDate ? mitigationEndDate.split('T')[0] : undefined;
-    }
-
-    if (!mitigationStartDate) return undefined;
-    const startOnly = mitigationStartDate.split('T')[0];
-
-    if (/day2/.test(normalized)) {
-      // Parse as UTC-noon so the +1 day shift can't slip a day across timezones
-      const start = new Date(`${startOnly}T12:00:00Z`);
-      start.setUTCDate(start.getUTCDate() + 1);
-      return start.toISOString().split('T')[0];
-    }
-
-    return startOnly;
-  };
+  const deriveSectionDate = (title: string): string | undefined =>
+    defaultSectionDate(title, mitigationStartDate, mitigationEndDate);
 
   // Initialize form data when config loads
   useEffect(() => {
@@ -321,28 +294,6 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
       }
 
       await refetchConfig();
-
-      // Auto-update photo dates after save
-      if (autoUpdatePhotoDates && mitigationStartDate && mitigationEndDate && availablePhotos.length > 0) {
-        try {
-          const formatDateForApi = (dateStr: string) => {
-            const d = new Date(dateStr);
-            return d.toISOString().split('T')[0];
-          };
-          const result = await waterMitigationService.photos.bulkUpdateDatesByCategory(
-            jobId,
-            formatDateForApi(mitigationStartDate),
-            formatDateForApi(mitigationEndDate)
-          );
-          if (result.success) {
-            message.success(result.message);
-            queryClient.invalidateQueries({ queryKey: ['water-mitigation-photos', jobId] });
-          }
-        } catch (error) {
-          console.error('Failed to auto-update photo dates:', error);
-          message.warning('Config saved, but failed to update photo dates');
-        }
-      }
     } catch (error) {
       console.error('Failed to save report config:', error);
       message.error('Failed to save report configuration');
@@ -497,7 +448,8 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
 
   /**
    * Change photo category and immediately re-place it in the report:
-   * - moves to the section that best matches the new category, or
+   * - moves to the section that best matches the new category (moisture readings
+   *   get one added if there is none), or
    * - leaves the report when no section matches it.
    * The section move and the photo's category are applied optimistically,
    * then rolled back if the API call fails.
@@ -509,16 +461,11 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
     const categoryLabel = AI_CATEGORY_LABELS[newCategory] || newCategory;
 
     // Find the best matching target section for the new category
-    let bestSection: ReportSection | null = null;
-    let bestScore = 0;
-    for (const section of sections) {
-      const score = calculateMatchScore(section.title, newCategory);
-      if (score > bestScore) {
-        bestScore = score;
-        bestSection = section;
-      }
-    }
-    const targetSection = bestSection;
+    const existingSection = sections[bestSectionIndex(sections.map(s => s.title), newCategory)];
+    const addedSection = existingSection
+      ? undefined
+      : newReadingSection(newCategory, sections.length, sourceSection.layout);
+    const targetSection = existingSection || addedSection;
 
     const previousSections = sections;
     const photosQueryKey = ['water-mitigation-photos', jobId];
@@ -539,7 +486,7 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
       ));
       successMessage = `Category → "${categoryLabel}", removed from "${sourceSection.title}" (no matching section)`;
     } else if (targetSection.id !== sourceSection.id) {
-      setSections(sections.map(s => {
+      setSections([...sections, ...(addedSection ? [addedSection] : [])].map(s => {
         if (s.id === sourceSection.id) {
           return { ...s, photos: s.photos.filter(p => p.photo_id !== photoId) };
         }
@@ -665,115 +612,6 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
   };
 
   /**
-   * Normalize a string for matching by:
-   * 1. Converting to lowercase
-   * 2. Removing special characters
-   * 3. Splitting into tokens
-   * 4. Creating variations (with/without spaces, hyphens)
-   */
-  const normalizeForMatching = (text: string): string[] => {
-    if (!text) return [];
-
-    const lower = text.toLowerCase().trim();
-    const tokens: string[] = [];
-
-    // Add original lowercase
-    tokens.push(lower);
-
-    // Split by common separators and add individual tokens
-    const parts = lower.split(/[\s\-_:,]+/).filter(p => p.length > 0);
-    tokens.push(...parts);
-
-    // Create combined versions without separators
-    const noSeparators = lower.replace(/[\s\-_:,]+/g, '');
-    if (noSeparators !== lower) {
-      tokens.push(noSeparators);
-    }
-
-    // Create space-only version
-    const spacedOnly = lower.replace(/[-_:,]+/g, ' ').replace(/\s+/g, ' ').trim();
-    if (spacedOnly !== lower) {
-      tokens.push(spacedOnly);
-    }
-
-    // Handle "Day X" patterns specially
-    const dayMatch = lower.match(/day\s*(\d+)/i);
-    if (dayMatch) {
-      tokens.push(`day ${dayMatch[1]}`);
-      tokens.push(`day${dayMatch[1]}`);
-    }
-
-    // Return unique tokens
-    return Array.from(new Set(tokens));
-  };
-
-  /**
-   * Check if a section title matches a photo category
-   * Returns true if any normalized token matches
-   */
-  const matchesSectionToCategory = (sectionTitle: string, photoCategory: string): boolean => {
-    if (!sectionTitle || !photoCategory) return false;
-
-    const sectionTokens = normalizeForMatching(sectionTitle);
-    const categoryTokens = normalizeForMatching(photoCategory);
-
-    // Check for any exact token match
-    for (const sToken of sectionTokens) {
-      for (const cToken of categoryTokens) {
-        // Exact match
-        if (sToken === cToken) return true;
-
-        // Partial match - category token is contained in section token or vice versa
-        // But only if the token is at least 3 characters to avoid false positives
-        if (sToken.length >= 3 && cToken.length >= 3) {
-          if (sToken.includes(cToken) || cToken.includes(sToken)) return true;
-        }
-      }
-    }
-
-    return false;
-  };
-
-  /**
-   * Calculate match score between section title and photo category
-   * Higher score = better match
-   */
-  const calculateMatchScore = (sectionTitle: string, photoCategory: string): number => {
-    if (!sectionTitle || !photoCategory) return 0;
-
-    const sectionTokens = normalizeForMatching(sectionTitle);
-    const categoryTokens = normalizeForMatching(photoCategory);
-
-    let score = 0;
-
-    for (const sToken of sectionTokens) {
-      for (const cToken of categoryTokens) {
-        // Exact match - highest score
-        if (sToken === cToken) {
-          score += 100;
-        }
-        // Partial match - lower score
-        else if (sToken.length >= 3 && cToken.length >= 3) {
-          if (sToken.includes(cToken)) {
-            score += 50;
-          } else if (cToken.includes(sToken)) {
-            score += 50;
-          }
-        }
-      }
-    }
-
-    // Bonus for exact "Day X" pattern match
-    const sectionDayMatch = sectionTitle.match(/day\s*(\d+)/i);
-    const categoryDayMatch = photoCategory.match(/day\s*(\d+)/i);
-    if (sectionDayMatch && categoryDayMatch && sectionDayMatch[1] === categoryDayMatch[1]) {
-      score += 200; // Strong bonus for exact day number match
-    }
-
-    return score;
-  };
-
-  /**
    * Auto-assign photos to sections based on category name matching
    * Each photo is assigned to ONLY the best matching section (no duplicates)
    */
@@ -792,7 +630,7 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
 
     try {
       // Build new sections with assigned photos
-      const newSections = sections.map(section => ({
+      const newSections: ReportSection[] = sections.map(section => ({
         ...section,
         photos: [] as PhotoMetadata[]  // Clear existing photos for re-assignment
       }));
@@ -804,28 +642,20 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
         const category = photo.category;
         if (!category) continue;  // Skip photos without categories
 
-        let bestSection = null;
-        let bestScore = 0;
+        let best = bestSectionIndex(newSections.map(section => section.title), category);
 
-        // Calculate match score for each section
-        for (const section of newSections) {
-          const score = calculateMatchScore(section.title, category);
-          if (score > bestScore) {
-            bestScore = score;
-            bestSection = section;
-          }
-        }
+        // Reports made before readings were filed by dryness have no section for them
+        const added = best < 0 ? newReadingSection(category, newSections.length) : undefined;
+        if (added) best = newSections.push(added) - 1;
 
-        // Assign photo to the best matching section (if any match found)
-        if (bestSection && bestScore > 0) {
-          const photoMeta: PhotoMetadata = {
+        if (best >= 0) {
+          newSections[best].photos.push({
             photo_id: photo.id,
             caption: photo.caption || '',
             show_date: true,
             show_description: true,
             show_location: true
-          };
-          bestSection.photos.push(photoMeta);
+          });
           totalAssigned++;
         }
       }
@@ -924,17 +754,6 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
                   onClick: handleAutoAssignPhotos, disabled: sections.length === 0 || availablePhotos.length === 0
                 },
                 { type: 'divider' as const },
-                {
-                  key: 'autoDate', label: (
-                    <Checkbox
-                      checked={autoUpdatePhotoDates}
-                      onChange={(e) => setAutoUpdatePhotoDates(e.target.checked)}
-                      disabled={!mitigationStartDate || !mitigationEndDate}
-                    >
-                      Update Photo Dates
-                    </Checkbox>
-                  ),
-                },
                 {
                   key: 'showPhotoDates', label: (
                     <Checkbox
@@ -1160,7 +979,7 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
                   </Form.Item>
                   <Form.Item
                     label="Section Date"
-                    extra="Shown next to the section title in the report. Defaults to the same rule the photo dates follow (Day 2 → start + 1 day, Day 3 → end date, otherwise start date)."
+                    extra="Shown next to the section title in the report. Starts as the start date (Day 2 → start + 1 day, Day 3 → end date), and empty for moisture readings. The photos keep their own dates."
                   >
                     <DatePicker
                       value={currentSection.section_date ? dayjs(currentSection.section_date) : null}
@@ -1272,7 +1091,7 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
                                 popupMatchSelectWidth={false}
                                 onClick={(e) => e.stopPropagation()}
                               >
-                                {Object.entries(AI_CATEGORY_LABELS).map(([key, label]) => (
+                                {Object.entries(AI_CATEGORY_LABELS).filter(([key]) => !isOldDayCategory(key) || key === photo.category).map(([key, label]) => (
                                   <Select.Option key={key} value={key}>
                                     <span style={{ color: AI_CATEGORY_COLORS[key] || '#1f74c9', fontSize: 11 }}>
                                       {label}

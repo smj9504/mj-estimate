@@ -6,17 +6,19 @@ post-processing. Gemini is only tried when Claude fails or ANTHROPIC_API_KEY
 is not set.
 
 Categories:
-- wet-area: High meter reading + no demolition (water detected, before work)
+- wet-area: Meter in the yellow or red on a surface that isn't demolished
 - pre-mitigation-moving: Furniture/items being moved
 - demolition: Active demolition work
 - containment: Plastic barriers, containment setup
 - protection: Floor/content protection (paper, tape, plastic wrap)
 - drying-process: Drying equipment operating or stacked (3+)
-- day-1: High/wet meter (24%+/HI) + demolition complete (first reading, still wet)
-- day-2: Medium meter (14-23%) + demolition complete (drying in progress)
-- day-3: Low/dry meter (0-13%/LO) on any surface (final reading, dry)
+- reading-wet / reading-drying / reading-dry: What the meter shows on an opened-up
+  surface (dry: on any surface). See moisture_reading.py for the limits.
 - documentation: Paperwork, signatures
 - uncategorized: Anything else, mold detected, needs manual review
+
+A meter photo is filed by its reading, never by a visit day: which day a photo
+belongs to is its capture date.
 
 Cost optimization:
 - Images resized to max 1280px before sending (70%+ token savings)
@@ -39,6 +41,18 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 
+from .moisture_reading import (
+    BAR_STATES,
+    DEMOLISHED_CONFIDENCE,
+    SCALES,
+    file_meter_photo,
+    find_unstable_spots,
+    meter_rotations,
+    moisture_state,
+    parse_reading,
+    taken_at,
+)
+
 # Gemini REST API endpoint
 GEMINI_API_URL = "https://generativelanguage.googleapis.com/v1beta/models"
 
@@ -57,90 +71,47 @@ CLAUDE_SERVER_FALLBACK_MODELS = {
 
 logger = logging.getLogger(__name__)
 
-# Valid categories
-VALID_CATEGORIES = [
+# Raise when readings already cached can no longer be trusted. Version 1 (no version
+# stored) misread meters held sideways or upside down and filed them under Day 1-3.
+RESULT_VERSION = 2
+
+# What the model is asked to tell apart. A meter photo's final category comes from
+# its reading (moisture_reading.file_meter_photo).
+METER_CATEGORY = "moisture-reading"
+MODEL_CATEGORIES = [
     "property-overview",
-    "wet-area",
     "personal-properties",
     "pre-mitigation-moving",
     "demolition",
     "containment",
     "protection",
     "drying-process",
-    "day-1",
-    "day-2",
-    "day-3",
+    METER_CATEGORY,
     "documentation",
     "uncategorized",
 ]
 
-# Optimized prompt - concise for token savings, precise for accuracy
 CLASSIFICATION_PROMPT = """Analyze this water mitigation (flood/water damage restoration) photo.
 
 CATEGORIES (pick exactly one):
 1. property-overview — Exterior/interior overview of the property (front of house, street view, wide-angle room shots showing overall condition)
-2. wet-area — Moisture meter showing HIGH reading (24%+/HI/red) on INTACT (not demolished) surface
-3. personal-properties — Homeowner belongings, furniture, personal items (before moving)
-4. pre-mitigation-moving — Furniture/belongings being moved out, packing process
-5. demolition — Active tear-out of drywall/flooring/baseboards (exposed studs, debris piles)
-6. containment — Plastic sheeting barriers, poly walls, zipper doors
-7. protection — Floor protection (ram board, paper, tape), content protection (plastic wrap on furniture/items)
-8. drying-process — Air movers/dehumidifiers/fans on floor running, OR 3+ units stacked together
-9. day-1 — Moisture meter 24%+ or "HI" on DEMOLISHED surface (first reading after demolition, still wet)
-10. day-2 — Moisture meter 14-23% on DEMOLISHED surface (drying in progress after demolition)
-11. day-3 — Moisture meter 0-13% or "LO" on ANY surface (final reading, drying complete — demolished or intact)
-12. documentation — Paperwork, signatures, certificates, authorization forms
-13. uncategorized — None of the above, unclear, or mold visible
+2. personal-properties — Homeowner belongings, furniture, personal items (before moving)
+3. pre-mitigation-moving — Furniture/belongings being moved out, packing process
+4. demolition — Active tear-out of drywall/flooring/baseboards (exposed studs, debris piles)
+5. containment — Plastic sheeting barriers, poly walls, zipper doors
+6. protection — Floor protection (ram board, paper, tape), content protection (plastic wrap on furniture/items)
+7. drying-process — Air movers/dehumidifiers/fans on floor running, OR 3+ units stacked together
+8. moisture-reading — A handheld moisture meter held against a wall, floor, stud or ceiling, whatever it reads and whatever is behind it
+9. documentation — Paperwork, signatures, certificates, authorization forms
+10. uncategorized — None of the above, unclear, or mold visible
 
-MOISTURE METER READING GUIDE:
+MOISTURE METER:
+When a meter is in the photo, give its box in pixels of this image: the whole head of the meter with its display, whichever way it is turned. Don't read the display; that is done separately from a close-up.
 
-★★★ MULTI-DISPLAY METERS (READ CAREFULLY) ★★★
-Many meters (General, Protimeter, Delmhorst, etc.) show MULTIPLE values on LCD simultaneously:
-- PIN / WOOD moisture % ← THIS IS THE ONLY VALUE YOU MUST READ
-- RH% (relative humidity) ← IGNORE THIS completely
-- °F / °C (temperature) ← IGNORE THIS completely
+THE SURFACE THE METER TOUCHES:
+Judge only the exact surface the meter pins or pad are against, not the background. The same room can have both demolished and intact areas, and air movers in the background don't make a surface demolished.
 
-Look for labels like "PIN", "WOOD", "%WME" on the display to find the correct reading.
-If the display shows "LO" text next to the PIN/WOOD section, that means moisture is below measurable range = VERY DRY.
-If the display shows "HI" text next to the PIN/WOOD section, that means moisture is above measurable range = VERY WET.
-
-★★★ HOW TO TELL PIN MOISTURE FROM RH% (MOST COMMON ERROR) ★★★
-On General-brand and similar meters the LCD is laid out as:
-  - a SMALL number labeled with °F → temperature, IGNORE
-  - a SMALL number labeled "RH" or "%" → relative humidity, IGNORE
-  - a LARGE number (or the text "LO"/"HI") in the CENTER → PIN/WOOD moisture, USE THIS
-The PIN value is always the LARGEST, most prominent element on the display.
-
-Disambiguation rules — apply in this order:
-1. If "LO" or "HI" text appears in the PIN/center area, report exactly "LO" or "HI"
-   as meter_reading. NEVER report a number when LO/HI is displayed — the LO/HI text
-   ALWAYS wins over any number visible elsewhere on the screen.
-2. PIN moisture readings on wood/drywall are physically 0-40%. A value of 40-100 is
-   ALMOST CERTAINLY the RH% reading, NOT the PIN moisture — re-examine the display.
-3. A value with a decimal point (e.g. "64.9", "63.2") is almost always RH% or temperature.
-   PIN moisture is typically shown as a whole number.
-4. If you genuinely cannot isolate the PIN/WOOD value, set meter_reading to null and
-   describe what you see in surface_description — do NOT guess with the RH% number.
-
-★★★ BAR INDICATOR ★★★
-Many meters have a bar/scale at the bottom with "WET" on one end and "DRY" on the other:
-- Bar on DRY side = green (dry)
-- Bar in middle = yellow (drying)
-- Bar on WET side = red (wet)
-Use this bar as CONFIRMATION of the reading.
-
-READING INTERPRETATION (based on PIN/WOOD value only):
-  * 24%+ or "HI" → WET → meter_color="red" → day-1 (first reading, still wet)
-  * 14-23% → DRYING → meter_color="yellow" → day-2 (drying in progress)
-  * "LO" or 0-13% → DRY → meter_color="green" → day-3 (final reading, dry)
-
-- CRITICAL: Report the PIN/WOOD moisture reading in meter_reading field. NOT the RH% or temperature.
-
-★★★ CRITICAL: METER SURFACE ANALYSIS (wet-area vs day-1/2/3) ★★★
-When a moisture meter is visible, you MUST examine THE EXACT SURFACE the meter is touching/placed against.
-IGNORE the background — only the surface directly under the meter pins matters.
-
-INTACT surface (→ wet-area, regardless of meter reading):
+INTACT surface:
 - Painted drywall (smooth, painted finish)
 - Wallpapered wall
 - Tile, vinyl, laminate flooring
@@ -148,7 +119,7 @@ INTACT surface (→ wet-area, regardless of meter reading):
 - Finished cabinet surfaces
 - Any original building material with its finish intact
 
-DEMOLISHED surface (→ day-1/2/3 based on meter reading):
+DEMOLISHED surface:
 - Exposed wood studs/framing (bare 2x4s visible)
 - Cut drywall edge with paper/gypsum layers visible
 - Bare plywood or OSB subfloor (no flooring on top)
@@ -156,21 +127,17 @@ DEMOLISHED surface (→ day-1/2/3 based on meter reading):
 - Exposed insulation (fiberglass/foam)
 - Areas where baseboards have been ripped off (nail holes, adhesive residue, gap at wall bottom)
 
-⚠️ COMMON MISTAKE: Air movers or dehumidifiers in the background do NOT mean the meter surface is demolished.
-The same room can have both demolished and intact areas. Focus ONLY on where the meter touches.
-
 OTHER VISUAL CUES:
 - Air movers: small blue/red fan units on floor; dehumidifiers: larger boxy units
 - Containment: translucent plastic sheets hung from ceiling to floor
 - Floor protection: brown/white paper (ram board, kraft paper, rosin paper) laid on floor
 
 Respond ONLY with valid JSON:
-{"category":"<name>","confidence":0.85,"metadata":{"meter_visible":false,"meter_reading":null,"meter_color":null,"is_demolished":false,"demolition_confidence":0.0,"surface_description":null,"equipment_count":0,"equipment_status":null,"mold_visible":false}}
+{"category":"<name>","confidence":0.85,"metadata":{"meter_visible":false,"meter_box":null,"is_demolished":false,"demolition_confidence":0.0,"surface_description":null,"equipment_count":0,"equipment_status":null,"mold_visible":false}}
 
 metadata fields:
 - meter_visible: boolean — is a moisture meter in the photo?
-- meter_reading: string|null — exact value on meter display (e.g., "22", "67.5", "LO", "HI")
-- meter_color: "red"|"yellow"|"green"|null — from reading or meter color indicator
+- meter_box: {"x0","y0","x1","y1"}|null — the meter head in pixels, origin top left
 - is_demolished: boolean — is the surface THE METER TOUCHES demolished?
 - demolition_confidence: float 0.0-1.0 — how confident about the is_demolished judgment? (0.9+ = clearly visible studs/bare subfloor, 0.5 = ambiguous/hard to tell)
 - surface_description: string|null — brief description of the surface the meter is touching (e.g., "painted drywall", "bare plywood subfloor", "exposed stud")
@@ -187,16 +154,18 @@ def _nullable(schema: dict) -> dict:
 CLASSIFICATION_SCHEMA = {
     "type": "object",
     "properties": {
-        "category": {"type": "string", "enum": VALID_CATEGORIES},
+        "category": {"type": "string", "enum": MODEL_CATEGORIES},
         "confidence": {"type": "number"},
         "metadata": {
             "type": "object",
             "properties": {
                 "meter_visible": {"type": "boolean"},
-                "meter_reading": _nullable({"type": "string"}),
-                "meter_color": _nullable(
-                    {"type": "string", "enum": ["red", "yellow", "green"]}
-                ),
+                "meter_box": _nullable({
+                    "type": "object",
+                    "properties": {k: {"type": "integer"} for k in ("x0", "y0", "x1", "y1")},
+                    "required": ["x0", "y0", "x1", "y1"],
+                    "additionalProperties": False,
+                }),
                 "is_demolished": {"type": "boolean"},
                 "demolition_confidence": {"type": "number"},
                 "surface_description": _nullable({"type": "string"}),
@@ -207,7 +176,7 @@ CLASSIFICATION_SCHEMA = {
                 "mold_visible": {"type": "boolean"},
             },
             "required": [
-                "meter_visible", "meter_reading", "meter_color",
+                "meter_visible", "meter_box",
                 "is_demolished", "demolition_confidence",
                 "surface_description", "equipment_count",
                 "equipment_status", "mold_visible",
@@ -220,15 +189,19 @@ CLASSIFICATION_SCHEMA = {
 }
 
 
-def _resize_image(image_data: bytes, max_size: int = 1024) -> tuple[bytes, str]:
+def _resize_image(
+    image_data: bytes, max_size: int = 1024
+) -> tuple[bytes, str, Optional[tuple[int, int]]]:
     """
-    Resize image to max_size px on longest side. Returns (resized_bytes, mime_type).
+    Resize image to max_size px on longest side, turned the way the camera was held.
+    Returns (resized_bytes, mime_type, (width, height)); the size is None when the
+    image couldn't be opened and the original goes out as it is.
     Converts to JPEG for consistent, smaller payloads.
     """
     try:
-        from PIL import Image
+        from PIL import Image, ImageOps
 
-        img = Image.open(io.BytesIO(image_data))
+        img = ImageOps.exif_transpose(Image.open(io.BytesIO(image_data)))
 
         # Convert RGBA/P to RGB for JPEG
         if img.mode in ("RGBA", "P", "LA"):
@@ -240,11 +213,11 @@ def _resize_image(image_data: bytes, max_size: int = 1024) -> tuple[bytes, str]:
 
         buf = io.BytesIO()
         img.save(buf, format="JPEG", quality=80, optimize=True)
-        return buf.getvalue(), "image/jpeg"
+        return buf.getvalue(), "image/jpeg", img.size
 
     except Exception as e:
         logger.warning(f"Image resize failed, using original: {e}")
-        return image_data, "image/jpeg"
+        return image_data, "image/jpeg", None
 
 
 def _parse_json_response(response_text: str) -> dict:
@@ -302,21 +275,48 @@ def _parse_json_response(response_text: str) -> dict:
         return json.loads(fixed)
 
 
-# Phase 2: Meter-focused verification prompt (higher accuracy)
-# Used only when Phase 1 demolition judgment is uncertain
-METER_VERIFICATION_PROMPT = """This photo contains a moisture meter.
-Focus ONLY on these 3 things:
+# Reads the display from a close-up. The four copies are A, B, C, D in the message.
+METER_READING_PROMPT = """You are shown one photo of a handheld moisture meter in four copies, A, B, C and D, each turned a further quarter turn. In exactly one copy the small printed words (PIN, WOOD, RH, WET, DRY, HOLD, °F) are upright and readable. Find that copy first and read the meter only from it. In the other copies the digits mislead: upside down, 9.8 looks like 86 and LO looks like 07.
 
-## 1. METER READING (PIN/WOOD moisture ONLY)
-Read the PIN or WOOD moisture value on the LCD display. IGNORE RH% and temperature.
-Look for labels "PIN", "WOOD", "%WME" to identify the correct reading.
-Examples: "22", "67.5", "8", "LO", "HI"
-If the display shows "LO" for PIN/WOOD → report meter_reading="LO", meter_color="green"
-If the display shows "HI" for PIN/WOOD → report meter_reading="HI", meter_color="red"
-Also check the WET/DRY bar indicator at the bottom of the meter.
+ON THE UPRIGHT DISPLAY:
+- Top row, small: the temperature (°F or °C) and the air's relative humidity (RH). Neither is the reading.
+- Below, large, next to a % sign: the moisture reading. This is the only value to report.
+- Next to or below it, a highlighted label with the mode: WOOD or BUILDING.
+- Beside it, a bar between the words WET and DRY that fills up from the DRY end.
 
-## 2. SURFACE THE METER IS TOUCHING
-Describe the exact surface the meter pins/pad are pressed against.
+THE READING:
+- A number normally has one decimal place, such as 6.6, 9.8, 14.7 or 23.0. The decimal point is a small dot near the bottom of the digits. Include it.
+- LO means below the meter's range. On the segments it is an L and a 0-shaped O, with no decimal point. One stroke keeps moving around in the digit place before the L: a dash or a short vertical bar, so it can look like 1.0, 7.0, 10, 11.0 or 17. If the bar is empty and the last two characters are L and 0, it is LO.
+- HI means above the meter's range.
+- If blur, glare or the angle keeps you from being sure of a character, give null for the reading rather than a guess.
+
+THE BAR:
+Give the color of the lit segment closest to WET: "green", "yellow" or "red". Give "empty" if only the bar's outline shows, with no segment lit. Give null if the bar can't be seen.
+
+Respond ONLY with valid JSON:
+{"display_found":true,"upright_copy":"A","reading":"9.8","bar":"green","mode":"wood"}
+
+- display_found: boolean — is a whole meter display in the picture? false if there is none, or if part of the digits is cut off
+- upright_copy: "A"|"B"|"C"|"D"|null
+- reading: string|null — exactly as displayed, without the % sign
+- bar: "empty"|"green"|"yellow"|"red"|null
+- mode: "wood"|"building"|null"""
+
+METER_READING_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "display_found": {"type": "boolean"},
+        "upright_copy": _nullable({"type": "string", "enum": ["A", "B", "C", "D"]}),
+        "reading": _nullable({"type": "string"}),
+        "bar": _nullable({"type": "string", "enum": list(BAR_STATES)}),
+        "mode": _nullable({"type": "string", "enum": list(SCALES)}),
+    },
+    "required": ["display_found", "upright_copy", "reading", "bar", "mode"],
+    "additionalProperties": False,
+}
+
+# Second look at the surface, only when the first one was unsure
+SURFACE_PROMPT = """This photo contains a moisture meter. Look only at the exact surface the meter pins or pad are pressed against, and ignore equipment and everything else in the background.
 
 INTACT (original finish, NOT demolished):
 - Painted/finished drywall
@@ -333,338 +333,77 @@ DEMOLISHED (material removed):
 - Exposed insulation
 - Wall bottom with no baseboard (nail holes, gap)
 
-## 3. KEY QUESTION
-Is the surface the meter touches INTACT or DEMOLISHED?
-Ignore equipment/fans in background — only the contact surface matters.
-
 Respond ONLY with valid JSON:
-{"meter_reading":null,"meter_color":null,"surface_type":"intact","surface_description":"painted drywall","confidence":0.85}
+{"surface_type":"intact","surface_description":"painted drywall","confidence":0.85}
 
-Fields:
-- meter_reading: string|null — exact display value
-- meter_color: "green"|"yellow"|"red"|null — from reading or LED
 - surface_type: "intact"|"demolished" — the contact surface
 - surface_description: string — what the meter is touching
 - confidence: float 0.0-1.0 — confidence in surface_type
 """
 
-METER_VERIFICATION_SCHEMA = {
+SURFACE_SCHEMA = {
     "type": "object",
     "properties": {
-        "meter_reading": _nullable({"type": "string"}),
-        "meter_color": _nullable(
-            {"type": "string", "enum": ["green", "yellow", "red"]}
-        ),
         "surface_type": {"type": "string", "enum": ["intact", "demolished"]},
         "surface_description": {"type": "string"},
         "confidence": {"type": "number"},
     },
-    "required": [
-        "meter_reading", "meter_color", "surface_type",
-        "surface_description", "confidence",
-    ],
+    "required": ["surface_type", "surface_description", "confidence"],
     "additionalProperties": False,
 }
 
 
-# PIN/WOOD moisture readings are physically bounded — meters display "HI"
-# above this instead of a number. A value at or above this threshold means the
-# AI almost certainly read the RH% (relative humidity) field by mistake.
-IMPLAUSIBLE_PIN_THRESHOLD = 40.0
-
-
-def _derive_color_from_reading(reading: str) -> str | None:
-    """
-    Derive meter color from numeric/text reading.
-
-    Returns "green", "yellow", "red", "implausible", or None if unparseable.
-
-    "implausible" signals the reading is out of the physical range of a PIN
-    moisture meter (>= IMPLAUSIBLE_PIN_THRESHOLD), which almost always means
-    the RH% value was read instead of the PIN/WOOD value. Callers must not
-    treat it as a color.
-    """
-    if not reading:
-        return None
-
-    reading_upper = str(reading).strip().upper()
-
-    # Text readings - broad matching for "LO" variants
-    # AI may return: "LO", "LOW", "Lo", "L0", "LO PIN", "PIN LO", etc.
-    if any(lo in reading_upper for lo in ("LO", "LOW", "L0")):
-        return "green"
-    if any(hi in reading_upper for hi in ("HI", "HIGH", "H1")):
-        return "red"
-
-    # Numeric readings — strip % sign and parse
-    try:
-        # Extract first numeric value from reading
-        import re
-        numeric_match = re.search(r'[\d.]+', reading_upper)
-        if not numeric_match:
-            return None
-        value = float(numeric_match.group())
-        if value >= IMPLAUSIBLE_PIN_THRESHOLD:
-            # Out of PIN range → RH% misread, not a usable moisture value
-            return "implausible"
-        if value <= 13:
-            return "green"
-        elif value <= 23:
-            return "yellow"
-        else:
-            return "red"
-    except (ValueError, TypeError):
-        return None
+def is_outdated(ai_result: Optional[dict]) -> bool:
+    """A cached result whose meter reading or Day category came from an older version."""
+    if not ai_result or ai_result.get("version", 1) >= RESULT_VERSION:
+        return False
+    metadata = ai_result.get("metadata") or {}
+    category = str(ai_result.get("category") or "")
+    return bool(metadata.get("meter_visible")) or category.startswith("day-")
 
 
 def validate_and_correct(ai_result: dict) -> dict:
     """
-    Apply rule-based post-processing to validate and correct AI classification.
+    Rule-based checks on the first look at a photo: mold and drying equipment.
 
-    Rules:
-    - Rule 0: Mold detected → uncategorized
-    - Rule 0.5: Derive/correct meter_color from meter_reading (numeric)
-    - Rule 1: Meter color + demolition state → correct category
-      - Rule 1.1: Low demolition_confidence → default to wet-area
-    - Rule 2: Equipment status validation for drying-process
+    A meter photo's category is settled afterwards from its reading, by
+    AIClassificationService.classify_photo_two_phase.
     """
     category = ai_result.get("category", "uncategorized")
     metadata = ai_result.get("metadata", {})
-    confidence = ai_result.get("confidence", 0.5)
-
-    corrections = []
     original_category = category
-    needs_manual_meter_review = False
+    correction = None
 
-    # Rule 0: Mold detected → uncategorized
     if metadata.get("mold_visible"):
-        if category != "uncategorized":
-            corrections.append({
-                "rule": "mold_detected",
-                "reason": "곰팡이 감지 → 수동 분류 필요",
-                "from": category,
-                "to": "uncategorized"
-            })
-            category = "uncategorized"
-
-    # Rule 0.5: Derive meter_color from meter_reading if available
-    elif metadata.get("meter_visible"):
-        meter_reading = metadata.get("meter_reading")
-        ai_color = (metadata.get("meter_color") or "").lower()
-
-        # Normalize text-based meter_color values
-        if ai_color in ("lo", "low", "l0"):
-            ai_color = "green"
-        elif ai_color in ("hi", "high", "h1"):
-            ai_color = "red"
-
-        # If we have a numeric/text reading, derive color from it
-        derived_color = _derive_color_from_reading(meter_reading)
-
-        # Rule 0.4: Implausible PIN value (>= 40) → the AI read the RH% field
-        # instead of the PIN/WOOD moisture value. Discard the number entirely
-        # and fall through to the LO/HI text fallback below; never let an RH%
-        # reading drive the day-1/2/3 decision.
-        implausible_reading = False
-        if derived_color == "implausible":
-            implausible_reading = True
-            derived_color = None
-            corrections.append({
-                "rule": "implausible_pin_reading",
-                "reason": (
-                    f"미터기 수치 {meter_reading}"
-                    f" (>= {IMPLAUSIBLE_PIN_THRESHOLD:.0f})는 PIN 습도 범위 밖"
-                    f" → RH% 오독으로 판단, 수치 무시"
-                ),
-                "from": str(meter_reading),
-                "to": "discarded"
-            })
-            metadata["meter_reading"] = None
-            metadata["rh_misread_suspected"] = True
-            meter_reading = None
-            # AI's own meter_color is derived from the same misread number,
-            # so it cannot be trusted either.
-            ai_color = ""
-
-        # Fallback: check if surface_description mentions LO/HI/DRY
-        # (AI sometimes puts reading info in surface_description instead)
-        if not derived_color and not meter_reading:
-            surface_desc = (metadata.get("surface_description") or "").upper()
-            if any(lo in surface_desc for lo in ("LO ", " LO", "\"LO\"", "READS LO", "SHOWING LO", "DISPLAY LO", "DRY READING")):
-                derived_color = "green"
-                metadata["meter_reading"] = "LO"
-                corrections.append({
-                    "rule": "lo_from_surface_desc",
-                    "reason": f"surface_description에서 LO 감지 → green으로 보정",
-                    "from": ai_color or "unknown",
-                    "to": "green"
-                })
-            elif any(hi in surface_desc for hi in ("HI ", " HI", "\"HI\"", "READS HI", "SHOWING HI", "DISPLAY HI")):
-                derived_color = "red"
-                metadata["meter_reading"] = "HI"
-
-        if derived_color:
-            # Reading-based color overrides AI's meter_color
-            if ai_color and ai_color != derived_color:
-                corrections.append({
-                    "rule": "meter_reading_override",
-                    "reason": (
-                        f"미터기 수치 {meter_reading}"
-                        f" → {derived_color}"
-                        f" (AI 판단 {ai_color} 보정)"
-                    ),
-                    "from": ai_color,
-                    "to": derived_color
-                })
-            color = derived_color
-            metadata["meter_color"] = derived_color
-        elif ai_color in ("red", "yellow", "green"):
-            color = ai_color
-            metadata["meter_color"] = ai_color
-        else:
-            color = None
-            metadata["meter_color"] = None
-
-        # An RH% misread that no LO/HI text could resolve leaves us with no
-        # trustworthy reading. Don't let the AI's number-derived day-N guess
-        # stand — send it to manual review.
-        if implausible_reading and not color:
-            if category in ("day-1", "day-2", "day-3"):
-                corrections.append({
-                    "rule": "unresolved_rh_misread",
-                    "reason": (
-                        "RH% 오독 후 PIN 값 확인 불가"
-                        " → 수동 확인 필요"
-                    ),
-                    "from": category,
-                    "to": "uncategorized"
-                })
-                category = "uncategorized"
-            needs_manual_meter_review = True
-
-        # Rule 1: Meter color + demolition state → correct category
-        if color:
-            demolished = metadata.get("is_demolished", False)
-            demo_conf = metadata.get(
-                "demolition_confidence", 0.5
+        correction = ("mold_detected", "곰팡이 감지 → 수동 분류 필요")
+    elif category == "drying-process":
+        status = metadata.get("equipment_status")
+        count = metadata.get("equipment_count", 0)
+        if status == "stacked" and count < 3:
+            correction = (
+                "drying_stacked_insufficient",
+                f"적재된 장비 {count}대 (3대 미만) → uncategorized",
             )
+        elif status != "stacked" and count < 1:
+            correction = ("drying_no_equipment", "장비 미감지 → uncategorized")
 
-            # Rule 1.1: Low demolition_confidence → wet-area
-            # demolished=true이더라도 confidence가 낮으면
-            # wet-area로 분류 (안전한 기본값)
-            if demolished and demo_conf < 0.7:
-                corrections.append({
-                    "rule": "low_demolition_confidence",
-                    "reason": (
-                        f"철거 판단 confidence {demo_conf}"
-                        f" < 0.7 → wet-area로 기본 분류"
-                        f" (surface: {metadata.get('surface_description', 'N/A')})"
-                    ),
-                    "from": "demolished",
-                    "to": "not_demolished"
-                })
-                demolished = False
-                metadata["is_demolished"] = False
-
-            expected_category = None
-
-            if color == "red":  # 24%+ / HI = wet
-                expected_category = (
-                    "day-1" if demolished else "wet-area"
-                )
-            elif color == "yellow":  # 14-23% = drying
-                expected_category = (
-                    "day-2" if demolished else "wet-area"
-                )
-            elif color == "green":  # 0-13% / LO = dry → always day-3
-                expected_category = "day-3"
-
-            if expected_category and category != expected_category:
-                demo_label = (
-                    "철거완료" if demolished else "철거전"
-                )
-                corrections.append({
-                    "rule": (
-                        f"meter_{color}"
-                        f"_{'demolished' if demolished else 'no_demo'}"
-                    ),
-                    "reason": (
-                        f"미터기 {color}"
-                        f" ({meter_reading or 'N/A'})"
-                        f" + {demo_label}"
-                        f" → {expected_category}"
-                    ),
-                    "from": category,
-                    "to": expected_category
-                })
-                category = expected_category
-
-    # Rule 2: Drying process equipment validation
-    if category == "drying-process":
-        equipment_status = metadata.get("equipment_status")
-        equipment_count = metadata.get("equipment_count", 0)
-
-        if equipment_status == "operating":
-            if equipment_count < 1:
-                corrections.append({
-                    "rule": "drying_no_equipment",
-                    "reason": "작동중인 장비 없음 → uncategorized",
-                    "from": category,
-                    "to": "uncategorized"
-                })
-                category = "uncategorized"
-        elif equipment_status == "stacked":
-            if equipment_count < 3:
-                corrections.append({
-                    "rule": "drying_stacked_insufficient",
-                    "reason": (
-                        f"적재된 장비 {equipment_count}대"
-                        f" (3대 미만) → uncategorized"
-                    ),
-                    "from": category,
-                    "to": "uncategorized"
-                })
-                category = "uncategorized"
-        elif equipment_status is None and equipment_count == 0:
-            corrections.append({
-                "rule": "drying_no_equipment",
-                "reason": "장비 미감지 → uncategorized",
-                "from": category,
-                "to": "uncategorized"
-            })
-            category = "uncategorized"
-
-    # Build corrected result
     result = {
         "category": category,
-        "confidence": confidence,
+        "confidence": ai_result.get("confidence", 0.5),
         "metadata": metadata,
-        "analyzed_at": datetime.utcnow().isoformat() + "Z"
+        "analyzed_at": datetime.utcnow().isoformat() + "Z",
+        "version": RESULT_VERSION,
     }
-
-    if corrections:
-        result["original_category"] = original_category
-        result["rule_applied"] = corrections[-1]["rule"]
-        result["corrections"] = corrections
-
-    # Flag for Phase 2 verification if needed
-    # PIN 값을 신뢰할 수 없는 경우 (RH% 오독 후 복구 실패)
-    if needs_manual_meter_review:
-        result["needs_verification"] = True
-
-    # meter 사진인데 demolition 판단이 애매한 경우
-    if (
-        metadata.get("meter_visible")
-        and category in (
-            "day-1", "day-2", "day-3", "wet-area"
-        )
-    ):
-        demo_conf = metadata.get(
-            "demolition_confidence", 0.5
-        )
-        if 0.5 <= demo_conf < 0.8:
-            result["needs_verification"] = True
-
+    if correction and category != "uncategorized":
+        rule, reason = correction
+        result.update({
+            "category": "uncategorized",
+            "original_category": original_category,
+            "rule_applied": rule,
+            "corrections": [{
+                "rule": rule, "reason": reason, "from": category, "to": "uncategorized",
+            }],
+        })
     return result
 
 
@@ -683,12 +422,15 @@ class AIClassificationService:
         self,
         prompt: str,
         schema: dict,
-        image_data: bytes,
-        mime_type: str = "image/jpeg",
+        images: list[bytes],
+        note: str = "",
         max_output_tokens: int = 1024,
     ) -> str:
         """
         Call Claude first, then Gemini if Claude fails or has no key.
+
+        images are JPEGs, lettered A, B, C... for the model when there are several.
+        note is said about this photo in particular, after the images.
 
         Raises ValueError listing each provider's failure if none succeed.
         """
@@ -697,7 +439,7 @@ class AIClassificationService:
         if settings.ANTHROPIC_API_KEY:
             try:
                 return await self._call_anthropic(
-                    prompt, schema, image_data, mime_type
+                    prompt, schema, images, note
                 )
             except Exception as e:
                 logger.warning(f"Claude photo classification failed: {e}")
@@ -706,7 +448,7 @@ class AIClassificationService:
         if settings.GEMINI_API_KEY:
             try:
                 return await self._call_gemini(
-                    prompt, image_data, mime_type, max_output_tokens
+                    prompt, images, note, max_output_tokens
                 )
             except Exception as e:
                 logger.warning(f"Gemini photo classification failed: {e}")
@@ -722,8 +464,8 @@ class AIClassificationService:
         self,
         prompt: str,
         schema: dict,
-        image_data: bytes,
-        mime_type: str = "image/jpeg",
+        images: list[bytes],
+        note: str = "",
     ) -> str:
         """Call Claude Vision with the response constrained to `schema`."""
         model = settings.PHOTO_CLASSIFICATION_MODEL
@@ -739,7 +481,22 @@ class AIClassificationService:
                 "fallbacks": "default",
             }
 
-        image_b64 = base64.standard_b64encode(image_data).decode("utf-8")
+        content = []
+        for index, image in enumerate(images):
+            if len(images) > 1:
+                content.append({"type": "text", "text": f"Copy {chr(ord('A') + index)}:"})
+            content.append({
+                "type": "image",
+                "source": {
+                    "type": "base64",
+                    "media_type": "image/jpeg",
+                    "data": base64.standard_b64encode(image).decode("utf-8"),
+                },
+            })
+        content.append({
+            "type": "text",
+            "text": f"{note} Analyze this photo and respond with the JSON.".strip(),
+        })
 
         # 30MB+ once loaded and only a Claude call needs it. Loading takes many seconds
         # on the server's half a CPU, so it stays off the event loop.
@@ -759,20 +516,7 @@ class AIClassificationService:
                     "text": prompt,
                     "cache_control": {"type": "ephemeral"},
                 }],
-                messages=[{
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image",
-                            "source": {
-                                "type": "base64",
-                                "media_type": mime_type,
-                                "data": image_b64,
-                            },
-                        },
-                        {"type": "text", "text": "Analyze this photo and respond with the JSON."},
-                    ],
-                }],
+                messages=[{"role": "user", "content": content}],
                 **fallback_kwargs,
             )
 
@@ -802,8 +546,8 @@ class AIClassificationService:
     async def _call_gemini(
         self,
         prompt: str,
-        image_data: bytes,
-        mime_type: str = "image/jpeg",
+        images: list[bytes],
+        note: str = "",
         max_output_tokens: int = 1024,
     ) -> str:
         """Call Gemini REST API directly with httpx (no SDK needed)."""
@@ -814,22 +558,21 @@ class AIClassificationService:
         # messages, which are returned to the client.
         url = f"{GEMINI_API_URL}/{settings.GEMINI_MODEL}:generateContent"
 
-        image_b64 = base64.b64encode(image_data).decode("utf-8")
+        content = [{"text": prompt}]
+        for index, image in enumerate(images):
+            if len(images) > 1:
+                content.append({"text": f"Copy {chr(ord('A') + index)}:"})
+            content.append({
+                "inlineData": {
+                    "mimeType": "image/jpeg",
+                    "data": base64.b64encode(image).decode("utf-8"),
+                }
+            })
+        if note:
+            content.append({"text": note})
 
         payload = {
-            "contents": [
-                {
-                    "parts": [
-                        {"text": prompt},
-                        {
-                            "inlineData": {
-                                "mimeType": mime_type,
-                                "data": image_b64,
-                            }
-                        },
-                    ]
-                }
-            ],
+            "contents": [{"parts": content}],
             "generationConfig": {
                 "temperature": 0.1,
                 "maxOutputTokens": max_output_tokens,
@@ -879,40 +622,31 @@ class AIClassificationService:
             }
 
         try:
-            # Resize image (1280px for better meter LCD reading accuracy)
+            # Resize image (1280px, large enough to place the meter)
             # PIL resize is blocking CPU work - run it on a worker thread
-            resized_data, resized_mime = await asyncio.to_thread(
+            resized_data, _, size = await asyncio.to_thread(
                 _resize_image, image_data, max_size=1280
             )
 
             response_text = await self._call_vision(
                 prompt=CLASSIFICATION_PROMPT,
                 schema=CLASSIFICATION_SCHEMA,
-                image_data=resized_data,
-                mime_type=resized_mime,
+                images=[resized_data],
+                note=f"The image is {size[0]} x {size[1]} pixels." if size else "",
                 max_output_tokens=1024,
             )
 
             ai_result = _parse_json_response(response_text)
 
-            # Log raw AI response for debugging meter reading issues
-            meta = ai_result.get("metadata", {})
-            if meta.get("meter_visible"):
-                logger.info(
-                    f"AI raw response: category={ai_result.get('category')}, "
-                    f"meter_reading={meta.get('meter_reading')}, "
-                    f"meter_color={meta.get('meter_color')}, "
-                    f"is_demolished={meta.get('is_demolished')}, "
-                    f"surface_desc={meta.get('surface_description')}"
-                )
-
             # Validate category
-            if ai_result.get("category") not in VALID_CATEGORIES:
+            if ai_result.get("category") not in MODEL_CATEGORIES:
                 ai_result["category"] = "uncategorized"
 
             # Ensure metadata exists
             if "metadata" not in ai_result:
                 ai_result["metadata"] = {}
+            # The box is in pixels of the image the model saw
+            ai_result["metadata"]["image_size"] = list(size) if size else None
 
             # Apply rule-based corrections
             corrected_result = validate_and_correct(ai_result)
@@ -967,30 +701,54 @@ class AIClassificationService:
                 "error": f"Failed to fetch image: {str(e)}"
             }
 
+    async def _read_meter(
+        self,
+        image_data: bytes,
+        box: Optional[dict],
+        image_size: Optional[tuple[int, int]],
+    ) -> Optional[dict]:
+        """
+        Read the display from a close-up of the meter, shown every way up.
+
+        Falls back to the whole photo when the close-up turns out to miss the
+        display. Returns None if the vision calls failed.
+        """
+        for area in ([box, None] if box else [None]):
+            try:
+                copies = await asyncio.to_thread(
+                    meter_rotations, image_data, area, image_size
+                )
+                reading = _parse_json_response(await self._call_vision(
+                    prompt=METER_READING_PROMPT,
+                    schema=METER_READING_SCHEMA,
+                    images=copies,
+                    max_output_tokens=512,
+                ))
+            except Exception as e:
+                logger.warning(f"Meter reading failed: {e}")
+                return None
+            if reading.get("display_found"):
+                return reading
+        return reading
+
     async def _verify_meter_surface(
         self,
         image_data: bytes,
     ) -> dict | None:
         """
-        Phase 2: Meter surface verification.
-
-        Uses higher resolution (1536px) and a focused prompt
-        to accurately determine if the meter is on an intact
-        or demolished surface.
+        Second look at the surface under the meter, at a higher resolution (1536px).
 
         Returns verification result or None on failure.
         """
         try:
-            # Higher resolution for better surface detail
-            resized_data, resized_mime = await asyncio.to_thread(
+            resized_data, _, _ = await asyncio.to_thread(
                 _resize_image, image_data, max_size=1536
             )
 
             response_text = await self._call_vision(
-                prompt=METER_VERIFICATION_PROMPT,
-                schema=METER_VERIFICATION_SCHEMA,
-                image_data=resized_data,
-                mime_type=resized_mime,
+                prompt=SURFACE_PROMPT,
+                schema=SURFACE_SCHEMA,
+                images=[resized_data],
                 max_output_tokens=512,
             )
 
@@ -1008,104 +766,76 @@ class AIClassificationService:
         mime_type: str = "image/jpeg"
     ) -> dict:
         """
-        Two-phase classification:
-        Phase 1: Standard classification (1024px)
-        Phase 2: Meter surface verification (1536px)
-                 - only when demolition judgment is uncertain
+        Classify a photo, reading the meter up close when there is one.
 
-        Cost: Phase 2 adds ~1 extra API call for ~20-30%
-        of meter photos where demolition_confidence is ambiguous.
+        1. The whole photo: category, where the meter is, what it touches
+        2. Meter photos: the display, from a close-up in all four orientations
+        3. Only when the reading isn't dry: a second look at an unsure surface
+
+        A meter photo is filed by the state its reading shows. needs_review and
+        review_reason are set when a person has to look at it first.
         """
-        # Phase 1: Standard classification
         result = await self.classify_photo(
             image_data, mime_type
         )
-
-        # Phase 2: Only if needs_verification flag is set
-        if not result.get("needs_verification"):
-            return result
-
         metadata = result.get("metadata", {})
-        logger.info(
-            "Phase 2: Verifying meter surface"
-            f" (demo_conf={metadata.get('demolition_confidence')},"
-            f" category={result['category']})"
-        )
-
-        verification = await self._verify_meter_surface(
-            image_data
-        )
-
-        if not verification:
-            # Phase 2 failed → keep Phase 1 result
-            result["phase2_status"] = "failed"
+        if (
+            "error" in result
+            or not metadata.get("meter_visible")
+            or metadata.get("mold_visible")
+        ):
+            if result["category"] == METER_CATEGORY:
+                result["category"] = "uncategorized"
             return result
 
-        # Apply Phase 2 results
-        phase1_category = result["category"]
+        display = await self._read_meter(
+            image_data, metadata.get("meter_box"), metadata.get("image_size")
+        ) or {}
+        state = moisture_state(
+            parse_reading(display.get("reading")), display.get("mode"), display.get("bar")
+        )
 
-        # Update meter reading if Phase 2 got a better one
-        if verification.get("meter_reading"):
-            metadata["meter_reading"] = (
-                verification["meter_reading"]
-            )
-            derived = _derive_color_from_reading(
-                verification["meter_reading"]
-            )
-            if derived:
-                metadata["meter_color"] = derived
-        elif verification.get("meter_color"):
-            metadata["meter_color"] = (
-                verification["meter_color"]
-            )
+        # A meter lying in the background of some other photo
+        if state is None and result["category"] not in (METER_CATEGORY, "uncategorized"):
+            return result
 
-        # Update demolition state from Phase 2
-        surface_type = verification.get("surface_type")
-        v_confidence = verification.get("confidence", 0.5)
+        demo_conf = metadata.get("demolition_confidence", 0.5)
+        if state in ("wet", "drying") and 0.5 <= demo_conf < 0.8:
+            surface = await self._verify_meter_surface(image_data)
+            if surface:
+                sure = surface.get("confidence", 0.5)
+                if surface.get("surface_type") == "intact" and sure >= 0.6:
+                    metadata["is_demolished"], metadata["demolition_confidence"] = False, sure
+                elif surface.get("surface_type") == "demolished" and sure >= DEMOLISHED_CONFIDENCE:
+                    metadata["is_demolished"], metadata["demolition_confidence"] = True, sure
+                if surface.get("surface_description"):
+                    metadata["surface_description"] = surface["surface_description"]
 
-        if surface_type == "intact" and v_confidence >= 0.6:
-            metadata["is_demolished"] = False
-            metadata["demolition_confidence"] = v_confidence
-        elif (
-            surface_type == "demolished"
-            and v_confidence >= 0.7
-        ):
-            metadata["is_demolished"] = True
-            metadata["demolition_confidence"] = v_confidence
-
-        # Update surface description
-        if verification.get("surface_description"):
-            metadata["surface_description"] = (
-                verification["surface_description"]
-            )
-
-        # Re-apply rules with updated metadata
-        result["metadata"] = metadata
-        corrected = validate_and_correct({
-            "category": result.get(
-                "original_category", phase1_category
-            ),
-            "confidence": result["confidence"],
-            "metadata": metadata
-        })
-
-        # Record Phase 2 trace
-        corrected["phase2_applied"] = True
-        corrected["phase2_verification"] = verification
-        if phase1_category != corrected["category"]:
-            corrected["phase1_category"] = phase1_category
-            logger.info(
-                f"Phase 2 correction:"
-                f" {phase1_category}"
-                f" → {corrected['category']}"
-                f" (surface: {surface_type},"
-                f" conf: {v_confidence})"
-            )
-
-        # Remove the flag
-        corrected.pop("needs_verification", None)
-
-        return corrected
+        filed = file_meter_photo(
+            display.get("reading"),
+            display.get("bar"),
+            display.get("mode"),
+            bool(metadata.get("is_demolished")),
+            metadata.get("demolition_confidence", 0.5),
+        )
+        metadata["meter_reading"] = filed["reading"]
+        metadata["meter_bar"] = display.get("bar")
+        metadata["meter_mode"] = display.get("mode")
+        metadata["moisture_state"] = filed["state"]
+        shot_at = await asyncio.to_thread(taken_at, image_data)
+        metadata["taken_at"] = shot_at.isoformat() if shot_at else None
+        if result["category"] != METER_CATEGORY and result["category"] != filed["category"]:
+            result["original_category"] = result["category"]
+        result["category"] = filed["category"]
+        if filed["review_reason"]:
+            result["needs_review"] = True
+            result["review_reason"] = filed["review_reason"]
+        logger.info(
+            f"Meter photo: reading={filed['reading']}, mode={display.get('mode')}, bar={display.get('bar')}, "
+            f"upright={display.get('upright_copy')}, category={result['category']}, "
+            f"review={filed['review_reason']}"
+        )
+        return result
 
     async def classify_photo_from_url_two_phase(
         self, photo_url: str
@@ -1140,19 +870,79 @@ class AIClassificationService:
                 "error": f"Failed to fetch image: {str(e)}"
             }
 
+    def get_job_results(self, session: Session, job_id) -> list[dict]:
+        """
+        Cached results for a job's photos, as a person should see them now.
+
+        Adds what can't be known from one photo: shots of one spot whose readings
+        disagree get a spot_group and needs_review. Results an older version filed
+        under Day 1-3 are marked outdated, with nothing in them to apply.
+        """
+        from app.domains.water_mitigation.models import PhotoAnalysisCache, WMPhoto
+
+        rows = session.query(
+            WMPhoto.id, WMPhoto.visual_signature, WMPhoto.captured_date,
+            PhotoAnalysisCache.ai_result, PhotoAnalysisCache.updated_at,
+        ).join(
+            PhotoAnalysisCache, PhotoAnalysisCache.photo_id == WMPhoto.id,
+        ).filter(
+            WMPhoto.job_id == job_id,
+            WMPhoto.is_trashed.is_(False),
+        ).order_by(WMPhoto.captured_date, WMPhoto.id).all()
+
+        results, shots = {}, []
+        for row in rows:
+            if not row.ai_result:
+                continue
+            photo_id = str(row.id)
+            result = {
+                "photo_id": photo_id,
+                "cached": True,
+                "analyzed_at": row.updated_at.isoformat() if row.updated_at else None,
+                **row.ai_result,
+            }
+            results[photo_id] = result
+            if is_outdated(row.ai_result):
+                result.update({
+                    "category": "uncategorized",
+                    "outdated": True,
+                    "needs_review": True,
+                    "review_reason": "Read before meters were filed by reading. Run AI Classify again",
+                })
+                continue
+            metadata = row.ai_result.get("metadata") or {}
+            shot_at = metadata.get("taken_at")
+            shots.append({
+                "photo_id": photo_id,
+                "state": metadata.get("moisture_state"),
+                "reading": metadata.get("meter_reading"),
+                "visual_signature": row.visual_signature,
+                "taken_at": datetime.fromisoformat(shot_at) if shot_at else None,
+                "captured_date": row.captured_date.replace(tzinfo=None) if row.captured_date else None,
+            })
+
+        for number, group in enumerate(find_unstable_spots(shots), start=1):
+            readings = ", ".join(str(s["reading"]) for s in group)
+            for shot in group:
+                result = results[shot["photo_id"]]
+                result["spot_group"] = number
+                result["needs_review"] = True
+                result["review_reason"] = f"Same spot, same visit, but it reads {readings}"
+        return list(results.values())
+
     def get_cached_result(
         self,
         session: Session,
         photo_id: str
     ) -> Optional[dict]:
-        """Get cached classification result for a photo."""
+        """Cached result for a photo, unless an older version misread its meter."""
         from app.domains.water_mitigation.models import PhotoAnalysisCache
 
         cache = session.query(PhotoAnalysisCache).filter(
             PhotoAnalysisCache.photo_id == photo_id
         ).first()
 
-        if cache:
+        if cache and not is_outdated(cache.ai_result):
             return cache.ai_result
 
         return None

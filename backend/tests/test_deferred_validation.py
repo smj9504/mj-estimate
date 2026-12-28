@@ -179,7 +179,7 @@ def test_a_photo_classification_loads_claude_when_it_calls(monkeypatch):
 
     monkeypatch.setitem(sys.modules, 'anthropic', SimpleNamespace(AsyncAnthropic=Client))
 
-    text = asyncio.run(ai_classification_service._call_anthropic('prompt', {'type': 'object'}, b'image'))
+    text = asyncio.run(ai_classification_service._call_anthropic('prompt', {'type': 'object'}, [b'image']))
 
     assert text == '{"room": "kitchen"}'
 

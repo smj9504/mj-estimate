@@ -4,6 +4,8 @@ from pathlib import Path
 from types import SimpleNamespace
 from uuid import uuid4
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from app.domains.water_mitigation.service import WaterMitigationService, _best_section_index
 
@@ -80,3 +82,38 @@ def test_caller_id_casing_does_not_matter():
         [{'photo_id': snapshots_id, 'job_id': JOB, 'old_category': 'day-1'}], {a.upper(): 'day-2'})
     assert moved == 1
     assert config.sections[1]['photos'][0]['photo_id'] == a
+
+
+@pytest.mark.parametrize("category, title", [
+    ('reading-wet', 'Moisture Readings - Wet'),
+    ('reading-drying', 'Moisture Readings - Drying'),
+    ('reading-dry', 'Moisture Readings - Dry'),
+    ('drying-process', 'Drying Process'),
+    ('wet-area', 'Wet Area'),
+])
+def test_readings_and_their_neighbours_find_their_own_section(category, title):
+    # Same cases as reportSections.test.ts in the frontend
+    titles = ['Wet Area', 'Drying Process', 'Moisture Readings - Wet', 'Moisture Readings - Drying', 'Moisture Readings - Dry']
+    for order in (titles, titles[::-1]):
+        assert order[_best_section_index([section(t) for t in order], category)] == title
+
+
+def test_readings_only_match_reading_sections():
+    others = [section('Drying Process'), section('Wet Area'), section('Monitoring - Day 3')]
+    assert _best_section_index(others, 'reading-dry') is None
+    assert _best_section_index(others, 'reading-wet') is None
+    assert _best_section_index([*others, section('Moisture Readings')], 'reading-dry') == 3
+    # And equipment photos stay out of the drying readings
+    assert _best_section_index([section('Moisture Readings - Drying')], 'drying-process') is None
+
+
+def test_refiled_day_photos_get_a_reading_section_instead_of_leaving_the_report():
+    a, b, c = (str(uuid4()) for _ in range(3))
+    moved, result = relocate(
+        [section('Monitoring - Day 1', a), section('Monitoring - Day 3', b, c)],
+        [(a, 'day-1', 'reading-dry'), (b, 'day-3', 'reading-dry'), (c, 'day-3', 'reading-wet')])
+    assert moved == 3
+    assert result == {
+        'Monitoring - Day 1': [], 'Monitoring - Day 3': [],
+        'Moisture Readings - Dry': [a, b], 'Moisture Readings - Wet': [c],
+    }

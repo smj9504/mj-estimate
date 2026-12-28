@@ -640,6 +640,10 @@ const WaterMitigationDocumentsTab: React.FC<WaterMitigationDocumentsTabProps> = 
                     'containment',
                     'protection',
                     'drying-process',
+                    'reading-wet',
+                    'reading-drying',
+                    'reading-dry',
+                    // Meter photos filed before they went by reading
                     'day-1',
                     'day-2',
                     'day-3',

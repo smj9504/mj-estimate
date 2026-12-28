@@ -99,7 +99,13 @@ const blobRequestError = async (error: unknown): Promise<unknown> => {
 
 export interface AIClassifyMetadata {
   meter_visible: boolean;
-  meter_color: 'red' | 'yellow' | 'green' | null;
+  /** As displayed: "LO", "HI" or a number */
+  meter_reading?: string | null;
+  /** Which of the meter's scales it was on; the same number can be dry on one and not on the other */
+  meter_mode?: 'wood' | 'building' | null;
+  moisture_state?: 'wet' | 'drying' | 'dry' | null;
+  /** When the camera took it, in the camera's own time */
+  taken_at?: string | null;
   is_demolished: boolean;
   equipment_count: number;
   equipment_status: 'operating' | 'stacked' | null;
@@ -115,6 +121,11 @@ export interface AIClassifyResult {
   cached?: boolean;
   original_category?: string;
   rule_applied?: string;
+  /** A person has to choose the category; review_reason says why */
+  needs_review?: boolean;
+  review_reason?: string;
+  /** Shots of one spot on one visit whose readings disagree share a number */
+  spot_group?: number;
   error?: string;
 }
 
@@ -135,6 +146,10 @@ export const AI_CATEGORY_LABELS: Record<string, string> = {
   'containment': 'Containment',
   'protection': 'Protection',
   'drying-process': 'Drying Process',
+  'reading-wet': 'Reading - Wet',
+  'reading-drying': 'Reading - Drying',
+  'reading-dry': 'Reading - Dry',
+  // Meter photos filed before they went by reading
   'day-1': 'Day 1',
   'day-2': 'Day 2',
   'day-3': 'Day 3',
@@ -151,6 +166,9 @@ export const AI_CATEGORY_COLORS: Record<string, string> = {
   'containment': '#a0d911',
   'protection': '#13c2c2',
   'drying-process': '#1890ff',
+  'reading-wet': '#d44c47',
+  'reading-drying': '#cb912f',
+  'reading-dry': '#448361',
   'day-1': '#ff4d4f',
   'day-2': '#ffc53d',
   'day-3': '#52c41a',
@@ -503,30 +521,6 @@ export const waterMitigationService = {
     // Sync photos from CompanyCam project
     syncFromCompanyCam: async (jobId: string): Promise<CompanyCamSyncResult> => {
       const response = await api.post(`${BASE_URL}/jobs/${jobId}/sync-companycam-photos`);
-      return response.data;
-    },
-
-    // Bulk update photo dates based on category
-    // Day 2 -> start_date + 1, Day 3 -> end_date, Others -> start_date
-    bulkUpdateDatesByCategory: async (
-      jobId: string,
-      mitigationStartDate: string,  // YYYY-MM-DD format
-      mitigationEndDate: string     // YYYY-MM-DD format
-    ): Promise<{
-      success: boolean;
-      total_updated: number;
-      day2_count: number;
-      day3_count: number;
-      other_count: number;
-      message: string;
-    }> => {
-      const response = await api.put(
-        `${BASE_URL}/jobs/${jobId}/photos/bulk-update-dates-by-category`,
-        {
-          mitigation_start_date: mitigationStartDate,
-          mitigation_end_date: mitigationEndDate
-        }
-      );
       return response.data;
     },
 

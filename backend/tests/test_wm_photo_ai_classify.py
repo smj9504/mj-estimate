@@ -30,7 +30,7 @@ from app.domains.water_mitigation.repository import WMPhotoRepository
 from app.domains.water_mitigation.service import WaterMitigationService
 from app.main import app as _app  # noqa: F401 - registers every model the mappers refer to
 
-AI_RESULT = {"category": "day-1", "confidence": 0.9}
+AI_RESULT = {"category": "reading-wet", "confidence": 0.9, "version": 2}
 
 
 @compiles(JSONB, "sqlite")
@@ -131,7 +131,7 @@ def test_ai_classify_fingerprints_and_classifies_an_uncached_photo(db, classifie
     response = classify_photo(db, photo, monkeypatch)
 
     assert response.failed == 0 and response.classified == 1
-    assert response.results[0]["category"] == "day-1"
+    assert response.results[0]["category"] == "reading-wet"
     assert classifier == [data]
     # Rolling back shows both writes were committed, not just flushed
     db.rollback()
@@ -181,6 +181,85 @@ def wm_service(db, monkeypatch):
     return service
 
 
+# ---- What a job's results look like together
+
+SPOT = compute_visual_signature(image_bytes())
+
+
+def reading(state, number, taken="2026-12-07T17:40:52", **extra):
+    category = f"reading-{state}"
+    return {"category": category, "confidence": 0.9, "version": 2, **extra, "metadata": {
+        "meter_visible": True, "meter_reading": number, "moisture_state": state, "taken_at": taken}}
+
+
+@pytest.fixture
+def job(db):
+    """Adds photos of one job with their cached AI results; returns the job id and a function."""
+    job_id = uuid4()
+
+    def add(ai_result, category=None, signature=SPOT):
+        photo = WMPhoto(job_id=job_id, file_name="a.jpg", file_path="a.jpg", mime_type="image/jpeg",
+                        source="manual_upload", visual_signature=signature, category=category,
+                        captured_date=datetime(2026, 12, 12, 12))
+        db.add(photo)
+        db.flush()
+        db.add(PhotoAnalysisCache(photo_id=photo.id, ai_result=ai_result))
+        db.commit()
+        return str(photo.id)
+
+    return job_id, add
+
+
+def test_job_results_mark_shots_of_one_spot_that_disagree(db, job):
+    job_id, add = job
+    wet, dry = add(reading("wet", "21.3")), add(reading("dry", "LO"))
+    other_day = add(reading("dry", "8.1", taken="2026-12-09T10:00:00"))
+
+    results = {r["photo_id"]: r for r in api.get_ai_results_for_job(job_id, service=None, db=db)["results"]}
+
+    assert results[wet]["spot_group"] == results[dry]["spot_group"] == 1
+    assert results[wet]["needs_review"] and "21.3" in results[wet]["review_reason"] and "LO" in results[dry]["review_reason"]
+    assert "needs_review" not in results[other_day]
+    # Worked out on reading; what is stored stays the photo's own
+    assert all("needs_review" not in c.ai_result for c in db.query(PhotoAnalysisCache))
+
+
+def test_results_filed_by_day_are_not_offered_again(db, job):
+    job_id, add = job
+    old = add({"category": "day-3", "confidence": 0.9, "metadata": {"meter_visible": True, "meter_reading": "86"}})
+    demolition = add({"category": "demolition", "confidence": 0.9, "metadata": {"meter_visible": False}})
+
+    results = {r["photo_id"]: r for r in ai_classification_service.get_job_results(db, job_id)}
+
+    assert results[old]["category"] == "uncategorized" and results[old]["needs_review"]
+    assert results[demolition]["category"] == "demolition" and "needs_review" not in results[demolition]
+    # The old meter result is read again; the other one is still good
+    assert ai_classification_service.get_cached_result(db, old) is None
+    assert ai_classification_service.get_cached_result(db, demolition)["category"] == "demolition"
+
+
+def apply_ai(db, photo_id):
+    service = SimpleNamespace(
+        photo_repo=SQLitePhotoRepository(db), snapshot_photo_categories=lambda ids: [],
+        relocate_report_photos_for_category_change=lambda *args: 0,
+    )
+    return asyncio.run(api.apply_ai_classification(photo_id, service=service, db=db, current_staff=None))
+
+
+def test_applying_leaves_a_photo_that_needs_a_person(db, job):
+    _, add = job
+    wet, _ = add(reading("wet", "21.3"), "day-1"), add(reading("dry", "LO"))
+    unclear = add(reading("wet", "24.0", needs_review=True, review_reason="bar is green"), signature=None)
+    fine = add(reading("dry", "6.5"), "day-3", signature=None)
+
+    for photo_id in (wet, unclear):
+        with pytest.raises(api.HTTPException) as refused:
+            apply_ai(db, photo_id)
+        assert refused.value.status_code == 409
+    assert db.query(WMPhoto).filter(WMPhoto.id == wet).one().category == "day-1"
+    assert apply_ai(db, fine)["applied_category"] == "reading-dry"
+
+
 @pytest.mark.parametrize("tags", [[], ["Kitchen"]])
 def test_save_companycam_photo_returns_the_record(db, wm_service, tags):
     saved = asyncio.run(wm_service.save_companycam_photo(
@@ -195,9 +274,7 @@ def test_save_companycam_photo_returns_the_record(db, wm_service, tags):
     assert db.query(WMPhotoCategory).filter(WMPhotoCategory.photo_id == saved.id).count() == len(tags)
 
 
-def test_companycam_sync_saves_fingerprint_tags_and_ai_category(db, wm_service, classifier, monkeypatch):
-    data = image_bytes()
-
+def sync(wm_service, monkeypatch, photo_ids, tags=(), job_id=None):
     class FakeCompanyCam:
         async def __aenter__(self):
             return self
@@ -206,13 +283,14 @@ def test_companycam_sync_saves_fingerprint_tags_and_ai_category(db, wm_service, 
             return False
 
         async def list_project_photos(self, project_id, page, per_page):
-            return [{"id": 101, "uris": [{"type": "web", "uri": "https://cc/101.jpg"}], "tags": ["Kitchen"]}]
+            return [{"id": i, "uris": [{"type": "web", "uri": f"https://cc/{i}.jpg"}], "tags": list(tags)}
+                    for i in photo_ids]
 
         async def get_project_videos_as_media(self, project_id, strict=False):
             return []
 
         async def download_photo(self, url):
-            return data
+            return image_bytes()
 
     async def no_status(*args, **kwargs):
         return None
@@ -221,15 +299,38 @@ def test_companycam_sync_saves_fingerprint_tags_and_ai_category(db, wm_service, 
     monkeypatch.setattr("app.core.cache.get_cache", lambda: SimpleNamespace(get=no_status, set=no_status))
     # Classifying synced photos is opt-in (a paid call per photo), on top of AI being enabled
     monkeypatch.setattr(settings, "AUTO_CLASSIFY_SYNCED_PHOTOS", True)
-
-    result = asyncio.run(wm_service.sync_companycam_photos(uuid4()))
-
+    result = asyncio.run(wm_service.sync_companycam_photos(job_id or uuid4()))
     assert result["errors"] == []
+    return result
+
+
+def test_companycam_sync_saves_fingerprint_tags_and_ai_category(db, wm_service, classifier, monkeypatch):
+    result = sync(wm_service, monkeypatch, [101], tags=["Kitchen"])
+
     assert result["synced_count"] == 1
-    assert classifier == [data]
+    assert classifier == [image_bytes()]
     db.commit()
     photo = db.query(WMPhoto).one()
-    assert photo.visual_signature == compute_visual_signature(data)
-    assert photo.category == "day-1"
+    assert photo.visual_signature == compute_visual_signature(image_bytes())
+    assert photo.category == "reading-wet"
     assert db.query(WMPhotoCategory).filter(WMPhotoCategory.photo_id == photo.id).count() == 1
     assert db.query(PhotoAnalysisCache).filter(PhotoAnalysisCache.photo_id == photo.id).count() == 1
+
+
+@pytest.mark.parametrize("second, categories", [
+    (reading("dry", "LO"), [None, None]),
+    (reading("wet", "22.0"), ["reading-wet", "reading-wet"]),
+    (reading("wet", "24.0", needs_review=True), ["reading-wet", None]),
+])
+def test_companycam_sync_does_not_file_readings_that_need_a_person(
+        db, wm_service, classifier, monkeypatch, second, categories):
+    answers = [reading("wet", "21.3"), second]
+
+    async def classify(image_data, mime_type):
+        return answers.pop(0)
+
+    monkeypatch.setattr(ai_classification_service, "classify_photo_two_phase", classify)
+    sync(wm_service, monkeypatch, [101, 102])
+    db.commit()
+    photos = db.query(WMPhoto).order_by(WMPhoto.external_id).all()
+    assert [p.category or None for p in photos] == categories

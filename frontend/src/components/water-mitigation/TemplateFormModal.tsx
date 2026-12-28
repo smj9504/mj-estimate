@@ -52,9 +52,9 @@ const DEFAULT_SECTIONS: Omit<TemplateSection, 'display_order'>[] = [
   { title: 'Demolition', summary: '', layout: 'four' },
   { title: 'Containment', summary: '', layout: 'four' },
   { title: 'Drying Process', summary: '', layout: 'four' },
-  { title: 'Monitoring - Day 1', summary: '', layout: 'four' },
-  { title: 'Monitoring - Day 2', summary: '', layout: 'four' },
-  { title: 'Monitoring - Day 3', summary: '', layout: 'four' }
+  { title: 'Moisture Readings - Wet', summary: '', layout: 'four' },
+  { title: 'Moisture Readings - Drying', summary: '', layout: 'four' },
+  { title: 'Moisture Readings - Dry', summary: '', layout: 'four' }
 ];
 
 const TemplateFormModal: React.FC<TemplateFormModalProps> = ({
