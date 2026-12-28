@@ -826,7 +826,8 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
           </div>
         ) : (
           <div style={{
-            width: 250,
+            width: 300,
+            flexShrink: 0,
             borderRight: '1px solid #e9e9e7',
             background: '#f7f7f5',
             display: 'flex',
@@ -853,9 +854,9 @@ const WaterMitigationReportTab: React.FC<WaterMitigationReportTabProps> = ({
                     onClick={() => setSelectedSectionId(section.id)}
                     style={{ display: 'flex', alignItems: 'center' }}
                   >
-                    <div style={{ flex: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <span>{section.title}</span>
-                      <Tag color="blue" style={{ marginLeft: 8 }}>{section.photos.length}</Tag>
+                    <div style={{ flex: 1, minWidth: 0, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span title={section.title} style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{section.title}</span>
+                      <Tag color="blue" style={{ flexShrink: 0, margin: '0 0 0 8px' }}>{section.photos.length}</Tag>
                     </div>
                   </Menu.Item>
                 ))}

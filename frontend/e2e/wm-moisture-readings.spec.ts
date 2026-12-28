@@ -42,6 +42,8 @@ const IN_JOB = RESULTS.map(r => (
 // What a person may have made of them; p-blur is still under the old Day 2
 const REFILED: Record<string, string> = { 'p-dry': 'reading-dry', 'p-wet': 'reading-wet', 'p-lo': 'documentation', 'p-spare': 'documentation' };
 
+const LONG_TITLE = 'A section with a name far too long for the list it is in';
+
 async function open(page: Page, tab: string, job = PHOTOS) {
   const user = { id: 'u1', username: 'admin', role: 'admin', is_active: true };
   await page.addInitScript(u => {
@@ -54,6 +56,8 @@ async function open(page: Page, tab: string, job = PHOTOS) {
     sections: [
       { id: 's1', title: 'Demolition', photos: [], layout: 'four', display_order: 0 },
       { id: 's2', title: 'Drying Process', photos: [], layout: 'four', display_order: 1 },
+      { id: 's3', title: 'Moisture Readings - Drying', photos: [], layout: 'four', display_order: 2 },
+      { id: 's4', title: LONG_TITLE, photos: [], layout: 'four', display_order: 3 },
     ] as any[],
   };
   await page.route('**/api/**', route => {
@@ -134,6 +138,19 @@ test('saving a report leaves the photo dates alone, and readings get their own s
   await expect(page.getByText('Update Photo Dates')).toHaveCount(0);
   await page.getByText('Auto-Assign Photos').click();
   await expect(page.getByText('Moisture Readings - Dry').first()).toBeVisible();
+  // Each section's name and photo count can be read in the list, whatever the name's length
+  const list = page.getByRole('menuitem');
+  await list.filter({ hasText: 'A section with a name' }).waitFor();
+  const cutOff = await list.evaluateAll(items => items.flatMap(item => {
+    const [name, count] = [item.querySelector('.ant-menu-title-content div > span'), item.querySelector('.ant-tag')];
+    if (!name || !count) return [];
+    const right = item.querySelector('.ant-menu-title-content')!.getBoundingClientRect().right;
+    return [
+      ...(count.getBoundingClientRect().right > right + 0.5 ? [`count of ${name.textContent}`] : []),
+      ...(name.scrollWidth > name.clientWidth ? [`name ${name.textContent}`] : []),
+    ];
+  }));
+  expect(cutOff).toEqual([`name ${LONG_TITLE}`]);
   await page.getByText('Moisture Readings - Dry').first().click();
   await expect(page.getByPlaceholder('No date shown')).toHaveValue('');
   await page.screenshot({ path: test.info().outputPath('report.png') });
@@ -146,10 +163,10 @@ test('saving a report leaves the photo dates alone, and readings get their own s
   const placed = Object.fromEntries(saves[0].body.sections.map((s: any) => [s.title, s.photos.map((p: any) => p.photo_id)]));
   // The report had no section for any meter photo; they are added in this order
   expect(placed).toEqual({
-    Demolition: ['p-demo'], 'Drying Process': [], 'Monitoring - Day 2': ['p-blur'],
+    Demolition: ['p-demo'], 'Drying Process': [], 'Moisture Readings - Drying': [], [LONG_TITLE]: [], 'Monitoring - Day 2': ['p-blur'],
     'Moisture Readings - Wet': ['p-wet'], 'Moisture Readings - Dry': ['p-dry'],
   });
-  expect(Object.keys(placed).slice(2)).toEqual(['Monitoring - Day 2', 'Moisture Readings - Wet', 'Moisture Readings - Dry']);
+  expect(Object.keys(placed).slice(4)).toEqual(['Monitoring - Day 2', 'Moisture Readings - Wet', 'Moisture Readings - Dry']);
 });
 
 test('Day 1-3 is offered only where photos are still filed that way', async ({ page }) => {
