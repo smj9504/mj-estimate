@@ -9,7 +9,7 @@ const expect = baseExpect.configure({ timeout: 20_000 });
 const JOB_ID = '11111111-1111-1111-1111-111111111111';
 const JOB = {
   id: JOB_ID, company_id: '33333333-3333-3333-3333-333333333333', property_address: '1 Old Rd, Fairfax, VA 22030',
-  homeowner_name: 'Pat Owner', status: 'Lead', active: true, photo_count: 5,
+  homeowner_name: 'Pat Owner', status: 'Lead', active: true, photo_count: 6,
   mitigation_start_date: '2026-12-12', mitigation_end_date: '2026-12-14',
   created_at: '2026-10-01T00:00:00Z', updated_at: '2026-10-01T00:00:00Z',
 };
@@ -18,7 +18,8 @@ const photo = (id: string, category: string) => ({
   category, title: id, captured_date: '2026-12-12T12:00:00', created_at: '2026-12-15T00:00:00', source: 'companycam',
 });
 const PHOTOS = [
-  photo('p-wet', 'day-1'), photo('p-lo', 'day-3'), photo('p-dry', 'day-3'), photo('p-blur', 'day-2'), photo('p-demo', 'demolition'),
+  photo('p-wet', 'day-1'), photo('p-lo', 'day-3'), photo('p-dry', 'day-3'), photo('p-blur', 'day-2'), photo('p-spare', 'day-3'),
+  photo('p-demo', 'demolition'),
 ];
 const reading = (photo_id: string, state: string | null, number: string | null, extra = {}) => ({
   photo_id, category: state ? `reading-${state}` : 'uncategorized', confidence: 0.9, version: 2, ...extra,
@@ -30,10 +31,13 @@ const reading = (photo_id: string, state: string | null, number: string | null, 
 const unclear = { needs_review: true, review_reason: "The meter display couldn't be read" };
 const RESULTS = [
   reading('p-wet', 'wet', '21.3'), reading('p-lo', 'dry', 'LO'), reading('p-dry', 'dry', '6.5'),
-  reading('p-blur', null, null, unclear),
+  reading('p-blur', null, null, unclear), reading('p-spare', 'dry', '9.8'),
 ];
 const spot = { spot_group: 1, needs_review: true, review_reason: 'Same spot, same visit, but it reads 21.3, LO' };
-const IN_JOB = RESULTS.map(r => (['p-wet', 'p-lo'].includes(r.photo_id) ? { ...r, ...spot } : r));
+const spare = { category: 'uncategorized', spare_reason: 'Same spot as the photo that reads 6.5, which is kept' };
+const IN_JOB = RESULTS.map(r => (
+  ['p-wet', 'p-lo'].includes(r.photo_id) ? { ...r, ...spot } : r.photo_id === 'p-spare' ? { ...r, ...spare } : r
+));
 
 async function open(page: Page, tab: string) {
   const user = { id: 'u1', username: 'admin', role: 'admin', is_active: true };
@@ -93,8 +97,10 @@ test('old Day photos are refiled by reading, and unsure ones wait for a person',
 
   const modal = page.getByRole('dialog', { name: /AI Photo Classification/ });
   await expect(modal.getByText('3 meter photos need you to choose the category')).toBeVisible();
-  expect(sent.find(s => s.url.endsWith('/ai-classify'))!.body.photo_ids).toEqual(['p-wet', 'p-lo', 'p-dry', 'p-blur']);
-  await expect(modal.getByRole('button', { name: 'Apply All (1 photos)' })).toBeEnabled();
+  expect(sent.filter(s => s.url.endsWith('/ai-classify')).flatMap(s => s.body.photo_ids)).toEqual(['p-wet', 'p-lo', 'p-dry', 'p-blur', 'p-spare']);
+  await expect(modal.getByRole('button', { name: 'Apply All (2 photos)' })).toBeEnabled();
+  await expect(modal.getByText(spare.spare_reason)).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('all.png') });
   await expect(modal.getByText('Meter 6.5% wood')).toBeVisible();
   await expect(modal.getByText('Taken Dec 14, 2026, 12:40 PM').first()).toBeVisible();
 
@@ -111,10 +117,11 @@ test('old Day photos are refiled by reading, and unsure ones wait for a person',
   await expect(options.getByText(/^Day/)).toHaveCount(0);
   await options.getByText('Reading - Dry', { exact: true }).click();
   await expect(modal.getByText('2 meter photos need you to choose the category')).toBeVisible();
-  await modal.getByRole('button', { name: 'Apply All (2 photos)' }).click();
+  await modal.getByRole('button', { name: 'Apply All (3 photos)' }).click();
 
   await expect.poll(() => sent.find(s => s.url.endsWith('/bulk-set-categories'))?.body.updates).toEqual([
     { photo_id: 'p-wet', category: 'reading-dry' }, { photo_id: 'p-dry', category: 'reading-dry' },
+    { photo_id: 'p-spare', category: 'uncategorized' },
   ]);
 });
 

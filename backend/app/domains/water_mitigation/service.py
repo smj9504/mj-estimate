@@ -2601,7 +2601,8 @@ class WaterMitigationService:
               from .ai_classification_service import ai_classification_service
               self.session.flush()
               for result in ai_classification_service.get_job_results(self.session, job_id):
-                  if result.get("spot_group") and result["photo_id"] in auto_filed:
+                  held_back = result.get("spot_group") or result.get("spare_reason")
+                  if held_back and result["photo_id"] in auto_filed:
                       wm_photo, category_before = auto_filed[result["photo_id"]]
                       wm_photo.category = category_before
 

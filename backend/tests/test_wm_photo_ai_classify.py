@@ -256,6 +256,20 @@ def test_job_results_mark_shots_of_one_spot_that_disagree(db, job):
     assert all("needs_review" not in c.ai_result for c in db.query(PhotoAnalysisCache))
 
 
+def test_job_results_keep_one_shot_of_a_spot_for_each_state(db, job):
+    job_id, add = job
+    lo, high, wet = add(reading("dry", "LO")), add(reading("dry", "9.8")), add(reading("wet", "21.3"))
+    agreeing = [add(reading("dry", n, taken="2026-12-09T10:00:00")) for n in ("6.6", "5.8")]
+
+    results = {r["photo_id"]: r for r in ai_classification_service.get_job_results(db, job_id)}
+
+    # The spare one needs no decision; the two that disagree still do
+    assert results[high]["category"] == "uncategorized" and not results[high]["needs_review"]
+    assert "reads LO" in results[high]["spare_reason"]
+    assert all(results[i]["needs_review"] and "spare_reason" not in results[i] for i in (lo, wet))
+    assert [results[i]["category"] for i in agreeing] == ["uncategorized", "reading-dry"]
+
+
 def test_results_filed_by_day_are_not_offered_again(db, job):
     job_id, add = job
     old = add({"category": "day-3", "confidence": 0.9, "metadata": {"meter_visible": True, "meter_reading": "86"}})
@@ -290,6 +304,23 @@ def test_applying_leaves_a_photo_that_needs_a_person(db, job):
         assert refused.value.status_code == 409
     assert db.query(WMPhoto).filter(WMPhoto.id == wet).one().category == "day-1"
     assert apply_ai(db, fine)["applied_category"] == "reading-dry"
+
+
+def test_a_spare_shot_loses_its_category(db, job, monkeypatch):
+    _, add = job
+    add(reading("dry", "LO"), "reading-dry")
+    spares = [add(reading("dry", number), "day-3") for number in ("9.8", "10.1")]
+    apply_ai(db, spares[0])
+
+    monkeypatch.setattr(api, "require_photos", lambda *args: None)
+    service = SimpleNamespace(
+        snapshot_photo_categories=lambda ids: [], relocate_report_photos_for_category_change=lambda *args: 0)
+    api.bulk_set_categories(
+        api.BulkSetCategoriesRequest(updates=[{"photo_id": spares[1], "category": "uncategorized"}]),
+        service=service, db=db, current_staff=None)
+
+    # Empty, which is what the Uncategorized filter looks for
+    assert [db.query(WMPhoto).filter(WMPhoto.id == i).one().category for i in spares] == ["", ""]
 
 
 @pytest.mark.parametrize("tags", [[], ["Kitchen"]])
@@ -362,10 +393,11 @@ def test_companycam_sync_saves_fingerprint_tags_and_ai_category(db, wm_service, 
 
 @pytest.mark.parametrize("second, categories", [
     (reading("dry", "LO"), [None, None]),
-    (reading("wet", "22.0"), ["reading-wet", "reading-wet"]),
+    (reading("wet", "22.0"), [None, "reading-wet"]),
+    (reading("wet", "22.0", taken="2026-12-09T10:00:00"), ["reading-wet", "reading-wet"]),
     (reading("wet", "24.0", needs_review=True), ["reading-wet", None]),
 ])
-def test_companycam_sync_does_not_file_readings_that_need_a_person(
+def test_companycam_sync_does_not_file_spare_readings_or_ones_that_need_a_person(
         db, wm_service, classifier, monkeypatch, second, categories):
     answers = [reading("wet", "21.3"), second]
 

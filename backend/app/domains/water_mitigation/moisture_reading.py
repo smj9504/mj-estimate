@@ -273,17 +273,15 @@ def _same_spot(first: dict, second: dict, distance: float) -> bool:
     return all(times) and abs(times[0] - times[1]) <= MOMENTS and distance <= SIMILAR_WITHIN_MOMENTS
 
 
-def find_unstable_spots(shots: Iterable[dict]) -> list[list[dict]]:
+def find_spots(shots: Iterable[dict]) -> list[list[dict]]:
     """
-    Groups of shots of one spot on one visit whose readings disagree.
+    Groups of two or more shots of one spot on one visit.
 
-    21.3, LO and 14.7 seconds apart on the same wood is a pin that wasn't seated,
-    not three stages of drying, so no single photo of the group can be filed by its
-    number alone. The same spot on another visit is left out: there, a lower
-    reading is what drying looks like.
+    The same spot on another visit is left out: there, a lower reading is what drying
+    looks like.
 
-    shots: dicts with photo_id, state, visual_signature, taken_at (from the image,
-        or None) and captured_date (as stored, or None).
+    shots: dicts with photo_id, state, reading, visual_signature, taken_at (from the
+        image, or None) and captured_date (as stored, or None).
     """
     from .photo_similarity import SIGNATURE_LENGTH, _distance_matrix
 
@@ -311,4 +309,37 @@ def find_unstable_spots(shots: Iterable[dict]) -> list[list[dict]]:
     groups: dict[int, list[dict]] = {}
     for index, shot in enumerate(usable):
         groups.setdefault(find(index), []).append(shot)
-    return [g for g in groups.values() if len({s["state"] for s in g}) > 1]
+    return [g for g in groups.values() if len(g) > 1]
+
+
+def disagrees(spot: list[dict]) -> bool:
+    """
+    True when the shots of one spot read differently dry.
+
+    21.3, LO and 14.7 seconds apart on the same wood is a pin that wasn't seated, not
+    three stages of drying, so none of them can be filed by its number alone.
+    """
+    return len({s["state"] for s in spot}) > 1
+
+
+def _value(shot: dict) -> float:
+    reading = parse_reading(shot["reading"])
+    return {"LO": float("-inf"), "HI": float("inf")}.get(reading, reading)
+
+
+def spare_shots(spot: list[dict]) -> dict[str, dict]:
+    """
+    photo_id of each shot its spot can do without -> the shot kept in its place.
+
+    One shot is kept for each state: the lowest reading of the dry ones, the highest of
+    the wet ones, the middle one of those between. A doubtful shot is neither kept nor
+    spare, since its number may be misread.
+    """
+    spares = {}
+    for state in ("wet", "drying", "dry"):
+        alike = sorted((s for s in spot if s["state"] == state and not s["doubtful"]), key=_value)
+        if len(alike) < 2:
+            continue
+        kept = {"wet": alike[-1], "drying": alike[len(alike) // 2], "dry": alike[0]}[state]
+        spares.update({s["photo_id"]: kept for s in alike if s is not kept})
+    return spares

@@ -112,13 +112,13 @@ ELSEWHERE = compute_visual_signature(jpeg((20, 20, 160), mark=(100, 150, 400, 30
 AT = datetime(2026, 12, 7, 17, 40, 52)
 
 
-def shot(photo_id, state, taken=None, captured=None, signature=SPOT):
-    return {"photo_id": photo_id, "state": state, "visual_signature": signature,
-            "taken_at": taken, "captured_date": captured}
+def shot(photo_id, state, taken=None, captured=None, signature=SPOT, reading=None, doubtful=False):
+    return {"photo_id": photo_id, "state": state, "visual_signature": signature, "reading": reading,
+            "taken_at": taken, "captured_date": captured, "doubtful": doubtful}
 
 
 def unstable(*shots):
-    return [sorted(s["photo_id"] for s in group) for group in mr.find_unstable_spots(shots)]
+    return [sorted(s["photo_id"] for s in group) for group in mr.find_spots(shots) if mr.disagrees(group)]
 
 
 def test_shots_seconds_apart_that_disagree_are_one_group():
@@ -141,6 +141,31 @@ def test_a_closer_shot_seconds_later_is_the_same_spot():
 
 def test_shots_that_agree_are_not_a_problem():
     assert unstable(shot("lo", "dry", AT), shot("6.5", "dry", AT)) == []
+
+
+@pytest.mark.parametrize("state, readings, kept", [
+    ("dry", ["9.8", "LO", "10.1"], "LO"),
+    ("dry", ["9.8", "5.8"], "5.8"),
+    ("wet", ["21.3", "24.0", "HI"], "HI"),
+    ("wet", ["9.0", "24.0"], "24.0"),
+    ("drying", ["14.9", "12.7", "14.0"], "14.0"),
+    ("dry", ["LO", "LO"], "LO"),
+])
+def test_one_shot_of_a_spot_is_kept_for_each_state(state, readings, kept):
+    shots = [shot(str(n), state, AT, reading=r) for n, r in enumerate(readings)]
+    spares = mr.spare_shots(shots)
+    assert len(spares) == len(shots) - 1
+    assert {s["reading"] for s in spares.values()} == {kept}
+    assert [s["reading"] for s in shots if s["photo_id"] not in spares] == [kept]
+
+
+def test_each_state_of_a_spot_keeps_its_own_shot_and_doubtful_ones_wait():
+    # The crew's first stud
+    readings = [("wet", "23.0"), ("drying", "14.8"), ("dry", "9.8"), ("dry", "LO"), ("dry", "10.1")]
+    spares = mr.spare_shots([shot(r, state, AT, reading=r) for state, r in readings])
+    assert {i: s["reading"] for i, s in spares.items()} == {"9.8": "LO", "10.1": "LO"}
+    # 24.0 may be a misread, so it neither replaces 21.3 nor is replaced by it
+    assert mr.spare_shots([shot("a", "wet", reading="21.3"), shot("b", "wet", reading="24.0", doubtful=True)]) == {}
 
 
 def test_the_same_spot_on_another_visit_is_drying():

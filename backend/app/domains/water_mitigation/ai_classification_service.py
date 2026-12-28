@@ -45,11 +45,13 @@ from .moisture_reading import (
     BAR_STATES,
     DEMOLISHED_CONFIDENCE,
     SCALES,
+    disagrees,
     file_meter_photo,
-    find_unstable_spots,
+    find_spots,
     meter_rotations,
     moisture_state,
     parse_reading,
+    spare_shots,
     taken_at,
 )
 
@@ -897,8 +899,9 @@ class AIClassificationService:
         Cached results for a job's photos, as a person should see them now.
 
         Adds what can't be known from one photo: shots of one spot whose readings
-        disagree get a spot_group and needs_review. Results an older version filed
-        under Day 1-3 are marked outdated, with nothing in them to apply.
+        disagree get a spot_group and needs_review, and those another shot of the spot
+        makes unnecessary become uncategorized, with a spare_reason. Results an older
+        version filed under Day 1-3 are marked outdated, with nothing in them to apply.
         """
         from app.domains.water_mitigation.models import PhotoAnalysisCache, WMPhoto
 
@@ -938,18 +941,29 @@ class AIClassificationService:
                 "photo_id": photo_id,
                 "state": metadata.get("moisture_state"),
                 "reading": metadata.get("meter_reading"),
+                "doubtful": bool(row.ai_result.get("needs_review")),
                 "visual_signature": row.visual_signature,
                 "taken_at": datetime.fromisoformat(shot_at) if shot_at else None,
                 "captured_date": row.captured_date.replace(tzinfo=None) if row.captured_date else None,
             })
 
-        for number, group in enumerate(find_unstable_spots(shots), start=1):
-            readings = ", ".join(str(s["reading"]) for s in group)
-            for shot in group:
-                result = results[shot["photo_id"]]
-                result["spot_group"] = number
-                result["needs_review"] = True
-                result["review_reason"] = f"Same spot, same visit, but it reads {readings}"
+        spots = find_spots(shots)
+        for number, spot in enumerate((s for s in spots if disagrees(s)), start=1):
+            readings = ", ".join(str(s["reading"]) for s in spot)
+            for shot in spot:
+                results[shot["photo_id"]].update({
+                    "spot_group": number,
+                    "needs_review": True,
+                    "review_reason": f"Same spot, same visit, but it reads {readings}",
+                })
+        for spot in spots:
+            for photo_id, kept in spare_shots(spot).items():
+                # Whatever a person decides about the spot, this one isn't needed for it
+                results[photo_id].update({
+                    "category": "uncategorized",
+                    "needs_review": False,
+                    "spare_reason": f"Same spot as the photo that reads {kept['reading']}, which is kept",
+                })
         return list(results.values())
 
     def get_cached_result(

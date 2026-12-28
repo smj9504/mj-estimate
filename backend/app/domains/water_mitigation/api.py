@@ -2000,7 +2000,7 @@ def bulk_set_categories(
             if not photo_id or not category:
                 failed += 1
                 continue
-            by_category[category].append(photo_id)
+            by_category["" if category == "uncategorized" else category].append(photo_id)
 
         new_categories = {
             str(pid): category for category, ids in by_category.items() for pid in ids
@@ -4273,7 +4273,8 @@ def get_ai_results_for_job(
     Returns results without re-running classification.
 
     needs_review marks the ones a person has to file: a display that couldn't be
-    read, or shots of one spot (same spot_group) whose readings disagree.
+    read, or shots of one spot (same spot_group) whose readings disagree. A
+    spare_reason means another shot of the spot is kept and this one gets no category.
     """
     from .ai_classification_service import ai_classification_service
 
@@ -4606,7 +4607,9 @@ async def apply_ai_classification(
         )
 
     # Get suggested category
-    suggested_category = cached.get("category", "uncategorized")
+    suggested_category = in_job.get("category", "uncategorized")
+    if suggested_category == "uncategorized":
+        suggested_category = ""  # As photos without a category are stored
 
     snapshots = service.snapshot_photo_categories([photo_id])
     updated = service.photo_repo.update(

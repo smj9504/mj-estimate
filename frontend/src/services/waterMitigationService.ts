@@ -126,6 +126,8 @@ export interface AIClassifyResult {
   review_reason?: string;
   /** Shots of one spot on one visit whose readings disagree share a number */
   spot_group?: number;
+  /** Another photo of the same spot is kept, so this one becomes uncategorized */
+  spare_reason?: string;
   error?: string;
 }
 

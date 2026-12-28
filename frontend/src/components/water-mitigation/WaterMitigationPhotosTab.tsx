@@ -58,9 +58,11 @@ const resultCategory = (r: AIClassifyResult, overrides: Record<string, string>):
 const toChoose = (r: AIClassifyResult, overrides: Record<string, string>): boolean =>
   !r.error && !!r.needs_review && !overrides[r.photo_id];
 
-const isApplicable = (r: AIClassifyResult, overrides: Record<string, string>): boolean => {
+const isApplicable = (r: AIClassifyResult, overrides: Record<string, string>, photos: Record<string, any>): boolean => {
   const category = resultCategory(r, overrides);
-  return !r.error && !!category && category !== 'uncategorized';
+  if (r.error || !category) return false;
+  // Only a spare shot of a spot loses the category it has
+  return category !== 'uncategorized' || (!!r.spare_reason && !!photos[r.photo_id]?.category);
 };
 
 const MOISTURE_COLORS = { wet: 'red', drying: 'gold', dry: 'green' } as const;
@@ -264,6 +266,11 @@ const AiResultsGrid: React.FC<{
                           {photo?.category && photo.category !== 'uncategorized' && (
                             <div>Now filed as {getCategoryLabel(photo.category)}</div>
                           )}
+                        </div>
+                      )}
+                      {record.spare_reason && displayCat === 'uncategorized' && (
+                        <div style={{ fontSize: 11, lineHeight: 1.35, color: '#5f5e5b', marginBottom: 6 }}>
+                          {record.spare_reason}
                         </div>
                       )}
                       <Progress percent={pct} size="small"
@@ -870,7 +877,7 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
     try {
       // Build updates: each photo gets its own category
       const updates = aiResults
-        .filter(r => isApplicable(r, aiOverrides))
+        .filter(r => isApplicable(r, aiOverrides, aiPhotoMapRef.current))
         .map(r => ({
           photo_id: r.photo_id,
           category: resultCategory(r, aiOverrides),
@@ -1581,9 +1588,9 @@ const WaterMitigationPhotosTab: React.FC<WaterMitigationPhotosTabProps> = ({
                   icon={<ThunderboltOutlined />}
                   onClick={handleAiApplyAll}
                   loading={aiApplying}
-                  disabled={!aiResults.some(r => isApplicable(r, aiOverrides))}
+                  disabled={!aiResults.some(r => isApplicable(r, aiOverrides, aiPhotoMapRef.current))}
                 >
-                  Apply All ({aiResults.filter(r => isApplicable(r, aiOverrides)).length} photos)
+                  Apply All ({aiResults.filter(r => isApplicable(r, aiOverrides, aiPhotoMapRef.current)).length} photos)
                 </Button>
               </>
             )}
