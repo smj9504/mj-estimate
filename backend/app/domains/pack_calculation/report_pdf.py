@@ -22,6 +22,8 @@ from reportlab.platypus import (
     TableStyle,
 )
 
+from app.domains.pack_calculation.room_count import count_rooms
+
 INK = colors.Color(0.13, 0.13, 0.13)
 GREY = colors.Color(0.42, 0.42, 0.42)
 HAIRLINE = colors.Color(0.86, 0.86, 0.86)
@@ -266,7 +268,9 @@ def generate_report_pdf(
     story += [who, Spacer(1, 0.16 * inch)]
 
     # ── Summary ──
-    summary = [_plural(len(shown_rooms), "room")]
+    summary = [_plural(count_rooms(
+        [(r.get("floor"), r.get("room_name")) for r in shown_rooms], same_name_is_one=False,
+    ), "room")]
     if contents_list:
         summary.append(_plural(sum(_room_count(r) for r in shown_rooms), "item"))
     if photos:

@@ -175,6 +175,8 @@ export interface EstimateResponse {
   supplements: SupplementItem[];
   supplements_total: number;
   grand_total: number;
+  /** What to look at before sending it. Only a fresh calculation has these. */
+  notices?: string[];
 }
 
 // ── Photo AI / Detected Items ────────────────

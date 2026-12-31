@@ -13,6 +13,7 @@ from app.domains.pack_calculation.packing_schemas import (
 )
 from sqlalchemy.orm import Session
 from app.domains.pack_calculation.item_plan import (
+    WEIGHTS,
     apply_room_plan,
     method_label,
     plan_item,
@@ -20,10 +21,20 @@ from app.domains.pack_calculation.item_plan import (
 )
 from app.domains.pack_calculation.models import PackingPrice
 from app.domains.pack_calculation.presets import ROOM_PRESETS
+from app.domains.pack_calculation.room_count import (
+    attached_spaces_note,
+    count_rooms,
+    is_closed_storage_item,
+    name_key,
+    possible_duplicates,
+    rooms_that_count,
+)
 from app.domains.pack_calculation.seed_prices import (
     get_default_prices_dict,
 )
 import math
+import re
+from collections import Counter
 
 
 # ============================================
@@ -70,6 +81,13 @@ SPECIAL_ITEM_COSTS = {
     "piano":      {"name": "Piano — Specialty Handling & Crating",       "unit": "EA", "price": 472.50},
     "pool_table": {"name": "Pool Table — Disassembly, Felt Wrap & Crate", "unit": "EA", "price": 404.25},
     "gun_safe":   {"name": "Gun Safe — Crane/Dolly Service",             "unit": "EA", "price": 288.75},
+}
+
+# The listed items a special item's fixed price is for: (its name, what only goes with it)
+SPECIAL_ITEM_NAMES = {
+    "piano":      (r"\bpianos?\b", r"\b(bench|stool|seat|chair|lamp|light|books?|sheets?|music|cover|toy)\b"),
+    "pool_table": (r"\b(pool|billiards?|snooker) tables?\b", r"\b(accessor\w*|cues?|balls?|rack|light|lamp|cover)\b"),
+    "gun_safe":   (r"\bsafes?\b|\bgun vaults?\b", r"\b(contents?|accessor\w*)\b"),
 }
 
 SIZE_TO_PRICE_CODE = {
@@ -794,20 +812,29 @@ class EstimateCalculator:
 
     def select_truck(self, storage_sf: int) -> tuple:
         """Select appropriate truck size based on storage SF.
-        Returns (code, rate) tuple."""
+        Returns (name, rate) tuple."""
         if storage_sf <= 50:
             # Small job: 14'-15' van
-            code = "2932"
-            fallback = 179.25
+            name, code, fallback = "15' Moving Van", "2932", 179.25
         elif storage_sf <= 150:
             # Medium job: 16'-20' van
-            code = "2933"
-            fallback = 186.42
+            name, code, fallback = "20' Moving Van", "2933", 186.42
         else:
             # Large job: 21'-27' van
-            code = "2934"
-            fallback = 205.25
-        return code, self.get_price(code) or fallback
+            name, code, fallback = "26' Moving Van", "2934", 205.25
+        return name, self.get_price(code) or fallback
+
+    @staticmethod
+    def _truck_trips(storage_sf: int) -> int:
+        """Loads it takes: a 26' van holds about 500 SF of contents"""
+        return max(1, math.ceil(storage_sf / 500))
+
+    @staticmethod
+    def _truck_line(name: str, trips: int, rate: float) -> dict:
+        note = "1 trip" if trips == 1 else f"{trips} trips"
+        if trips > 1:
+            note += "  (~500 SF capacity per trip)"
+        return estimate_line(name, trips, "DY", rate, note)
 
     def estimate_storage_sf_from_rooms(
         self, rooms: List[RoomInput]
@@ -872,9 +899,10 @@ class EstimateCalculator:
     def _build_room_summaries(
         self, rooms: List[Any]
     ) -> List[RoomItemSummary]:
-        """Build room summaries from AI-detected items."""
+        """Build room summaries from AI-detected items, for the rooms something is
+        packed in."""
         summaries = []
-        for room in rooms:
+        for room in [r for r in rooms if r.items] or rooms:
             notable = []
             high_value = []
             categories = set()
@@ -1068,24 +1096,74 @@ class EstimateCalculator:
         return material_section_lines(material_details, display), material_details
 
     @staticmethod
-    def _special_item_lines(request) -> list:
+    def _special_item_counts(request) -> Dict[str, int]:
+        """How many of each fixed-cost item the job has: one per room it's chosen in,
+        and one when it's chosen for the whole job."""
+        counts: Dict[str, int] = {}
+        for room in request.rooms:
+            for key in set(getattr(room, 'special_items', [])):
+                counts[key] = counts.get(key, 0) + 1
+        for key in getattr(request, 'special_items', []):
+            counts.setdefault(key, 1)
+        return {key: n for key, n in sorted(counts.items()) if key in SPECIAL_ITEM_COSTS}
+
+    @classmethod
+    def _special_item_lines(cls, request) -> list:
         """Fixed-cost lines, not affected by region/density/floor.
         Merges request-level + per-room special items."""
-        keys = set(getattr(request, 'special_items', []))
         customs = list(getattr(request, 'custom_special_items', []))
         for room_input in request.rooms:
-            keys.update(getattr(room_input, 'special_items', []))
             customs.extend(getattr(room_input, 'custom_special_items', []))
 
         note = "Fixed-cost specialty item — independent of density/floor/region"
         lines = []
-        for key in sorted(keys):
-            spec = SPECIAL_ITEM_COSTS.get(key)
-            if spec:
-                lines.append(estimate_line(spec["name"], 1, spec["unit"], spec["price"], note))
+        for key, count in cls._special_item_counts(request).items():
+            spec = SPECIAL_ITEM_COSTS[key]
+            lines.append(estimate_line(spec["name"], count, spec["unit"], spec["price"], note))
         for custom in customs:
             lines.append(estimate_line(custom.name, 1, "EA", custom.price, note))
         return lines
+
+    @classmethod
+    def _rooms_to_price(cls, request) -> List[Any]:
+        """The rooms as their labor and materials are priced. A piece that has a
+        fixed-cost line of its own is only carried here: the fixed price is what
+        packing it costs, so its hours and materials aren't charged on top."""
+        rooms = [room.model_copy(update={"items": list(room.items)}) for room in request.rooms]
+
+        def fix_price(matches, count, first=()):
+            """Leave up to `count` matching pieces to their fixed lines, those in the
+            rooms that chose it first, then the heaviest"""
+            order = {w: i for i, w in enumerate(WEIGHTS)}
+            found = [
+                (id(room) not in first, -order.get(item.weight, 0), r, i)
+                for r, room in enumerate(rooms) for i, item in enumerate(room.items) if matches(item)
+            ]
+            for *_, r, i in sorted(found):
+                if count <= 0:
+                    return
+                item = rooms[r].items[i]
+                covered = min(count, item.quantity)
+                count -= covered
+                rooms[r].items[i] = item.model_copy(update={
+                    "quantity": covered, "packing_method": "move_as_is", "packing_locked": True,
+                    "is_fragile": False, "is_high_value": False, "needs_disassembly": False,
+                })
+                if item.quantity > covered:
+                    rooms[r].items.append(item.model_copy(update={"quantity": item.quantity - covered}))
+
+        for key, count in cls._special_item_counts(request).items():
+            what, goes_with_it = SPECIAL_ITEM_NAMES[key]
+            fix_price(
+                lambda item: bool(re.search(what, item.name.lower())) and not re.search(goes_with_it, item.name.lower()),
+                count, [id(room) for room in rooms if key in room.special_items],
+            )
+        customs = Counter(
+            name_key(custom.name) for source in (request, *request.rooms) for custom in source.custom_special_items
+        )
+        for custom, count in customs.items():
+            fix_price(lambda item: name_key(item.name) == custom, count)
+        return rooms
 
     def calculate_estimate(self, request: QuickEstimateRequest) -> EstimateResponse:
         """Main calculation method"""
@@ -1131,8 +1209,8 @@ class EstimateCalculator:
 
         # Transport & Storage costs depend on staging type
         is_on_site = request.staging_type == StagingType.ON_SITE
-        quick_num_rooms = len(request.rooms)
-        quick_loading_hours = max(2.0, quick_num_rooms * 0.5)
+        places = [(_floor_key(r.floor), self._room_label(r)) for r in request.rooms]
+        quick_num_rooms = count_rooms(places, same_name_is_one=False)
 
         # On-site: no truck, just crew moving contents within the property
         quick_on_site_hours = max(1.5, quick_num_rooms * 0.35)
@@ -1144,11 +1222,10 @@ class EstimateCalculator:
         has_storage = not is_on_site and request.storage_months > 0 and storage_sf > 0
 
         # Smart truck selection based on job size
-        _, truck_rate = self.select_truck(storage_sf)
-        # Truck trips: large van holds ~500 SF
-        quick_truck_trips = max(
-            1, math.ceil(storage_sf / 500)
-        ) if storage_sf > 0 else 1
+        truck_name, truck_rate = self.select_truck(storage_sf)
+        quick_truck_trips = self._truck_trips(storage_sf)
+        # The rooms' contents are loaded once, however many trips they take
+        quick_loading_hours = max(2.0 * quick_truck_trips, quick_num_rooms * 0.5)
 
         room_summaries = self._build_room_summaries_from_hints(
             request.rooms
@@ -1172,11 +1249,11 @@ class EstimateCalculator:
         section_details["Pack-Out Labor"] = {"lines": [
             estimate_line(
                 "Pack-Out Crew Labor", _po_crew_hours, "HR", labor_rate,
-                f"{crew}-person crew, professional packing of all contents including wrapping, boxing, labeling, and loading",
+                f"{crew}-person crew, professional packing of all contents including wrapping, boxing, and labeling",
             ),
             estimate_line(
                 "Supervisor/Foreman", supervisor_hours, "HR", supervisor_rate,
-                f"On-site supervision across {len(request.rooms)} rooms, inventory documentation, quality control",
+                f"On-site supervision across {quick_num_rooms} room{'s' if quick_num_rooms != 1 else ''}, inventory documentation, quality control",
             ),
             estimate_line(
                 "Specialized Handling", _po_specialized_hours, "HR", specialty_rate,
@@ -1194,16 +1271,15 @@ class EstimateCalculator:
             return round(x * 2) / 2
 
         _on_site_ph = crew * quick_on_site_hours
-        _t_lines = [
-            estimate_line(
-                "26' Moving Van", quick_truck_trips, "DY", truck_rate,
-                f"{quick_truck_trips} trip{'s' if quick_truck_trips > 1 else ''}  (~500 SF capacity per trip)",
-            ),
-            estimate_line(
-                "Loading / Unloading Labor", _rh(quick_loading_hours * crew) * quick_truck_trips, "HR", labor_rate,
-                f"{quick_loading_hours:.1f} elapsed hr · {crew}-person crew  (stage, load, secure, unload)",
-            ),
-        ]
+
+        def transport_lines(trip="", work="stage, load, secure, unload"):
+            return [
+                self._truck_line(f"{truck_name}{trip}", quick_truck_trips, truck_rate),
+                estimate_line(
+                    f"Loading / Unloading Labor{trip}", _rh(quick_loading_hours * crew), "HR", labor_rate,
+                    f"{quick_loading_hours:.1f} elapsed hr · {crew}-person crew  ({work})",
+                ),
+            ]
 
         if is_on_site:
             section_details["On-Site Relocation"] = {"lines": [
@@ -1213,7 +1289,7 @@ class EstimateCalculator:
                 ),
             ]}
         else:
-            section_details["Transport Out"] = {"lines": _t_lines}
+            section_details["Transport Out"] = {"lines": transport_lines()}
             if has_storage:
                 section_details["Storage"] = build_storage_section_detail(
                     storage_sf, self.get_price("2840") or 2.20, request.storage_months,
@@ -1229,7 +1305,9 @@ class EstimateCalculator:
                     ),
                 ]}
             else:
-                section_details["Transport Back"] = {"lines": _t_lines}
+                section_details["Transport Back"] = {"lines": transport_lines(
+                    " - Return Trip", "load at storage, secure, unload at the property",
+                )}
 
             # Split Pack-Back into sub-lines matching PDF format
             _pb_crew_base = max(8, round(pack_back_hours * 0.65))
@@ -1244,7 +1322,7 @@ class EstimateCalculator:
             section_details["Pack-Back Labor"] = {"lines": [
                 estimate_line(
                     "Pack-Back Crew Labor", _pb_total_crew, "HR", labor_rate,
-                    f"{crew}-person crew, unloading, placement, furniture reassembly, and unpacking",
+                    f"{crew}-person crew, unpacking, placement, furniture reassembly, and packing debris removal",
                 ),
                 estimate_line(
                     "Supervisor/Foreman", _pb_supervisor, "HR", supervisor_rate,
@@ -1275,7 +1353,7 @@ class EstimateCalculator:
         grand_total = round(subtotal + op_amount + supplements_total + contingency_amount, 2)
 
         return EstimateResponse(
-            total_rooms=len(request.rooms),
+            total_rooms=quick_num_rooms,
             total_items=total_items,
             total_hours=round(total_hours, 1),
             crew_size=request.crew_size,
@@ -1308,7 +1386,8 @@ class EstimateCalculator:
     # weight, fragile or not. Rooms add what a photo can't show and how hard the
     # room is to work in.
 
-    # Contents the photos can't show (drawers, cabinets, closets), in person-hours
+    # Contents the photos can't show (drawers, cabinets, closets), in person-hours a
+    # room. What the list already has of them comes off it.
     UNSEEN_CONTENT_HOURS = {"small": 0.75, "large": 1.5, "xlarge": 2.0}
 
     # A crowded room slows each item; having more items is already counted
@@ -1337,7 +1416,7 @@ class EstimateCalculator:
         "4th+":     2.40,  # carry DOWN three+ flights — eastern US brownstones/walkups
     }
 
-    # Per-room carry overhead: navigate hallway, hold/prop doors, position dolly, clear path.
+    # Carry overhead for each room that counts: navigate hallway, hold/prop doors, position dolly, clear path.
     # 8.0 min was too aggressive for a single room; 5.0 min is realistic.
     ROOM_CARRY_OVERHEAD_MINS: float = 5.0
 
@@ -1349,25 +1428,24 @@ class EstimateCalculator:
         Floor-weighted: each item's carry time is multiplied by its room's floor factor.
         Returns (total_person_hours_rounded_to_0.5, floor_detail_note).
         """
-        FLOOR_LABEL = {"basement": "Basement", "1st": "1st fl", "2nd": "2nd fl", "3rd": "3rd fl"}
+        FLOOR_LABEL = {"basement": "Basement", "1st": "1st fl", "2nd": "2nd fl", "3rd": "3rd fl", "4th+": "4th fl+"}
+        counted = {id(room) for room in rooms_that_count(rooms)}
         total_mins = 0.0
         floor_stats: Dict[str, Dict[str, Any]] = {}  # floor → {rooms, raw_mins}
 
         for room in rooms:
-            floor = (getattr(room, "floor", None) or "1st").lower()
-            # Normalise "2nd floor" → "2nd" etc.
-            for key in self.FLOOR_CARRY_MULT:
-                if floor.startswith(key.rstrip("st").rstrip("nd").rstrip("rd")):
-                    floor = key
-                    break
+            is_counted = id(room) in counted
+            if not room.items and not is_counted:
+                continue
+            floor = room.floor
             mult = self.FLOOR_CARRY_MULT.get(floor, 1.0)
 
             if floor not in floor_stats:
                 floor_stats[floor] = {"rooms": 0, "raw_mins": 0.0}
-            floor_stats[floor]["rooms"] += 1
+            floor_stats[floor]["rooms"] += is_counted
 
-            room_mins = self.ROOM_CARRY_OVERHEAD_MINS * mult
-            room_raw_mins = self.ROOM_CARRY_OVERHEAD_MINS  # without floor mult
+            room_raw_mins = self.ROOM_CARRY_OVERHEAD_MINS if is_counted else 0.0  # without floor mult
+            room_mins = room_raw_mins * mult
             for item in room.items:
                 carry = plan_item(item).carry_minutes * (item.quantity or 1)
                 room_mins += carry * mult
@@ -1391,10 +1469,9 @@ class EstimateCalculator:
                 base_hrs = s["raw_mins"] / 60.0
                 # Format as e.g. "0.5 hr" or "2.0 hrs"
                 hrs_str = f"{base_hrs:.1f} hr" if base_hrs < 2 else f"{base_hrs:.1f} hrs"
-                parts.append(
-                    f"{FLOOR_LABEL.get(fl, fl)}: {s['rooms']} room(s), "
-                    f"~{hrs_str} base carry (×{mult:.2f})"
-                )
+                # A floor with only a hallway to clear has no rooms to name
+                rooms_str = f"{s['rooms']} room{'s' if s['rooms'] != 1 else ''}, " if s["rooms"] else ""
+                parts.append(f"{FLOOR_LABEL[fl]}: {rooms_str}~{hrs_str} base carry (×{mult:.2f})")
         note = "  ·  ".join(parts)
         return person_hours, note
 
@@ -1423,7 +1500,7 @@ class EstimateCalculator:
         # Count total boxes for paper and tape calculation
         box_keys = {k for k in materials if k.startswith("box_")}
         total_boxes = sum(materials.get(k, 0) for k in box_keys)
-        num_rooms = len(rooms)
+        num_rooms = len(rooms_that_count(rooms))
 
         # Packing paper: max of (item-based, box-based, room-based)
         paper_from_items = packing_paper_raw / 150.0
@@ -1513,6 +1590,20 @@ class EstimateCalculator:
 
         return results
 
+    def _unseen_hours(self, room) -> float:
+        """The allowance for what's in a room's closed cabinets, drawers and closets,
+        less what the list already has of it, so neither is charged twice."""
+        allowance = (
+            self.UNSEEN_CONTENT_HOURS.get(self._get_room_size(room), 1.0)
+            * DENSITY_MULTIPLIERS.get(room.density, 1.0)
+        )
+        crowding = self.CROWDING_MULTIPLIERS.get(room.density, 1.0)
+        listed = sum(
+            sum(plan.tier_hours.values()) * crowding
+            for item, plan in zip(room.items, plan_room(room.items)) if is_closed_storage_item(item)
+        )
+        return max(0.0, allowance - listed)
+
     def classify_labor_hours(
         self, rooms: List[Any]
     ) -> Dict[str, float]:
@@ -1520,8 +1611,9 @@ class EstimateCalculator:
 
         Each item brings its own hours, in the tier its handling calls for.
         Floor and contamination slow everything in the room; density scales the
-        contents the photos can't show.
+        contents the photos can't show, which only a room that counts has.
         """
+        counted = {id(room) for room in rooms_that_count(rooms)}
         hours = {
             "standard": 0.0,
             "fragile": 0.0,
@@ -1531,15 +1623,14 @@ class EstimateCalculator:
         }
 
         for room in rooms:
-            density_mult = DENSITY_MULTIPLIERS.get(room.density, 1.0)
             floor_mult = FLOOR_MULTIPLIERS.get(room.floor, 1.0)
             contamination_mult = CONTAMINATION_MULTIPLIERS.get(
                 getattr(room, 'contamination', 'clean'), 1.0
             )
             room_mult = floor_mult * contamination_mult
 
-            unseen = self.UNSEEN_CONTENT_HOURS.get(self._get_room_size(room), 1.0)
-            hours["standard"] += unseen * density_mult * room_mult
+            if id(room) in counted:
+                hours["standard"] += self._unseen_hours(room) * room_mult
 
             item_mult = room_mult * self.CROWDING_MULTIPLIERS.get(room.density, 1.0)
             for plan in plan_room(getattr(room, 'items', [])):
@@ -1573,8 +1664,11 @@ class EstimateCalculator:
 
         total_items = sum(item.quantity for room in request.rooms for item in room.items)
 
+        rooms = self._rooms_to_price(request)
+        counted_rooms = rooms_that_count(rooms)
+
         # --- Materials: aggregate from each item's plan ---
-        materials = self.aggregate_item_materials(request.rooms)
+        materials = self.aggregate_item_materials(rooms)
 
         # Fallback: if no materials at all, use hint-based calculation
         if not materials:
@@ -1593,7 +1687,7 @@ class EstimateCalculator:
         # --- Labor tiers ---
         # classify_labor_hours returns PERSON-HOURS (single-worker equivalent).
         # Divide by crew_size to get ELAPSED hours (crew works in parallel).
-        person_hours = self.classify_labor_hours(request.rooms)
+        person_hours = self.classify_labor_hours(rooms)
         crew = request.crew_size
         total_labor_hours = sum(person_hours.values()) / crew
 
@@ -1641,21 +1735,20 @@ class EstimateCalculator:
 
         # Transport & Storage costs depend on staging type
         is_on_site = request.staging_type == StagingType.ON_SITE
-        num_rooms = len(request.rooms)
+        num_rooms = len(counted_rooms)
 
         # Floor-weighted carry labor: physically moving packed items from rooms to truck/staging
-        carry_person_hours, carry_floor_note = self._calculate_relocation_hours(request.rooms)
-        # Truck loading/securing on top (flat add: position items, strap, fill gaps)
-        truck_load_person_hours = rh(max(1.0, num_rooms * 0.5))
-
+        carry_person_hours, carry_floor_note = self._calculate_relocation_hours(rooms)
         # Storage (per SF based on content volume)
-        storage_sf = self.estimate_storage_sf_from_items(
-            request.rooms
-        )
+        storage_sf = self.estimate_storage_sf_from_items([r for r in rooms if r.items] or rooms)
         has_storage = not is_on_site and request.storage_months > 0 and storage_sf > 0
 
         # Smart truck selection based on job size
-        _, truck_rate = self.select_truck(storage_sf)
+        truck_name, truck_rate = self.select_truck(storage_sf)
+        truck_trips = self._truck_trips(storage_sf)
+        # Truck loading/securing on top of the carry (position items, strap, fill gaps).
+        # Every room is carried and loaded once: only the van goes by the trip.
+        truck_load_person_hours = rh(max(1.0 * truck_trips, num_rooms * 0.5))
 
         # Debris hauling — only count DISPOSABLE box materials and packing paper.
         # Reusable materials (blankets, bubble wrap rolls, shrink wrap, corner protectors)
@@ -1681,9 +1774,6 @@ class EstimateCalculator:
             (", ".join(_debris_desc_parts) + "  ·  ") if _debris_desc_parts else ""
         ) + "flatten, bundle & haul spent packing materials post-pack-out"
 
-        # Truck trips: 26' van holds ~500 SF worth of contents
-        truck_trips = max(1, math.ceil(storage_sf / 500)) if storage_sf > 0 else 1
-
         # total_hours = elapsed time (what the crew actually spends on site)
         total_hours_calc = total_labor_hours + supervisor_hours + inventory_hours + debris_hours
 
@@ -1701,7 +1791,10 @@ class EstimateCalculator:
 
         po_lines = []
         if po_standard_ph > 0:
-            po_lines.append(crew_line("Standard Pack-Out", po_standard_ph, labor_rate_adj, "wrap, box, label, stage"))
+            work = "wrap, box, label, stage"
+            if any(self._unseen_hours(room) > 0 for room in counted_rooms):
+                work += "; includes contents inside closed cabinets, drawers and closets"
+            po_lines.append(crew_line("Standard Pack-Out", po_standard_ph, labor_rate_adj, work))
         if po_fragile_ph > 0:
             po_lines.append(crew_line(
                 "Fragile / High-Care Items", po_fragile_ph, fragile_rate_adj,
@@ -1715,7 +1808,7 @@ class EstimateCalculator:
         if po_furniture_ph > 0:
             po_lines.append(crew_line(
                 "Furniture Disassembly", po_furniture_ph, labor_rate_adj,
-                "disassemble, blanket-wrap, shrink-wrap",
+                "disassemble only; wrapping is in Standard Pack-Out",
             ))
         if po_appliance_ph > 0:
             po_lines.append(crew_line(
@@ -1735,25 +1828,19 @@ class EstimateCalculator:
             ))
         section_details["Pack-Out Labor"] = {"lines": po_lines}
 
-        mat_detail_strs = self.build_material_detail_strings(request.rooms, materials)
+        mat_detail_strs = self.build_material_detail_strings(rooms, materials)
         mat_lines, material_details = self._material_lines(
             materials, lambda mat_key: mat_detail_strs.get(mat_key, ""),
             request.material_display,
         )
         section_details["Materials"] = {"lines": mat_lines}
 
-        def transport_lines():
+        def transport_lines(carry="Content Carry-Out (floor-weighted)", trip=""):
             return [
+                self._truck_line(f"{truck_name}{trip}", truck_trips, truck_rate),
+                estimate_line(carry, carry_person_hours, "HR", labor_rate_adj, carry_floor_note),
                 estimate_line(
-                    "26' Moving Van", truck_trips, "DY", truck_rate,
-                    f"{truck_trips} trip{'s' if truck_trips > 1 else ''}  (~500 SF capacity per trip)",
-                ),
-                estimate_line(
-                    "Content Carry-Out (floor-weighted)", carry_person_hours * truck_trips, "HR",
-                    labor_rate_adj, carry_floor_note,
-                ),
-                estimate_line(
-                    "Truck Loading & Securing", truck_load_person_hours * truck_trips, "HR", labor_rate_adj,
+                    f"Truck Loading & Securing{trip}", truck_load_person_hours, "HR", labor_rate_adj,
                     f"{truck_load_person_hours:.1f} person-hrs  (position items, strap, fill gaps)",
                 ),
             ]
@@ -1788,7 +1875,9 @@ class EstimateCalculator:
                     ),
                 ]}
             else:
-                section_details["Transport Back"] = {"lines": transport_lines()}
+                section_details["Transport Back"] = {"lines": transport_lines(
+                    "Content Carry-In (floor-weighted)", " - Return Trip",
+                )}
 
             pb_supervisor = rh(total_labor_hours * packback_fraction * 0.10) if total_labor_hours > 2 else 0.5
 
@@ -1802,7 +1891,7 @@ class EstimateCalculator:
 
             pb_lines = [crew_line(
                 "Standard Pack-Back", pb_standard_ph, labor_rate_adj,
-                "unpack, place, remove packing material",
+                "unpack, place",
             )]
             if pb_appliance_ph > 0:
                 pb_lines.append(crew_line(
@@ -1842,7 +1931,7 @@ class EstimateCalculator:
         grand_total = round(subtotal + op_amount + supplements_total + contingency_amount, 2)
 
         return EstimateResponse(
-            total_rooms=len(request.rooms),
+            total_rooms=num_rooms,
             total_items=total_items,
             total_hours=round(total_hours_calc, 1),
             crew_size=request.crew_size,
@@ -1865,6 +1954,10 @@ class EstimateCalculator:
             supplements=supplements,
             supplements_total=round(supplements_total, 2),
             grand_total=round(grand_total, 2),
+            notices=[
+                *possible_duplicates(request.rooms),
+                *filter(None, [attached_spaces_note(request.rooms)]),
+            ],
         )
 
     @staticmethod
