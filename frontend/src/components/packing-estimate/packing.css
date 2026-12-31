@@ -1684,6 +1684,12 @@
   color: var(--tag-yellow-text);
   font-size: 13px;
 }
+.pk-review-list {
+  list-style: none;
+}
+.pk-review-list li + li {
+  margin-top: 4px;
+}
 
 /* A setting's multiplier beside its name in a closed select: "Dense 1.3×" */
 .pk-mult-label {

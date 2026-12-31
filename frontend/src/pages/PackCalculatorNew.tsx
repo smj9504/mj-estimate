@@ -525,6 +525,12 @@ const PackCalculatorNew: React.FC = () => {
             </div>
           )}
 
+          {result && !!result.notices?.length && (
+            <ul className="pk-review-note pk-review-list" role="status">
+              {result.notices.map(notice => <li key={notice}>{notice}</li>)}
+            </ul>
+          )}
+
           {result ? (
             <div key={calculatedAt?.getTime()} className={`pk-estimate-body${isStale ? ' is-stale' : ''}`}>
               <Figures items={estimateFigures(result)} className="pk-figures--estimate" />

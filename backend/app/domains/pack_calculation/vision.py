@@ -34,6 +34,7 @@ from fastapi import HTTPException
 
 from app.core.config import settings
 from app.domains.pack_calculation.item_plan import SIZES, WEIGHTS, apply_plan, apply_room_plan
+from app.domains.pack_calculation.room_count import name_key
 from app.domains.pack_calculation.packing_schemas import (
     DetectedContentItem,
     ExistingItem,
@@ -488,6 +489,7 @@ RULES:
    - BAD: "Comfortable Sofa", "Nice Bookshelf", "Big Bed"
 5. Scan EVERY area: foreground, background, shelves, floor, walls, corners, on top of furniture.
 6. Group ONLY identical small items (e.g. "Photo Frame" qty 3). Each distinct item = separate entry.
+7. List only what is in "{room_name}". When a doorway or an open floor plan shows part of another room, leave that room's items out: it has its own photos, and they would be counted twice.
 
 CRITICAL - REPORT CONTENTS SEPARATELY FROM CONTAINERS:
 - If a bookcase/bookshelf has visible books → list the bookcase as "Furniture" AND list "Book Collection" separately as "Books" with an estimated quantity
@@ -852,11 +854,24 @@ def _review_of(item_data: dict, item: DetectedContentItem) -> tuple:
     return list(dict.fromkeys(fields)), " ".join(notes) or None
 
 
+def _ask_about(item: DetectedContentItem, field: str, note: str) -> None:
+    item.uncertain_fields = list(dict.fromkeys([*item.uncertain_fields, field]))
+    item.review_note = " ".join(filter(None, [item.review_note, note]))
+
+
 def _build_room_analysis_response(
     result: dict,
     room_name: str,
+    existing_items: Optional[List[ExistingItem]] = None,
 ) -> RoomAnalysisResponse:
-    """Convert raw Claude result dict into a RoomAnalysisResponse."""
+    """Convert raw Claude result dict into a RoomAnalysisResponse.
+
+    existing_items are what the room already lists. The AI was told to leave them
+    out, so one it reports anyway waits for the estimator instead of being priced
+    a second time.
+    """
+    already_listed = {name_key(item.name) for item in existing_items or []}
+    names_seen = set()
     items: List[DetectedContentItem] = []
     fragile_count = 0
     high_value_count = 0
@@ -894,6 +909,12 @@ def _build_room_analysis_response(
             match_confidence=item_data.get("_match_confidence"),
         )
         item.uncertain_fields, item.review_note = _review_of(item_data, item)
+        key = name_key(item.name)
+        if key in already_listed:
+            _ask_about(item, "presence", "The room already lists this. Keep it only if it's another one.")
+        elif key in names_seen:
+            _ask_about(item, "quantity", "Listed on another line too. Remove one if it's the same piece.")
+        names_seen.add(key)
         # An item that may not be there is priced on its own until someone keeps it
         apply_plan(item)
         items.append(item)
@@ -986,7 +1007,7 @@ async def analyze_room_photos(
             ),
         )
 
-    return _build_room_analysis_response(result, room_name)
+    return _build_room_analysis_response(result, room_name, existing_items)
 
 
 def build_master_content_list(
@@ -1122,7 +1143,7 @@ async def analyze_room_with_retry(
                     "Claude returned no usable result",
                 )
             resp = _build_room_analysis_response(
-                result, room_name,
+                result, room_name, existing_items,
             )
             return resp, None, None
 

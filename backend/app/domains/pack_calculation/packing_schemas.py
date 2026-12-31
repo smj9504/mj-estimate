@@ -5,7 +5,7 @@ Pydantic models for the packing/moving estimation tool.
 Integrated from packing_tool_export.
 """
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import BaseModel, Field, field_validator, model_validator
 from typing import Annotated, Literal, Optional, Dict, List, Any
 from datetime import datetime
 from enum import Enum
@@ -249,6 +249,9 @@ class EstimateResponse(BaseModel):
     supplements: List["SupplementItem"] = Field(default_factory=list)
     supplements_total: float = 0
     grand_total: float
+    # What the estimator should look at before sending it: lines that may be one
+    # thing listed twice, places not counted as rooms. Not kept with the estimate.
+    notices: List[str] = Field(default_factory=list)
 
 
 # ============================================
@@ -342,6 +345,15 @@ class RoomAnalysisResponse(BaseModel):
     field_notes: List[str] = Field(default_factory=list)
 
 
+_FLOOR_STARTS = {
+    Floor.BASEMENT.value: ("basement", "lower", "b"),
+    Floor.FIRST.value: ("1", "first", "main", "ground"),
+    Floor.SECOND.value: ("2", "second"),
+    Floor.THIRD.value: ("3", "third"),
+    Floor.FOURTH_PLUS.value: ("4", "5", "6", "7", "8", "9", "fourth", "fifth"),
+}
+
+
 class RoomContentInput(BaseModel):
     room_name: str
     preset_id: Optional[str] = None
@@ -361,6 +373,17 @@ class RoomContentInput(BaseModel):
         default_factory=list,
         description="Per-room custom special items with fixed cost"
     )
+
+    @field_validator("floor", mode="before")
+    @classmethod
+    def _known_floor(cls, value):
+        """"2nd Floor" or "Second" is the 2nd: prices go by the floor's key, and one
+        that isn't known would be priced as the 1st without a word."""
+        text = str(getattr(value, "value", value) or "1st").strip().lower()
+        for key, starts in _FLOOR_STARTS.items():
+            if text.startswith(starts):
+                return key
+        raise ValueError(f"Unknown floor: {value}")
 
 
 class RoomsEstimateRequest(BaseModel):

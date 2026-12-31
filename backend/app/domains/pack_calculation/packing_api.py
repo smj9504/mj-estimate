@@ -61,8 +61,9 @@ from .models import (
     PackEstimateMode, PackEstimateStatus,
     PackingPrice, PackingPhoto,
 )
-from .packing_service import MATERIAL_DISPLAYS, material_group, material_section_lines
+from .packing_service import MATERIAL_DISPLAYS, material_group, material_section_lines, section_totals
 from .presets import get_presets_by_category
+from .room_count import count_rooms
 from .seed_prices import seed_packing_prices
 
 router = APIRouter(
@@ -584,6 +585,8 @@ def update_estimate(
     for field in updatable:
         if field in update:
             setattr(calc, field, update[field])
+    if {"sections", "section_details", "subtotal", "op_amount", "contingency_amount"} & update.keys():
+        _add_up(calc, update)
     if "material_display" in update:
         _set_material_display(calc, update["material_display"])
     if "supplements" in update:
@@ -592,6 +595,42 @@ def update_estimate(
     calc.updated_by_id = current_user.id
     db.commit()
     return {"id": str(calc.id), "updated": True}
+
+
+def _add_up(calc: PackCalculation, update: dict) -> None:
+    """Every total follows from the lines after an edit: a line is its qty x rate, a
+    section its lines, the subtotal its sections, then O&P, contingency and the total."""
+    if "section_details" in update:
+        details = {}
+        try:
+            for name, detail in (calc.section_details or {}).items():
+                lines = [
+                    {**line, "amount": round(float(line["qty"]) * float(line["rate"]), 2)}
+                    for line in detail["lines"]
+                ]
+                if lines:
+                    details[name] = {**detail, "lines": lines}
+        except (AttributeError, KeyError, TypeError, ValueError):
+            raise HTTPException(422, "Each section needs lines with a qty and a rate")
+        calc.section_details = details
+        calc.sections = section_totals(details)
+    if {"sections", "section_details"} & update.keys():
+        calc.subtotal = round(sum((calc.sections or {}).values()), 2)
+    if "op_amount" not in update:
+        calc.op_amount = round((calc.subtotal or 0) * (calc.op_rate or 0) / 100, 2) if calc.include_op else 0
+    if "contingency_amount" not in update:
+        calc.contingency_amount = (
+            round((calc.subtotal or 0) * (calc.contingency_rate or 0) / 100, 2) if calc.include_contingency else 0
+        )
+    _set_grand_total(calc)
+
+
+def _set_grand_total(calc: PackCalculation) -> None:
+    calc.grand_total = round(
+        (calc.subtotal or 0) + (calc.op_amount or 0)
+        + (calc.supplements_total or 0) + (calc.contingency_amount or 0),
+        2,
+    )
 
 
 def _set_supplements(calc: PackCalculation, changes) -> None:
@@ -612,11 +651,7 @@ def _set_supplements(calc: PackCalculation, changes) -> None:
         supplements.append(saved)
     calc.supplements = supplements
     calc.supplements_total = round(sum(s.get("amount") or 0 for s in supplements if s.get("enabled")), 2)
-    calc.grand_total = round(
-        (calc.subtotal or 0) + (calc.op_amount or 0)
-        + calc.supplements_total + (calc.contingency_amount or 0),
-        2,
-    )
+    _set_grand_total(calc)
 
 
 def _set_material_display(calc: PackCalculation, display) -> None:
@@ -1105,7 +1140,10 @@ def _calc_to_summary(calc: PackCalculation) -> dict:
             calc.status.value
             if calc.status else None
         ),
-        "total_rooms": len(calc.room_summaries) if calc.room_summaries else 0,
+        "total_rooms": count_rooms(
+            [(s.get("floor"), s.get("room_name")) for s in calc.room_summaries or []],
+            same_name_is_one=calc.estimate_mode == PackEstimateMode.PHOTO_AI,
+        ),
         "total_items": calc.total_items,
         "total_hours": calc.total_hours,
         "grand_total": calc.grand_total,

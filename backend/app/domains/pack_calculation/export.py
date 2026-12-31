@@ -14,6 +14,7 @@ from datetime import datetime
 from typing import Dict, Any, Optional, List, Tuple
 import random
 import string
+import uuid
 from xml.sax.saxutils import escape as _esc
 
 # PDF Generation
@@ -23,7 +24,7 @@ from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
 from reportlab.lib.enums import TA_RIGHT, TA_CENTER, TA_LEFT
 from reportlab.lib import colors
 from reportlab.platypus import (
-    SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle,
+    SimpleDocTemplate, CondPageBreak, Paragraph, Spacer, Table, TableStyle,
     BaseDocTemplate, Frame, PageTemplate
 )
 from reportlab.pdfgen import canvas
@@ -32,6 +33,8 @@ from reportlab.pdfgen import canvas
 from openpyxl import Workbook
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
+
+from app.domains.pack_calculation.room_count import is_room
 
 
 # ============================================
@@ -698,6 +701,15 @@ def estimate_locations(calc) -> List[Tuple[Optional[str], str]]:
     return [(floor, name) for name, floor in floors.items()]
 
 
+def saved_estimate_number(calc) -> str:
+    """The estimate's number, the same each time it's printed: it comes from its id."""
+    value = uuid.UUID(str(calc.id)).int
+    year = (calc.created_at or datetime.now()).year
+    symbols = string.ascii_uppercase + string.digits
+    chars = ''.join(symbols[value // len(symbols) ** i % len(symbols)] for i in range(4))
+    return f"EST-{chars}-{year}-{value // len(symbols) ** 4 % 9999 + 1:04d}"
+
+
 def _locations_by_floor(locations: List[Tuple[Optional[str], str]]) -> List[Tuple[str, str]]:
     """Each floor's label and its rooms, basement up; rooms without a floor last.
     Rooms of the same name on a floor (a quick estimate's presets) are counted."""
@@ -712,7 +724,9 @@ def _locations_by_floor(locations: List[Tuple[Optional[str], str]]) -> List[Tupl
         counts: Dict[str, int] = {}
         for name in names:
             counts[name] = counts.get(name, 0) + 1
-        rooms = ', '.join(name if n == 1 else f"{name} x{n}" for name, n in counts.items())
+        # Rooms first, then the hallway or closet that isn't one of them
+        ordered = sorted(counts.items(), key=lambda c: not is_room(c[0]))
+        rooms = ', '.join(name if n == 1 else f"{name} x{n}" for name, n in ordered)
         label = _FLOOR_LABEL[floor] if floor else ('Rooms' if len(by_floor) == 1 else 'Other')
         lines.append((label, rooms))
     return lines
@@ -946,7 +960,8 @@ Estimate date: {estimate_date}</font>""",
     item_number = 1
 
     for section in sections:
-        # Section header
+        # Section header, kept with the first lines of its table
+        story.append(CondPageBreak(1.6 * inch))
         story.append(Paragraph(f"<b>{section['title']}</b>", style_section))
 
         # Table header row — reuse pre-created styles
@@ -976,8 +991,8 @@ Estimate date: {estimate_date}</font>""",
                 item_cell,
                 Paragraph(qty_str, style_right),
                 Paragraph(item['unit'], style_center),
-                Paragraph(f"${item['price']:.2f}", style_right),
-                Paragraph(f"${total:.2f}", style_right),
+                Paragraph(f"${item['price']:,.2f}", style_right),
+                Paragraph(f"${total:,.2f}", style_right),
             ])
             item_number += 1
 
@@ -1007,6 +1022,8 @@ Estimate date: {estimate_date}</font>""",
             # Vertical padding
             ('TOPPADDING', (0, 0), (-1, -1), 5),
             ('BOTTOMPADDING', (0, 0), (-1, -1), 5),
+            # The subtotal stays on the page of the last line
+            ('NOSPLIT', (0, -2), (-1, -1)),
         ]))
         story.append(table)
         story.append(Spacer(1, 0.08*inch))
@@ -1170,6 +1187,7 @@ def saved_estimate_pdf(calc) -> bytes:
         property_address=calc.project_address,
         notes=calc.notes,
         company_info=build_company_info(calc.company) if calc.company else None,
+        estimate_number=saved_estimate_number(calc),
         locations=estimate_locations(calc),
     )
 
